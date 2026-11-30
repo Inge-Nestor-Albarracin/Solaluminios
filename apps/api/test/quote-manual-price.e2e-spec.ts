@@ -118,7 +118,7 @@ describe('Manual prices of quotes and their authorisation (e2e)', () => {
       H[key] = user.headers;
       U[key] = user.id;
     }
-    ids.ref = (await prisma.reference.create({ data: { code: `QMAN-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `QMAN-REF-${S}` } })).id;
     ids.finishPriced = (await prisma.finish.create({ data: { code: `QMAN-A-${S}` } })).id;
     ids.finishNew = (await prisma.finish.create({ data: { code: `QMAN-B-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `QMAN-${S}`, name: 'Proveedor precio manual', origins: ['NATIONAL'] } })).id;

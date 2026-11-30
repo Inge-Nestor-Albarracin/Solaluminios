@@ -69,6 +69,8 @@ const MESSAGES: Record<PushKind, PushMessageOptions> = {
   'return-received': { ttlSeconds: 24 * 3600, urgency: 'normal', topic: 'return-received' },
   'return-cancelled': { ttlSeconds: 24 * 3600, urgency: 'normal', topic: 'return-cancelled' },
   'credit-note-needed': { ttlSeconds: 24 * 3600, urgency: 'normal', topic: 'credit-note-needed' },
+  'untracked-delivery': { ttlSeconds: 24 * 3600, urgency: 'normal', topic: 'untracked-delivery' },
+  'untracked-delivered': { ttlSeconds: 24 * 3600, urgency: 'normal', topic: 'untracked-delivered' },
 };
 
 export interface DeliveryReport {

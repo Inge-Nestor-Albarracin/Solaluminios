@@ -181,6 +181,11 @@ model Reference {
   supplierCode String?
   // Supplier or brand as the catalog names it (YALE, PACKLINE…).
   brand        String?
+  // Counted in the inventory (pilot): sold with reservation and RFID
+  // dispatch. Otherwise it is sold without inventory («venta sin
+  // inventario»): list price, no reservation, the warehouse confirms the
+  // delivery. Default: not counted.
+  stockTracked Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -192,6 +197,7 @@ model Reference {
   quoteLines           QuoteLine[]
   orderLines           SalesOrderLine[]
   materialRequestLines MaterialRequestLine[]
+  listPrices           ListPrice[]
 
   @@index([familyId])
   @@map("references")
@@ -212,6 +218,7 @@ model Finish {
   quoteLines           QuoteLine[]
   orderLines           SalesOrderLine[]
   materialRequestLines MaterialRequestLine[]
+  listPrices           ListPrice[]
 
   @@map("finishes")
 }
@@ -260,6 +267,9 @@ model User {
   orderLineDiscountsApproved  SalesOrderLine[]       @relation("OrderLineDiscountApprover")
   quoteGlobalDiscountsApproved Quote[]               @relation("QuoteGlobalDiscountApprover")
   orderGlobalDiscountsApproved SalesOrder[]          @relation("OrderGlobalDiscountApprover")
+  listPricesCreated         ListPrice[]              @relation("ListPriceCreator")
+  listPricesUpdated         ListPrice[]              @relation("ListPriceUpdater")
+  untrackedDeliveries       SalesOrderLine[]         @relation("OrderLineDeliverer")
   ordersCreated             SalesOrder[]             @relation("OrderCreator")
   ordersConverted           SalesOrder[]             @relation("OrderConverter")
   orderPaymentStatuses      SalesOrder[]             @relation("OrderPaymentStatus")
@@ -428,6 +438,9 @@ enum TaskKind {
   RETURN_APPROVAL
   RETURN_RECEPTION
   CREDIT_NOTE
+  // Deliver the order lines sold without inventory (warehouse, by
+  // rotation): completed by marking them delivered.
+  UNTRACKED_DELIVERY
 }
 
 model Task {
@@ -444,7 +457,7 @@ model Task {
   discountRequestId String?   @unique
   // MATERIAL_REQUEST / MATERIAL_RECEPTION tasks only (CHECK).
   materialRequestId String?
-  // BILLING tasks only (CHECK): the order to invoice.
+  // BILLING and UNTRACKED_DELIVERY tasks only (CHECK): the order.
   salesOrderId      String?
   // ACCESSORY_NOTICE tasks only (CHECK): the voucher the administrator sees.
   accessoryVoucherId String?  @unique
@@ -765,6 +778,33 @@ model PurchaseLine {
 // included) plus a profit on that cost. Immutable: another margin is another
 // price. Sales receive the price ENABLED for a reference, finish and origin
 // (at most one, partial unique index); prices of other purchases are kept.
+// Price list of the profiles sold without inventory (Reference.stockTracked
+// false): one price per reference, finish and origin, set by an
+// administrator with no purchase behind it. Changes are audited; quotes copy
+// the price, so editing it never changes a saved quote.
+model ListPrice {
+  id          String         @id @default(cuid())
+  referenceId String
+  finishId    String
+  origin      MaterialOrigin
+  unitPrice   Decimal        @db.Decimal(18, 2)
+  active      Boolean        @default(true)
+  createdById String
+  updatedById String
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  reference  Reference        @relation(fields: [referenceId], references: [id], onDelete: Restrict)
+  finish     Finish           @relation(fields: [finishId], references: [id], onDelete: Restrict)
+  createdBy  User             @relation("ListPriceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy  User             @relation("ListPriceUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  quoteLines QuoteLine[]
+  orderLines SalesOrderLine[]
+
+  @@unique([referenceId, finishId, origin])
+  @@map("list_prices")
+}
+
 model SalePrice {
   id             String         @id @default(cuid())
   purchaseLineId String
@@ -843,6 +883,8 @@ enum PricingMethod {
   GROSS_MARGIN
   // authorised commercial price with a reason
   MANUAL
+  // administrator's list price of a profile sold without inventory
+  PRICE_LIST
 }
 
 // Kind of sale of a quote / order: «Detal» (materials) or «Ventanería»
@@ -1048,6 +1090,8 @@ model QuoteLine {
   // price carries its discount in manualApprovedById).
   discountApprovedById String?
   discountApprovedAt   DateTime?      @db.Timestamptz(3)
+  // PRICE_LIST: the list price used (its price is copied to unitPrice).
+  listPriceId          String?
   taxRatePercent       Decimal        @db.Decimal(9, 4)
   lineSubtotal         Decimal        @db.Decimal(18, 2)
   discountAmount       Decimal        @db.Decimal(18, 2)
@@ -1070,6 +1114,7 @@ model QuoteLine {
   finish           Finish     @relation(fields: [finishId], references: [id], onDelete: Restrict)
   supplier         Supplier?  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   salePrice        SalePrice? @relation(fields: [salePriceId], references: [id], onDelete: Restrict)
+  listPrice        ListPrice? @relation(fields: [listPriceId], references: [id], onDelete: Restrict)
   manualApprovedBy User?      @relation("QuoteLinePriceApprover", fields: [manualApprovedById], references: [id], onDelete: Restrict)
   discountApprovedBy User?    @relation("QuoteLineDiscountApprover", fields: [discountApprovedById], references: [id], onDelete: Restrict)
 
@@ -1198,6 +1243,13 @@ model SalesOrderLine {
   // Copied from the quote line: who authorised a discount above 3 % on the
   // enabled price (required on insert by a trigger; null on older orders).
   discountApprovedById String?
+  // Sold with inventory (reserved and dispatched by RFID) or without it
+  // (the reference's flag when the quote was converted). Without it: never
+  // reserved nor dispatched; the warehouse marks it delivered (task).
+  stockTracked         Boolean        @default(true)
+  listPriceId          String?
+  deliveredAt          DateTime?      @db.Timestamptz(3)
+  deliveredById        String?
   discountApprovedAt   DateTime?      @db.Timestamptz(3)
 
   salesOrder       SalesOrder         @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
@@ -1205,6 +1257,8 @@ model SalesOrderLine {
   finish           Finish             @relation(fields: [finishId], references: [id], onDelete: Restrict)
   supplier         Supplier?          @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   salePrice        SalePrice?         @relation(fields: [salePriceId], references: [id], onDelete: Restrict)
+  listPrice        ListPrice?         @relation(fields: [listPriceId], references: [id], onDelete: Restrict)
+  deliveredBy      User?              @relation("OrderLineDeliverer", fields: [deliveredById], references: [id], onDelete: Restrict)
   manualApprovedBy User?              @relation("OrderLinePriceApprover", fields: [manualApprovedById], references: [id], onDelete: Restrict)
   discountApprovedBy User?            @relation("OrderLineDiscountApprover", fields: [discountApprovedById], references: [id], onDelete: Restrict)
   reservations     StockReservation[]

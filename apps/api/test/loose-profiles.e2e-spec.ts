@@ -109,7 +109,7 @@ describe('Opened bundles and loose profiles (e2e)', () => {
     const rack = await prisma.rack.create({ data: { aisleId: aisle.id, number: 4 } });
     Object.assign(ids, { branch: branch.id, loc: loc.id, aisle: aisle.id, rack: rack.id });
     await prisma.user.updateMany({ where: { id: { in: [U.WAREHOUSE, U.WAREHOUSE2] } }, data: { defaultInventoryLocationId: loc.id } });
-    ids.ref = (await prisma.reference.create({ data: { code: `LOOSE-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `LOOSE-REF-${S}` } })).id;
     ids.finishA = (await prisma.finish.create({ data: { code: `LOOSE-A-${S}`, description: 'Champaña' } })).id;
     ids.finishB = (await prisma.finish.create({ data: { code: `LOOSE-B-${S}`, description: 'Negro' } })).id;
     ids.finishC = (await prisma.finish.create({ data: { code: `LOOSE-C-${S}`, description: 'Bronce' } })).id;

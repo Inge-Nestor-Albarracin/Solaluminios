@@ -41,6 +41,7 @@ import {
 } from './dto/sales.dto.js';
 import { OrderPaymentsService } from './order-payments.service.js';
 import { SalesService } from './sales.service.js';
+import { UntrackedDeliveryService } from './untracked-delivery.service.js';
 
 function sessionUser(request: AuthenticatedRequest) {
   if (!request.user) throw new UnauthorizedException();
@@ -64,6 +65,7 @@ export class SalesController {
   constructor(
     private readonly sales: SalesService,
     private readonly payments: OrderPaymentsService,
+    private readonly untracked: UntrackedDeliveryService,
   ) {}
 
   @Roles('ADMIN', 'SALES')
@@ -284,6 +286,15 @@ export class SalesController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.sales.updateOrderLine(id, lineId, dto, sessionUser(request));
+  }
+
+  // The warehouse user of the delivery task (or ADMIN) marks the lines sold
+  // without inventory as delivered.
+  @Roles('ADMIN', 'WAREHOUSE')
+  @Post('sales-orders/:id/untracked-delivery')
+  @HttpCode(HttpStatus.OK)
+  deliverUntracked(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.untracked.deliver(id, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES')

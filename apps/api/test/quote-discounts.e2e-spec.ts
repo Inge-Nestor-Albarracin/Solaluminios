@@ -107,7 +107,7 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
       H[key] = user.headers;
       U[key] = user.id;
     }
-    ids.ref = (await prisma.reference.create({ data: { code: `QDISC-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `QDISC-REF-${S}` } })).id;
     ids.finishA = (await prisma.finish.create({ data: { code: `QDISC-A-${S}` } })).id;
     ids.finishB = (await prisma.finish.create({ data: { code: `QDISC-B-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `QDISC-${S}`, name: 'Proveedor descuentos', origins: ['NATIONAL'] } })).id;

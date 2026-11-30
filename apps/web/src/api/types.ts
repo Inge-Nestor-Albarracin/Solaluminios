@@ -48,6 +48,9 @@ export interface Reference {
   // missing: then only the description) and the brand.
   supplierCode?: string | null
   brand?: string | null
+  // Counted in the inventory (pilot): sold with reservation and RFID
+  // dispatch. Otherwise sold without inventory (list price, delivery task).
+  stockTracked?: boolean
   updatedAt?: string
 }
 

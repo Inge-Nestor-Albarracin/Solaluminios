@@ -4050,6 +4050,104 @@ en `docs/auditoria-qa-2026-11-27.md`.
 - si cambiar origen o proveedor de una orden debe invalidar el descuento;
 - evidencia de pruebas ligada al commit (QA no la pudo correr).
 
+## Venta sin inventario, piloto (27/11/2026)
+
+**Pedido:** el cliente inventariará solo unas referencias (177, 1101, 391)
+pero quiere vender todo en el software. Rama `venta-sin-inventario`, que sale
+de `nuevo-login`. Diseño en `docs/venta-sin-inventario.md`.
+
+**Decisiones del usuario:**
+- todo se vende sin inventario salvo las referencias marcadas;
+- precios de una lista del administrador;
+- tarea de entrega a un usuario de bodega por turnos.
+
+**Migración `20261128120000_untracked_sales`** (aditiva):
+- aplicada en `solaluminios_dev`, `solaluminios_ensayo_manual` y la base de
+  pruebas, sin diferencias; 29 migraciones;
+- **Cambios:**
+  - `references.stockTracked` (por defecto false), marcado solo en las
+    referencias con paquetes; en desarrollo quedan 177 y dos de prueba;
+  - tabla `list_prices`;
+  - `PricingMethod.PRICE_LIST` y `quote_lines.listPriceId`;
+  - en `sales_order_lines`: `stockTracked`, `listPriceId`, `deliveredAt`
+    y `deliveredById`;
+  - `TaskKind.UNTRACKED_DELIVERY` ligado a la orden.
+- **CHECK:** `quote_lines_values` recreado, entrega solo en renglones sin
+  inventario y vínculo de tareas con la orden.
+- **Disparadores:** `stock_reservations` y `dispatch_lines` rechazan
+  renglones vendidos sin inventario.
+
+**API:**
+- **Catálogo:** `stockTracked` en crear y editar referencia.
+- **`supply/list-prices`** (ADMIN, auditado): `GET /list-prices`,
+  `POST /list-prices` y `PATCH /list-prices/:id`.
+- **Ventas:**
+  - `catalogPrice` elige el precio de compra o el de lista según la
+    referencia;
+  - `GET /sales/price` indica `stockTracked`;
+  - la cotización guarda `PRICE_LIST`;
+  - la conversión copia `stockTracked` y `listPriceId`.
+- **Confirmación:**
+  - reserva solo lo que tiene inventario;
+  - abre la tarea con `UntrackedDeliveryService` (turno entre la bodega de
+    la ubicación; si no hay, otra bodega o un administrador);
+  - cancelar la orden retira la tarea.
+- **`POST /sales-orders/:id/untracked-delivery`** (ADMIN, WAREHOUSE): solo
+  el asignado o un administrador marca entregado; queda auditado y se avisa
+  al vendedor.
+- **Cierre de la orden:** `sales/order-completion.ts`, compartido por despacho
+  y entrega.
+- **Despacho:** rechaza renglones sin inventario.
+- **Devoluciones:** cuentan lo entregado sin inventario y no lo devuelven al
+  stock.
+- **Avisos:** `untracked-delivery` y `untracked-delivered`.
+
+**Web:**
+- **Administración:**
+  - Referencias: columna «Inventario» con «Inventariar» / «Vender sin
+    inventario»;
+  - pestaña nueva «Lista de precios (sin inventario)».
+- **Cotización:** «Precio de lista sin IVA» y la etiqueta «Sin inventario» en
+  lugar de la disponibilidad.
+- **Orden:**
+  - «Sin inventario · Bodega marca la entrega» o «Entregado por … el …»;
+  - aviso en «Confirmar y reservar».
+- **Tareas:** botón «Marcar entregado» con confirmación.
+
+**Pruebas:**
+- **Nueva** `test/untracked-sales.e2e-spec.ts` (8 casos): marca, lista de
+  precios, cotización, reserva y turnos, entrega y cierre, orden mixta,
+  cancelación y devolución.
+- **Ajustadas:** las pruebas que crean referencias directo en la base ahora
+  las marcan `stockTracked: true` (el nuevo valor por defecto las dejaba sin
+  inventario). También `sales-dispatch` #8, por el campo nuevo de
+  `/sales/price`.
+- **API:** `build`, `oxlint` sin advertencias nuevas, 84/84 unitarias y
+  **293/293 e2e** (36 archivos).
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**Navegador** (5174, QA Admin):
+- precio de lista de 1101 NP China en $48.500;
+- en Referencias, 177 «Se inventaría» y 1101 «Sin inventario»;
+- COT-000045 toma el precio de lista y muestra «Sin inventario»;
+- OV-000042 quedó «Reservada» sin reservas, con la tarea a bodega. En
+  desarrollo no hay bodega en «Almacén 7 de agosto», así que la recibió otro
+  usuario de bodega con la nota.
+- **«Marcar entregado»:** la orden pasa a «Entregada · Entregado por QA
+  Admin».
+- **Ajuste encontrado:** «En despachos» mostraba la cantidad en renglones sin
+  inventario; ahora muestra 0.
+
+**Datos de prueba en `solaluminios_dev`:**
+- el precio de lista de 1101 NP China;
+- COT-000045 y OV-000042 (contado $115.430).
+
+**Pendiente:**
+- desplegar;
+- cargar la lista de precios real;
+- exportación de ventas separando con y sin inventario;
+- no hay commit.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

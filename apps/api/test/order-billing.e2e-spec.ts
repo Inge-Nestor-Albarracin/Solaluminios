@@ -53,7 +53,7 @@ describe('Order billing (e2e)', () => {
       H[role] = user.headers;
       U[role] = user.id;
     }
-    ids.ref = (await prisma.reference.create({ data: { code: `OBIL-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `OBIL-REF-${S}` } })).id;
     ids.finish = (await prisma.finish.create({ data: { code: `OBIL-A-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `OBIL-${S}`, name: 'Proveedor facturación', origins: ['NATIONAL'] } })).id;
     // NIT but no e-mail: billing needs both.

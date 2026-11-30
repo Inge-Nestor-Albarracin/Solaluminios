@@ -66,7 +66,7 @@ describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
     const aisle = await prisma.aisle.create({ data: { inventoryLocationId: warehouse.id, number: 1 } });
     const rack = await prisma.rack.create({ data: { aisleId: aisle.id, number: 2 } });
     Object.assign(ids, { branch: main.id, branch2: other.id, warehouse: warehouse.id, store: store.id, aisle: aisle.id, rack: rack.id });
-    ids.ref = (await prisma.reference.create({ data: { code: `STORE-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `STORE-REF-${S}` } })).id;
     ids.finish = (await prisma.finish.create({ data: { code: `STORE-F-${S}`, description: 'Natural' } })).id;
   });
 

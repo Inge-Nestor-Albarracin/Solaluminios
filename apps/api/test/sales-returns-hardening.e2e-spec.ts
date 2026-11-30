@@ -337,7 +337,7 @@ describe('Sales returns hardening (e2e)', () => {
     ids.rack = (await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } })).id;
     await prisma.user.update({ where: { id: U.WAREHOUSE }, data: { defaultInventoryLocationId: ids.loc } });
     await prisma.user.update({ where: { id: U.WAREHOUSE2 }, data: { defaultInventoryLocationId: ids.loc2 } });
-    ids.ref = (await prisma.reference.create({ data: { code: `HD-REF-${S}`, description: 'Fixture endurecimiento devoluciones' } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `HD-REF-${S}`, description: 'Fixture endurecimiento devoluciones' } })).id;
     for (const [index, key] of FINISHES.entries()) finishes[key] = (await prisma.finish.create({ data: { code: `HD${index}-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `HD-${S}`, name: 'Proveedor endurecimiento', origins: ['NATIONAL'] } })).id;
     const digits = S.replace(/\D/g, '').padEnd(8, '4').slice(0, 8);

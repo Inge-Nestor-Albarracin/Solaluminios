@@ -92,7 +92,7 @@ describe('Quotes, orders and reservations under concurrency (e2e)', () => {
     const rack = await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } });
     Object.assign(ids, { branch: branch.id, loc: loc.id, aisle: aisle.id, rack: rack.id });
     await prisma.user.update({ where: { id: U.WAREHOUSE }, data: { defaultInventoryLocationId: loc.id } });
-    ids.ref = (await prisma.reference.create({ data: { code: `SORACE-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `SORACE-REF-${S}` } })).id;
     ids.finishA = (await prisma.finish.create({ data: { code: `SORACE-A-${S}` } })).id;
     ids.finishB = (await prisma.finish.create({ data: { code: `SORACE-B-${S}` } })).id;
     ids.supplier1 = (await prisma.supplier.create({ data: { code: `SORACE-N1-${S}`, name: 'Nacional 1 carreras', origins: ['NATIONAL'] } })).id;

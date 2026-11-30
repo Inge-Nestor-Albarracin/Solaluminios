@@ -35,6 +35,7 @@ export interface Task {
     | 'RETURN_APPROVAL'
     | 'RETURN_RECEPTION'
     | 'CREDIT_NOTE'
+    | 'UNTRACKED_DELIVERY'
   // Sales return tasks (authorise / receive / credit note): link only.
   salesReturn?: { id: string; number: string; status: string } | null
   // Accessory notices (to the administrator): marked as seen at any time.

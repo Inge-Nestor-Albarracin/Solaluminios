@@ -37,6 +37,7 @@ export class CatalogService {
           familyHint: dto.familyHint || null,
           supplierCode: dto.supplierCode || null,
           brand: dto.brand || null,
+          stockTracked: dto.stockTracked ?? false,
         },
       });
     } catch (error: unknown) {
@@ -111,10 +112,11 @@ export class CatalogService {
       dto.familyId === undefined &&
       dto.familyHint === undefined &&
       dto.supplierCode === undefined &&
-      dto.brand === undefined
+      dto.brand === undefined &&
+      dto.stockTracked === undefined
     ) {
       throw new BadRequestException(
-        'Debes enviar una descripción, un estado, una familia, una pista de familia, un código de proveedor o una marca',
+        'Debes enviar una descripción, un estado, una familia, una pista de familia, un código de proveedor, una marca o si se inventaría',
       );
     }
 
@@ -147,6 +149,10 @@ export class CatalogService {
 
     if (dto.brand !== undefined) {
       data.brand = dto.brand || null;
+    }
+
+    if (dto.stockTracked !== undefined) {
+      data.stockTracked = dto.stockTracked;
     }
 
     const { count } = await this.prisma.reference.updateMany({

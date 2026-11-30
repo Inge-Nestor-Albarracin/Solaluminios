@@ -45,7 +45,11 @@ export type NotificationKind =
   | 'return-to-receive'
   | 'return-received'
   | 'return-cancelled'
-  | 'credit-note-needed';
+  | 'credit-note-needed'
+  // Sales without inventory: to the warehouse user who delivers them.
+  | 'untracked-delivery'
+  // ...and to the seller once it is delivered.
+  | 'untracked-delivered';
 
 export interface OutboxItem {
   userId: string;

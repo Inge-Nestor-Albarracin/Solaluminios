@@ -57,7 +57,7 @@ describe('Sales and dispatch races repeated 20 times (e2e)', () => {
     const rack = await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } });
     Object.assign(ids, { branch: branch.id, loc: loc.id, aisle: aisle.id, rack: rack.id });
     await prisma.user.updateMany({ where: { id: { in: [U.WAREHOUSE, U.WAREHOUSE2] } }, data: { defaultInventoryLocationId: loc.id } });
-    ids.ref = (await prisma.reference.create({ data: { code: `RACE-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `RACE-REF-${S}` } })).id;
     ids.finish = (await prisma.finish.create({ data: { code: `RACE-FIN-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `RACE-N-${S}`, name: 'Nacional carreras', origins: ['NATIONAL'] } })).id;
     ids.customer = (await prisma.customer.create({ data: { name: `Cliente carreras ${S}`, createdById: U.SALES } })).id;

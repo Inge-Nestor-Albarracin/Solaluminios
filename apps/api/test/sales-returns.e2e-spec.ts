@@ -156,7 +156,7 @@ describe('Sales returns (e2e)', () => {
     ids.loc = loc.id;
     ids.rack = (await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } })).id;
     await prisma.user.update({ where: { id: U.WAREHOUSE }, data: { defaultInventoryLocationId: ids.loc } });
-    ids.ref = (await prisma.reference.create({ data: { code: `DV-REF-${S}`, description: 'Fixture devoluciones' } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `DV-REF-${S}`, description: 'Fixture devoluciones' } })).id;
     for (const key of ['F1', 'F2', 'F3'] as const) finishes[key] = (await prisma.finish.create({ data: { code: `DV${key}-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `DV-${S}`, name: 'Proveedor devoluciones', origins: ['NATIONAL'] } })).id;
     ids.customer = (

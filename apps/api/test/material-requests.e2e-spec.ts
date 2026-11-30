@@ -105,7 +105,7 @@ describe('Material requests (e2e)', () => {
     Object.assign(ids, { b116: b116.id, b7: b7.id, bodega: bodega.id, store: store.id, aisle: aisle.id, rack: rack.id });
     await prisma.user.updateMany({ where: { id: { in: [U.W1, U.W2] } }, data: { defaultInventoryLocationId: bodega.id } });
     await prisma.user.update({ where: { id: U.STORE }, data: { defaultInventoryLocationId: store.id } });
-    ids.ref = (await prisma.reference.create({ data: { code: `MR-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `MR-REF-${S}` } })).id;
     ids.finishA = (await prisma.finish.create({ data: { code: `MR-A-${S}`, description: 'Natural' } })).id;
     ids.finishB = (await prisma.finish.create({ data: { code: `MR-B-${S}`, description: 'Negro' } })).id;
     ids.n1 = (await prisma.supplier.create({ data: { code: `MR-N1-${S}`, name: 'Nacional solicitudes', origins: ['NATIONAL'] } })).id;

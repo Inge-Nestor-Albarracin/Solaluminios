@@ -134,12 +134,18 @@ export class ReturnsService {
     };
   }
 
-  // Delivered and returned profiles of order lines, and the places they left from.
+  // Delivered and returned profiles of order lines, and the places they left
+  // from. A line sold without inventory is delivered as a whole when the
+  // warehouse marks it, from the order's location.
   private async lineState(client: Tx | PrismaService, lineIds: string[]) {
-    const [dispatched, held] = [
+    const [dispatched, untracked, held] = [
       await client.dispatchLine.findMany({
         where: { salesOrderLineId: { in: lineIds }, dispatch: { status: 'CONFIRMED' } },
         select: { salesOrderLineId: true, dispatchedQuantity: true, dispatch: { select: { inventoryLocationId: true } } },
+      }),
+      await client.salesOrderLine.findMany({
+        where: { id: { in: lineIds }, stockTracked: false, deliveredAt: { not: null } },
+        select: { id: true, quantity: true, salesOrder: { select: { inventoryLocationId: true } } },
       }),
       await client.salesReturnLine.findMany({
         where: { salesOrderLineId: { in: lineIds }, salesReturn: { status: { in: ACTIVE } } },
@@ -161,6 +167,12 @@ export class ReturnsService {
       const s = state.get(row.salesOrderLineId)!;
       s.delivered += row.dispatchedQuantity;
       if (row.dispatchedQuantity > 0 && !s.locations.includes(row.dispatch.inventoryLocationId)) s.locations.push(row.dispatch.inventoryLocationId);
+    }
+    for (const row of untracked) {
+      const s = state.get(row.id)!;
+      s.delivered += row.quantity;
+      const at = row.salesOrder.inventoryLocationId;
+      if (at && !s.locations.includes(at)) s.locations.push(at);
     }
     for (const row of held) {
       const s = state.get(row.salesOrderLineId)!;
@@ -706,7 +718,9 @@ export class ReturnsService {
           );
         }
         const loose = good - closed;
-        if (loose === 0) continue;
+        // Sold without inventory: it never was in a bundle, so what comes
+        // back does not enter the stock (only its value is returned).
+        if (loose === 0 || !line.salesOrderLine.stockTracked) continue;
         const candidates = [...(sources.get(line.salesOrderLineId)?.values() ?? [])].filter((s) => s.here);
         const allocation = allocateReturn(candidates, loose);
         if (!allocation) {

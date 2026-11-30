@@ -233,6 +233,9 @@ export class TasksService {
         'Las solicitudes de descuento se completan al aprobarlas o rechazarlas desde la cotización',
       );
     }
+    if (task.kind === 'UNTRACKED_DELIVERY') {
+      throw new ConflictException('La entrega de una venta sin inventario se completa con «Marcar entregado» en la tarea');
+    }
     if (task.kind === 'BILLING') {
       throw new ConflictException('La tarea de facturación se completa al registrar el número de factura en la orden');
     }

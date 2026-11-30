@@ -116,6 +116,20 @@ mostrador de Accesorios).
 - **Migración:** `20261125120000_sales_returns`, todavía no desplegada.
 - **Detalle, decisiones por confirmar y límites:** `docs/devoluciones.md`.
 
+### Hecho en local el 27/11/2026: venta sin inventario (piloto)
+
+- **Rama:** `venta-sin-inventario`, que sale de `nuevo-login`.
+- **Qué hace:** solo las referencias marcadas «Se inventaría» se reservan y
+  despachan con chip. Las demás se venden con la lista de precios del
+  administrador, y un usuario de bodega por turnos marca su entrega en una
+  tarea.
+- **Migración:** `20261128120000_untracked_sales`, todavía no desplegada.
+- **Antes de usarlo en producción:**
+  - revisar qué referencias quedan marcadas (las que tienen paquetes);
+  - marcar 177, 1101 y 391;
+  - cargar la lista de precios.
+- **Detalle:** `docs/venta-sin-inventario.md`.
+
 ### Hecho en local el 27/11/2026: auditoría QA, autorización de descuentos (SEC-01)
 
 - **Qué hace:** todo descuento de más de 3 % registra qué administrador lo

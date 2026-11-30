@@ -15,6 +15,7 @@ import { enqueue } from '../notifications/outbox.js';
 import { ReservationsService, USE_ORDER, eligibleWhere } from '../sales/reservations.service.js';
 import { SalesService } from '../sales/sales.service.js';
 import { SETTING_KEYS, SettingsService } from '../supply/settings.service.js';
+import { completeOrderIfDelivered } from '../sales/order-completion.js';
 import { cancelOpenDispatches } from './dispatch-cancel.js';
 import type { CreateDispatchDto, DispatchQueryDto, PrepareLooseDto, ReassignDispatchDto } from './dto/dispatch.dto.js';
 import { matchBundle, type DispatchLineRequirement, type ScannedBundle } from './validation.js';
@@ -173,6 +174,10 @@ export class DispatchService {
             if (!line) throw new BadRequestException('Un renglón no pertenece a la orden');
             if (seen.has(line.id)) throw new BadRequestException(`El renglón ${line.lineNo} está repetido`);
             seen.add(line.id);
+            // Sold without inventory: the warehouse marks it delivered (task).
+            if (!line.stockTracked) {
+              throw new BadRequestException(`El renglón ${line.lineNo} se vendió sin inventario: no se despacha con chip; se marca como entregado en su tarea`);
+            }
             const authorised = line.dispatchLines.filter((dl) => dl.dispatch.status !== 'CANCELLED').reduce((total, dl) => total + dl.quantity, 0);
             if (input.quantity > line.quantity - authorised) {
               throw new BadRequestException(`Renglón ${line.lineNo}: quedan ${line.quantity - authorised} perfiles por autorizar`);
@@ -983,10 +988,9 @@ export class DispatchService {
           await tx.task.updateMany({ where: { dispatchId: id, completedAt: null, cancelledAt: null }, data: { completedAt: now } });
           await tx.readerSession.updateMany({ where: { dispatchId: id, status: 'OPEN' }, data: { status: 'CLOSED', closedAt: now } });
 
-          // Order completed when confirmed dispatches cover every line.
-          const orderLines = await tx.salesOrderLine.findMany({ where: { salesOrderId: order.id }, include: { dispatchLines: true } });
-          const complete = orderLines.every((ol) => ol.dispatchLines.reduce((total, dl) => total + dl.dispatchedQuantity, 0) >= ol.quantity);
-          if (complete) await tx.salesOrder.update({ where: { id: order.id }, data: { status: 'COMPLETED', completedAt: now } });
+          // Order completed when every line is delivered (dispatched, or marked
+          // delivered if sold without inventory).
+          const complete = await completeOrderIfDelivered(tx, order.id, now);
           await enqueue(tx, [{ userId: order.createdById, kind: 'dispatch-confirmed', dedupeKey: `dispatch-confirmed:${id}`, dispatchId: id }]);
           await audit(tx, { entity: 'Dispatch', entityId: id, action: 'CONFIRMED', userId: user.id, data: { orderCompleted: complete } });
         },

@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -65,4 +66,9 @@ export class CreateReferenceDto {
   @IsString()
   @MaxLength(100)
   brand?: string | null;
+
+  // Counted in the inventory (pilot); default false: sold without inventory.
+  @IsOptional()
+  @IsBoolean()
+  stockTracked?: boolean;
 }

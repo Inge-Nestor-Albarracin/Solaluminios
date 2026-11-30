@@ -72,9 +72,9 @@ describe('Accessories inventory (e2e)', () => {
     const rack = await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } });
     const accFamily = await prisma.productFamily.create({ data: { code: `AIF-${S}`, name: `Accesorios ${S}`, kind: 'ACCESSORY' } });
     const profFamily = await prisma.productFamily.create({ data: { code: `AIP-${S}`, name: `Perfiles ${S}` } });
-    const refA = await prisma.reference.create({ data: { code: `AI-A-${S}`, description: `RODACHIN ${S}`, supplierCode: `S1${S}`, familyId: accFamily.id } });
-    const refB = await prisma.reference.create({ data: { code: `AI-B-${S}`, description: `FELPA ROLLO ${S}`, familyId: accFamily.id } });
-    const refProfile = await prisma.reference.create({ data: { code: `AI-P-${S}`, description: `JAMBA ${S}`, familyId: profFamily.id } });
+    const refA = await prisma.reference.create({ data: { stockTracked: true, code: `AI-A-${S}`, description: `RODACHIN ${S}`, supplierCode: `S1${S}`, familyId: accFamily.id } });
+    const refB = await prisma.reference.create({ data: { stockTracked: true, code: `AI-B-${S}`, description: `FELPA ROLLO ${S}`, familyId: accFamily.id } });
+    const refProfile = await prisma.reference.create({ data: { stockTracked: true, code: `AI-P-${S}`, description: `JAMBA ${S}`, familyId: profFamily.id } });
     const finA = await prisma.finish.create({ data: { code: `AIA-${S}` } });
     const finB = await prisma.finish.create({ data: { code: `AIB-${S}` } });
     Object.assign(ids, {

@@ -66,6 +66,7 @@ import {
 import { renderSalesExport } from './sales-export.js';
 import { renderSalesPdf } from './sales-pdf.js';
 import { ReservationsService, type Allocation } from './reservations.service.js';
+import { UntrackedDeliveryService } from './untracked-delivery.service.js';
 // Payment methods whose collection is followed (paid / pending), and how the
 // contado of a new order is split.
 import { COLLECTED_LATER, CONTADO, contadoSplit, customerCredit, lockCustomer, pesos, requireTransferEntity } from './order-payments.js';
@@ -103,6 +104,7 @@ const orderInclude = {
       supplier: { select: { id: true, code: true, name: true } },
       manualApprovedBy: { select: { id: true, name: true } },
       discountApprovedBy: { select: { id: true, name: true } },
+      deliveredBy: { select: { id: true, name: true } },
       reservations: { where: { status: 'ACTIVE' }, select: { quantity: true, dispatchLineId: true } },
       dispatchLines: { select: { quantity: true, dispatchedQuantity: true, dispatch: { select: { status: true } } } },
     },
@@ -315,6 +317,7 @@ export class SalesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly reservations: ReservationsService,
+    private readonly untracked: UntrackedDeliveryService,
   ) {}
 
   // --- Customers ------------------------------------------------------------
@@ -396,15 +399,36 @@ export class SalesService {
     });
   }
 
+  // The price sales receive for a profile: counted in the inventory (pilot),
+  // the purchase price ADMIN enabled; sold without inventory, ADMIN's list
+  // price («venta sin inventario»). A reference that does not exist counts
+  // as counted (the line is refused elsewhere).
+  async catalogPrice(client: Tx | PrismaService, selection: { referenceId: string; finishId: string; origin: MaterialOrigin }) {
+    const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { stockTracked: true } });
+    const stockTracked = reference?.stockTracked ?? true;
+    if (stockTracked) {
+      const salePrice = await this.enabledPrice(client, selection);
+      return { stockTracked, unitPrice: salePrice?.unitPrice ?? null, salePrice, listPrice: null };
+    }
+    const listPrice = await client.listPrice.findFirst({
+      where: { referenceId: selection.referenceId, finishId: selection.finishId, origin: selection.origin, active: true },
+    });
+    return { stockTracked, unitPrice: listPrice?.unitPrice ?? null, salePrice: null, listPrice };
+  }
+
   async salePrice(query: SalePriceQueryDto) {
-    const price = await this.enabledPrice(this.prisma, query);
-    if (!price) {
+    const price = await this.catalogPrice(this.prisma, query);
+    const origin = query.origin === 'CHINA' ? 'China' : 'Nacional';
+    if (!price.unitPrice) {
       return {
         available: false,
-        message: `Administración aún no habilitó un precio de venta para este perfil de origen ${query.origin === 'CHINA' ? 'China' : 'Nacional'}.`,
+        stockTracked: price.stockTracked,
+        message: price.stockTracked
+          ? `Administración aún no habilitó un precio de venta para este perfil de origen ${origin}.`
+          : `Este perfil se vende sin inventario y administración aún no le puso precio de lista (origen ${origin}).`,
       };
     }
-    return { available: true, unitPrice: price.unitPrice.toFixed(2) };
+    return { available: true, stockTracked: price.stockTracked, unitPrice: price.unitPrice.toFixed(2) };
   }
 
   availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
@@ -698,7 +722,16 @@ export class SalesService {
       };
       let pricing: Pick<
         Prisma.QuoteLineUncheckedCreateInput,
-        'pricingMethod' | 'pricingPercent' | 'costBasis' | 'salePriceId' | 'unitPrice' | 'priceReason' | 'estimatedUnitCost' | 'manualApprovedById' | 'manualApprovedAt'
+        | 'pricingMethod'
+        | 'pricingPercent'
+        | 'costBasis'
+        | 'salePriceId'
+        | 'listPriceId'
+        | 'unitPrice'
+        | 'priceReason'
+        | 'estimatedUnitCost'
+        | 'manualApprovedById'
+        | 'manualApprovedAt'
       >;
       let unitPrice: Decimal;
       if (line.manualUnitPrice !== undefined) {
@@ -725,6 +758,7 @@ export class SalesService {
           pricingPercent: null,
           costBasis: null,
           salePriceId: null,
+          listPriceId: null,
           unitPrice,
           priceReason,
           estimatedUnitCost,
@@ -738,25 +772,52 @@ export class SalesService {
         if (line.priceReason || line.estimatedUnitCost !== undefined) {
           throw new BadRequestException(`Renglón ${index + 1}: la justificación y el costo estimado solo aplican con precio manual`);
         }
-        // Values copied from the enabled price: later changes never touch it.
-        const price = await this.enabledPrice(tx, line);
-        if (!price) {
-          throw new BadRequestException(
-            `Renglón ${index + 1}: no hay precio de venta habilitado para ${reference.code} ${finish.code} (${line.origin === 'CHINA' ? 'China' : 'Nacional'}). Usa precio manual o pide a administración que lo habilite.`,
-          );
+        const material = `${reference.code} ${finish.code} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`;
+        if (reference.stockTracked) {
+          // Values copied from the enabled price: later changes never touch it.
+          const price = await this.enabledPrice(tx, line);
+          if (!price) {
+            throw new BadRequestException(
+              `Renglón ${index + 1}: no hay precio de venta habilitado para ${material}. Usa precio manual o pide a administración que lo habilite.`,
+            );
+          }
+          unitPrice = price.unitPrice;
+          pricing = {
+            pricingMethod: 'MARKUP_ON_COST',
+            pricingPercent: price.markupPercent,
+            costBasis: price.unitCost,
+            salePriceId: price.id,
+            listPriceId: null,
+            unitPrice,
+            priceReason: null,
+            estimatedUnitCost: null,
+            manualApprovedById: null,
+            manualApprovedAt: null,
+          };
+        } else {
+          // Sold without inventory: ADMIN's list price, copied.
+          const listPrice = await tx.listPrice.findFirst({
+            where: { referenceId: line.referenceId, finishId: line.finishId, origin: line.origin, active: true },
+          });
+          if (!listPrice) {
+            throw new BadRequestException(
+              `Renglón ${index + 1}: ${material} se vende sin inventario y no tiene precio de lista. Usa precio manual o pide a administración que lo agregue a la lista.`,
+            );
+          }
+          unitPrice = listPrice.unitPrice;
+          pricing = {
+            pricingMethod: 'PRICE_LIST',
+            pricingPercent: null,
+            costBasis: null,
+            salePriceId: null,
+            listPriceId: listPrice.id,
+            unitPrice,
+            priceReason: null,
+            estimatedUnitCost: null,
+            manualApprovedById: null,
+            manualApprovedAt: null,
+          };
         }
-        unitPrice = price.unitPrice;
-        pricing = {
-          pricingMethod: 'MARKUP_ON_COST',
-          pricingPercent: price.markupPercent,
-          costBasis: price.unitCost,
-          salePriceId: price.id,
-          unitPrice,
-          priceReason: null,
-          estimatedUnitCost: null,
-          manualApprovedById: null,
-          manualApprovedAt: null,
-        };
       }
       bases.push({ ...lineAmounts(line.quantity, unitPrice, discountPercent, taxRatePercent), taxRatePercent });
       rows.push({
@@ -1103,7 +1164,7 @@ export class SalesService {
         }
         const items: ManualPriceItem[] = [];
         for (const line of lines) {
-          const enabled = await this.enabledPrice(tx, line);
+          const enabled = await this.catalogPrice(tx, line);
           items.push({
             lineNo: line.lineNo,
             referenceCode: line.referenceCode,
@@ -1115,7 +1176,7 @@ export class SalesService {
             quantity: line.quantity,
             discountPercent: line.discountPercent.toString(),
             proposedUnitPrice: line.unitPrice.toFixed(2),
-            enabledUnitPrice: enabled ? enabled.unitPrice.toFixed(2) : null,
+            enabledUnitPrice: enabled.unitPrice ? enabled.unitPrice.toFixed(2) : null,
             estimatedUnitCost: line.estimatedUnitCost ? line.estimatedUnitCost.toString() : null,
             priceReason: line.priceReason ?? '',
           });
@@ -1320,6 +1381,10 @@ export class SalesService {
           throw new ConflictException('La cotización tiene precios manuales sin autorizar: envía la solicitud a un administrador antes de convertir');
         }
         const { lines, globalApproval } = await this.authorisedDiscounts(tx, quote, user);
+        // Sold with or without inventory: the reference's flag now.
+        const tracked = new Map(
+          (await tx.reference.findMany({ where: { id: { in: lines.map((line) => line.referenceId) } }, select: { id: true, stockTracked: true } })).map((r) => [r.id, r.stockTracked]),
+        );
         // The payment method is agreed when the customer buys: sent with the
         // conversion, or the one saved in the quote. It stays in the quote too.
         const paymentMethod = dto.paymentMethod ?? quote.paymentMethod;
@@ -1403,6 +1468,8 @@ export class SalesService {
                 manualApprovedById: line.pricingMethod === 'MANUAL' ? line.manualApprovedById : null,
                 discountApprovedById: line.discountApprovedById,
                 discountApprovedAt: line.discountApprovedAt,
+                stockTracked: tracked.get(line.referenceId) ?? true,
+                listPriceId: line.listPriceId,
               })),
             },
           },
@@ -1775,6 +1842,20 @@ export class SalesService {
   // dispatch lines). Never stored on the order.
   withFulfilment(order: OrderWithLines) {
     const lines = order.lines.map((line) => {
+      if (!line.stockTracked) {
+        // Sold without inventory: never reserved nor dispatched; delivered
+        // as a whole when the warehouse marks it (nothing left to authorise).
+        const { reservations: _reservations, dispatchLines: _dispatchLines, ...rest } = line;
+        const delivered = line.deliveredAt ? line.quantity : 0;
+        return {
+          ...rest,
+          reservedQuantity: 0,
+          authorisedQuantity: 0,
+          dispatchedQuantity: delivered,
+          pendingQuantity: line.quantity - delivered,
+          unauthorisedQuantity: 0,
+        };
+      }
       const reserved = line.reservations.reduce((total, r) => total + r.quantity, 0);
       const live = line.dispatchLines.filter((dl) => dl.dispatch.status !== 'CANCELLED');
       const authorised = live.reduce((total, dl) => total + dl.quantity, 0);
@@ -1841,7 +1922,14 @@ export class SalesService {
           const location = await tx.inventoryLocation.findUnique({ where: { id: dto.inventoryLocationId }, include: { branch: true } });
           if (!location?.active || !location.branch.active) throw new BadRequestException('La ubicación no existe o está inactiva');
 
-          const lines = await tx.salesOrderLine.findMany({ where: { salesOrderId: id }, orderBy: { lineNo: 'asc' }, include: { dispatchLines: { include: { dispatch: true } } } });
+          // Lines sold without inventory are never reserved: the warehouse
+          // gets a task to deliver them.
+          const lines = await tx.salesOrderLine.findMany({
+            where: { salesOrderId: id, stockTracked: true },
+            orderBy: { lineNo: 'asc' },
+            include: { dispatchLines: { include: { dispatch: true } } },
+          });
+          await this.untracked.openTask(tx, order, dto.inventoryLocationId, user);
           // Lock every candidate bundle of every line once, in id order.
           const candidates = new Set<string>();
           for (const line of lines) {
@@ -1919,6 +2007,7 @@ export class SalesService {
         data: { status: 'RELEASED', closedAt: new Date() },
       });
       await tx.salesOrder.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } });
+      await this.untracked.cancelTask(tx, id);
       await audit(tx, { entity: 'SalesOrder', entityId: id, action: 'CANCELLED', userId: user.id, reason });
       if (order.requiresBilling) await this.billingAfterCancel(tx, order, reason, user);
     });

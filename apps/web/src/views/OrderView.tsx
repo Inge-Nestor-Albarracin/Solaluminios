@@ -211,6 +211,15 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                         {' '}Precio manual{line.manualApprovedBy ? ` autorizado por ${line.manualApprovedBy.name}` : ''}
                       </span>
                     ) : null}
+                    {line.stockTracked ? null : (
+                      <span className="cell-sub">
+                        {' '}
+                        <span className="badge badge-muted">Sin inventario</span>{' '}
+                        {line.deliveredBy
+                          ? `Entregado por ${line.deliveredBy.name}${line.deliveredAt ? ` el ${new Date(line.deliveredAt).toLocaleDateString('es-CO')}` : ''}`
+                          : 'Bodega marca la entrega (no se reserva ni se despacha con chip)'}
+                      </span>
+                    )}
                   </td>
                   <td data-label="Origen">{ORIGIN_LABEL[line.origin]}{line.supplierName ? ` · solo ${line.supplierName}` : ''}</td>
                   <td className="num" data-label="Pedido">{line.quantity}</td>
@@ -244,7 +253,12 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
       {canConfirm ? (
         <section className="card">
           <h2 className="subtitle">Confirmar y reservar</h2>
-          <p className="field-hint">Se reserva la cantidad completa de cada renglón en la ubicación elegida, o nada. Si falta material, la orden queda pendiente de abastecimiento.</p>
+          <p className="field-hint">
+            Se reserva la cantidad completa de cada renglón en la ubicación elegida, o nada. Si falta material, la orden queda pendiente de abastecimiento.
+            {data.lines.some((line) => !line.stockTracked)
+              ? ' Los renglones sin inventario no se reservan: a bodega de esa ubicación le llega la tarea de entregarlos.'
+              : ''}
+          </p>
           <div className="form-grid">
             <LocationSelectors value={location} onChange={setLocation} mode="form" depth="location" />
           </div>

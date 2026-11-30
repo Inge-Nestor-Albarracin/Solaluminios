@@ -22,6 +22,12 @@ export class UpdateReferenceDto {
   @IsBoolean()
   active?: boolean;
 
+  // Counted in the inventory (pilot): sold with reservation and RFID
+  // dispatch; false: sold without inventory (list price, delivery task).
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  stockTracked?: boolean;
+
   // Omitted: keeps the family. null: removes it. ID: sets it.
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,

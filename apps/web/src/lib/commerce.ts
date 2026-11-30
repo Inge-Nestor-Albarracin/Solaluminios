@@ -52,18 +52,20 @@ export function availableByLocation(groups: AvailabilityGroup[]): { id: string; 
   return [...places.values()].sort((a, b) => b.available - a.available || a.name.localeCompare(b.name))
 }
 
-export type PricingMethod = 'MARKUP_ON_COST' | 'GROSS_MARGIN' | 'MANUAL'
+export type PricingMethod = 'MARKUP_ON_COST' | 'GROSS_MARGIN' | 'MANUAL' | 'PRICE_LIST'
 
 export const PRICING_LABEL: Record<PricingMethod, string> = {
   MARKUP_ON_COST: 'Recargo sobre costo',
   GROSS_MARGIN: 'Margen bruto sobre venta',
   MANUAL: 'Precio manual autorizado',
+  PRICE_LIST: 'Precio de lista (sin inventario)',
 }
 
 export const PRICING_HELP: Record<PricingMethod, string> = {
   MARKUP_ON_COST: 'Precio sin IVA = costo × (1 + %). Ej.: costo 9.700 con 30 % → 12.610.',
   GROSS_MARGIN: 'Precio sin IVA = costo ÷ (1 − %). Ej.: costo 9.700 con 30 % → 13.857,14. No es la utilidad neta.',
   MANUAL: 'Precio comercial autorizado; requiere motivo y queda auditado.',
+  PRICE_LIST: 'Precio que fija administración para los perfiles que se venden sin inventario.',
 }
 
 export interface QuoteLine {
@@ -213,6 +215,11 @@ export interface OrderLine extends Omit<QuoteLine, 'pricingMethod' | 'pricingPer
   dispatchedQuantity: number
   pendingQuantity: number
   unauthorisedQuantity: number
+  // Sold without inventory: never reserved nor dispatched by RFID; the
+  // warehouse marks it delivered (whole line).
+  stockTracked: boolean
+  deliveredAt: string | null
+  deliveredBy: { id: string; name: string } | null
 }
 
 export interface DispatchSummary {

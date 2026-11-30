@@ -110,8 +110,8 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     }
     await prisma.user.update({ where: { id: U.WAREHOUSE }, data: { defaultInventoryLocationId: ids.locA } });
     await prisma.user.update({ where: { id: U.WAREHOUSE_B }, data: { defaultInventoryLocationId: ids.locB } });
-    ids.r1730 = (await prisma.reference.create({ data: { code: `17.30-E2E${S}`, description: 'Fixture 17.30' } })).id;
-    ids.r1739 = (await prisma.reference.create({ data: { code: `17.39-E2E${S}`, description: 'Fixture 17.39' } })).id;
+    ids.r1730 = (await prisma.reference.create({ data: { stockTracked: true, code: `17.30-E2E${S}`, description: 'Fixture 17.30' } })).id;
+    ids.r1739 = (await prisma.reference.create({ data: { stockTracked: true, code: `17.39-E2E${S}`, description: 'Fixture 17.39' } })).id;
     ids.bm = (await prisma.finish.create({ data: { code: `BM-E2E${S}`, description: 'Blanco mate' } })).id;
     ids.np = (await prisma.finish.create({ data: { code: `NPL-E2E${S}`, description: 'Negro perla' } })).id;
   });
@@ -430,7 +430,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     expect(example.body).toMatchObject({ purchaseLineId: ids.lineF1730, unitCost: '11543', markupPercent: '30', unitPrice: '15005.9', enabled: true, origin: 'NATIONAL' });
     // Sales: price only, no cost, profit, purchase or line.
     const price = await http().get(`/sales/price?referenceId=${ids.r1730}&finishId=${ids.bm}&origin=NATIONAL`).set(as('SALES')).expect(200);
-    expect(price.body).toEqual({ available: true, unitPrice: '15005.90' });
+    expect(price.body).toEqual({ available: true, stockTracked: true, unitPrice: '15005.90' });
     // The line must belong to the selected purchase and the purchase must be confirmed.
     const draft = await http().post('/purchases').set(as('ADMIN')).send({ supplierId: ids.n1, documentNumber: `D-${S}`, documentDate: '2026-10-21', lines: [purchaseLine(ids.r1739, ids.np, 'NATIONAL', 10, '100000')] }).expect(201);
     await salePrice(draft.body.id, draft.body.lines[0].id, '30').expect(400);

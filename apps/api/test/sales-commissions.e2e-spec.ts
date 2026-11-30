@@ -79,7 +79,7 @@ describe('Sales by seller and payment state (e2e)', () => {
       H[key] = user.headers;
       U[key] = user.id;
     }
-    ids.ref = (await prisma.reference.create({ data: { code: `SCOM-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `SCOM-REF-${S}` } })).id;
     ids.finish = (await prisma.finish.create({ data: { code: `SCOM-A-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `SCOM-${S}`, name: 'Proveedor comisiones', origins: ['NATIONAL'] } })).id;
     ids.customer = (await prisma.customer.create({ data: { name: `Cliente comisiones ${S}`, createdById: U.SALES } })).id;

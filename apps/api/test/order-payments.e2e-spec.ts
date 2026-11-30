@@ -74,7 +74,7 @@ describe('Order payments (e2e)', () => {
       H[role] = user.headers;
       U[role] = user.id;
     }
-    ids.ref = (await prisma.reference.create({ data: { code: `OPAY-REF-${S}` } })).id;
+    ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `OPAY-REF-${S}` } })).id;
     ids.finish = (await prisma.finish.create({ data: { code: `OPAY-A-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `OPAY-${S}`, name: 'Proveedor pagos', origins: ['NATIONAL'] } })).id;
     ids.customer = (await prisma.customer.create({ data: { name: `Cliente pagos ${S}`, taxId: `8${S.replace(/\D/g, '').padEnd(8, '2').slice(0, 8)}`, email: `pagos-${S.toLowerCase()}@test.local`, createdById: U.SALES } })).id;

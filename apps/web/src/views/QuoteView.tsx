@@ -505,12 +505,15 @@ function LineEditor({
   const enc = encodeURIComponent
   const availability = useLoad<AvailabilityGroup[]>(referenceId && finishId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}` : null)
   // Sale price configured by administration (no cost or profit reaches sales).
-  const price = useLoad<{ available: boolean; message?: string; unitPrice?: string }>(
+  const price = useLoad<{ available: boolean; stockTracked?: boolean; message?: string; unitPrice?: string }>(
     referenceId && finishId
       ? `/sales/price?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}&origin=${line.origin}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
       : null,
   )
   const loadedPrice = referenceId && finishId && price.data?.available ? (price.data.unitPrice ?? null) : null
+  // Sold without inventory («venta sin inventario»): list price, no
+  // availability (it is not counted); the warehouse marks the delivery.
+  const untracked = Boolean(referenceId && finishId && price.data && price.data.stockTracked === false)
   useEffect(() => onPrice(loadedPrice), [loadedPrice]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<LineDraft>) => onChange({ ...line, ...patch })
   const forOrigin = (availability.data ?? []).filter((g) => g.origin === line.origin && (!line.supplierId || g.supplier?.id === line.supplierId))
@@ -548,8 +551,15 @@ function LineEditor({
         <Field label="Perfiles">
           <input type="number" inputMode="numeric" min={1} value={line.quantity} onChange={(e) => set({ quantity: e.target.value })} />
         </Field>
-        <Field label="Precio habilitado sin IVA" hint="Lo fija administración; si no hay, o el caso lo pide, usa precio manual.">
-          <input readOnly value={enabledPrice ? `${formatMoney(enabledPrice)} / perfil` : 'Sin precio habilitado'} />
+        <Field
+          label={untracked ? 'Precio de lista sin IVA' : 'Precio habilitado sin IVA'}
+          hint={
+            untracked
+              ? 'Perfil sin inventario: lo fija administración en la lista de precios; si no hay, usa precio manual.'
+              : 'Lo fija administración; si no hay, o el caso lo pide, usa precio manual.'
+          }
+        >
+          <input readOnly value={enabledPrice ? `${formatMoney(enabledPrice)} / perfil` : untracked ? 'Sin precio de lista' : 'Sin precio habilitado'} />
         </Field>
         <Field label="Descuento (%)" hint={discountBy && !discountError ? `Autorizado por ${discountBy}` : undefined}>
           <input inputMode="decimal" value={line.discountPercent} onChange={(e) => set({ discountPercent: e.target.value })} />
@@ -594,7 +604,12 @@ function LineEditor({
         </div>
       ) : null}
       <div className="quote-line-info">
-        {availability.data ? (
+        {untracked ? (
+          <span>
+            <span className="badge badge-muted">Sin inventario</span> Este perfil no se controla en el inventario: no se reserva y bodega marca su entrega.
+          </span>
+        ) : null}
+        {availability.data && !untracked ? (
           <span>
             Disponible {ORIGIN_LABEL[line.origin]}{line.supplierId ? ' de ese proveedor' : ''}
             {myLocation ? ` en ${myLocation.name} (tu ubicación)` : ''}: <strong>{available.toLocaleString('es-CO')}</strong> perfiles
@@ -602,8 +617,8 @@ function LineEditor({
             {!myLocation && elsewhere.length > 0 ? ` (${elsewhereText})` : ''}
           </span>
         ) : null}
-        {availability.data && myLocation && elsewhere.length > 0 ? <span>En otras ubicaciones: {elsewhereText}</span> : null}
-        {availability.data && shortHere && myLocation ? (
+        {availability.data && !untracked && myLocation && elsewhere.length > 0 ? <span>En otras ubicaciones: {elsewhereText}</span> : null}
+        {availability.data && !untracked && shortHere && myLocation ? (
           <span className="stock-warning">
             En {myLocation.name} no alcanza para {shortHere.toLocaleString('es-CO')} perfiles.{' '}
             {elsewhere.length > 0

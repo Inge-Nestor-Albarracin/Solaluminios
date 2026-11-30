@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { FamiliesAdmin } from '../components/admin/FamiliesAdmin'
+import { ListPricesAdmin } from '../components/admin/ListPricesAdmin'
 import { LotsAdmin } from '../components/admin/LotsAdmin'
 import { SalePricesAdmin } from '../components/admin/SalePricesAdmin'
 import { PurchasesAdmin } from '../components/admin/PurchasesAdmin'
@@ -9,7 +10,7 @@ import { SuppliersAdmin } from '../components/admin/SuppliersAdmin'
 import { UsersAdmin } from '../components/admin/UsersAdmin'
 import { PageHeader } from '../components/ui'
 
-type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'readers' | 'users'
+type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'listPrices' | 'readers' | 'users'
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'families', label: 'Familias' },
@@ -18,6 +19,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'lots', label: 'Lotes y procedencia' },
   { id: 'purchases', label: 'Compras y costos' },
   { id: 'pricing', label: 'Precios de venta' },
+  { id: 'listPrices', label: 'Lista de precios (sin inventario)' },
   { id: 'readers', label: 'Lectores fijos' },
   { id: 'users', label: 'Usuarios' },
 ]
@@ -53,6 +55,7 @@ export function AdminView() {
       {section === 'lots' ? <LotsAdmin /> : null}
       {section === 'purchases' ? <PurchasesAdmin /> : null}
       {section === 'pricing' ? <SalePricesAdmin /> : null}
+      {section === 'listPrices' ? <ListPricesAdmin /> : null}
       {section === 'readers' ? <ReadersAdmin /> : null}
       {section === 'users' ? <UsersAdmin /> : null}
     </>

@@ -51,6 +51,28 @@ export function TaskCard({
   const dueSoon = status === 'pending' && new Date(task.dueAt).getTime() - now < 3 * 3_600_000
   const assignedByOther = task.createdById !== task.assigneeId
 
+  // Sale without inventory: its assignee (or an administrator) marks the
+  // material delivered; that completes the task and maybe the order.
+  const delivery = task.kind === 'UNTRACKED_DELIVERY' && task.salesOrder
+  const canDeliver = delivery && status === 'pending' && (task.assigneeId === user?.id || user?.role === 'ADMIN')
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false)
+  const deliver = async () => {
+    if (lock.current || !task.salesOrder) return
+    lock.current = true
+    setPending(true)
+    setError(null)
+    try {
+      await request(`/sales-orders/${encodeURIComponent(task.salesOrder.id)}/untracked-delivery`, { method: 'POST', body: {} })
+      onCompleted()
+    } catch (err) {
+      setError(describeError(err))
+      setConfirmingDelivery(false)
+    } finally {
+      lock.current = false
+      setPending(false)
+    }
+  }
+
   const complete = async () => {
     if (lock.current) return
     lock.current = true
@@ -117,6 +139,26 @@ export function TaskCard({
           <button type="button" className="button" onClick={() => onOpenOrder(task.salesOrder!.id)}>
             {status === 'pending' ? 'Ver orden y facturar' : `Ver ${task.salesOrder.number}${task.salesOrder.invoiceNumber ? ` · factura ${task.salesOrder.invoiceNumber}` : ''}`}
           </button>
+        </div>
+      ) : null}
+
+      {canDeliver ? (
+        <div className="task-actions">
+          {confirmingDelivery ? (
+            <>
+              <span className="cell-sub">¿Ya entregaste todo el material de {task.salesOrder!.number}?</span>
+              <button type="button" className="button" disabled={pending} onClick={() => void deliver()}>
+                {pending ? 'Guardando…' : 'Sí, marcar entregado'}
+              </button>
+              <button type="button" className="button button-secondary" disabled={pending} onClick={() => setConfirmingDelivery(false)}>
+                No
+              </button>
+            </>
+          ) : (
+            <button type="button" className="button" onClick={() => setConfirmingDelivery(true)}>
+              Marcar entregado
+            </button>
+          )}
         </div>
       ) : null}
 

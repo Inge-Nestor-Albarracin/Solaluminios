@@ -31,7 +31,9 @@ import {
   UpdateSettingsDto,
   UpdateSupplierDto,
 } from './dto/supply.dto.js';
+import { CreateListPriceDto, ListPriceQueryDto, UpdateListPriceDto } from './dto/list-prices.dto.js';
 import { InboundService } from './inbound.service.js';
+import { ListPricesService } from './list-prices.service.js';
 import { LotsService } from './lots.service.js';
 import { PurchasesService } from './purchases.service.js';
 import { SalePricesService } from './sale-prices.service.js';
@@ -53,6 +55,7 @@ export class SupplyController {
     private readonly lots: LotsService,
     private readonly purchases: PurchasesService,
     private readonly salePrices: SalePricesService,
+    private readonly listPrices: ListPricesService,
   ) {}
 
   @Roles('ADMIN', 'SALES', 'WAREHOUSE')
@@ -118,6 +121,26 @@ export class SupplyController {
   @HttpCode(HttpStatus.OK)
   disableSalePrice(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.salePrices.disable(id, sessionUser(request));
+  }
+
+  // Price list of the profiles sold without inventory: ADMIN only. Sales
+  // receive the price through GET /sales/price.
+  @Roles('ADMIN')
+  @Get('list-prices')
+  listListPrices(@Query() query: ListPriceQueryDto) {
+    return this.listPrices.list(query);
+  }
+
+  @Roles('ADMIN')
+  @Post('list-prices')
+  createListPrice(@Body() dto: CreateListPriceDto, @Req() request: AuthenticatedRequest) {
+    return this.listPrices.create(dto, sessionUser(request));
+  }
+
+  @Roles('ADMIN')
+  @Patch('list-prices/:id')
+  updateListPrice(@Param('id') id: string, @Body() dto: UpdateListPriceDto, @Req() request: AuthenticatedRequest) {
+    return this.listPrices.update(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN')

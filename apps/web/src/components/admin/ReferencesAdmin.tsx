@@ -108,6 +108,26 @@ export function ReferencesAdmin() {
     }
   }
 
+  // Pilot: counted in the inventory (reservation and RFID dispatch) or sold
+  // without inventory (list price, the warehouse marks the delivery).
+  const toggleTracked = async (reference: Reference) => {
+    const tracked = !reference.stockTracked
+    const ok = await runAndRefresh(() =>
+      request(`/catalog/references/${encodeURIComponent(reference.id)}`, {
+        method: 'PATCH',
+        body: { stockTracked: tracked, expectedUpdatedAt: reference.updatedAt },
+      }),
+    )
+    if (ok) {
+      setMessage(
+        tracked
+          ? `${label(reference)} se inventaría: desde ahora se vende con reserva y despacho con chip (necesita paquetes y precio habilitado).`
+          : `${label(reference)} se vende sin inventario: precio de lista y entrega marcada por bodega.`,
+      )
+      references.reload()
+    }
+  }
+
   return (
     <div className="admin-layout">
       <section>
@@ -160,6 +180,7 @@ export function ReferencesAdmin() {
                   <th>Descripción</th>
                   <th>Familia</th>
                   <th>Estado</th>
+                  <th>Inventario</th>
                   <th>
                     <span className="sr-only">Acciones</span>
                   </th>
@@ -265,6 +286,20 @@ export function ReferencesAdmin() {
                         <span className={reference.active ? 'badge' : 'badge badge-muted'}>
                           {reference.active ? 'Activa' : 'Inactiva'}
                         </span>
+                      </td>
+                      <td data-label="Inventario">
+                        {accessory ? (
+                          <span className="cell-sub">—</span>
+                        ) : (
+                          <>
+                            <span className={reference.stockTracked ? 'badge' : 'badge badge-muted'}>
+                              {reference.stockTracked ? 'Se inventaría' : 'Sin inventario'}
+                            </span>{' '}
+                            <button type="button" className="text-button" disabled={rowAction.pending || isEditing} onClick={() => void toggleTracked(reference)}>
+                              {reference.stockTracked ? 'Vender sin inventario' : 'Inventariar'}
+                            </button>
+                          </>
+                        )}
                       </td>
                       <td className="no-label row-actions" data-label="Acciones">
                         {isEditing ? (
