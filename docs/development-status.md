@@ -4231,6 +4231,80 @@ traen códigos inexistentes (`E28059…`, de fábrica sin remarcar del todo, y
 - reimprimir los chips dañados;
 - no hay commit.
 
+## Administrador limitado (01/12/2026)
+
+**Pedido:** el Excel de roles pide un «administrador diferente a Gabi» que no
+vea ni cambie valores. El usuario lo precisó así: no ve los valores de
+compra ni los precios de venta habilitados, porque ahí se ve cuánto se espera
+ganar, y eso solo lo sabe la dueña. Diseño en `docs/administrador-limitado.md`.
+
+**Decisiones del usuario:**
+- el administrador limitado autoriza descuentos, pero los precios manuales
+  los autoriza solo quien tiene acceso a costos;
+- gestiona usuarios, menos las cuentas de administrador;
+- Facturación queda como está.
+
+**Diseño:** una marca `users.costAccess` en el usuario, no un rol nuevo. Así
+siguen valiendo las reglas que dicen «si es `ADMIN`».
+
+**Migración `20261201150000_admin_cost_access`** (aditiva; 31 migraciones):
+- aplicada en `solaluminios_dev`, `solaluminios_ensayo_manual` y la base de
+  pruebas, sin diferencias;
+- marca con acceso a todos los administradores que ya existían;
+- CHECK `users_cost_access_admin_only`.
+
+**API:**
+- **`@CostAccess()`** (`auth/cost-access.ts` y `RolesGuard`): compras,
+  precios de venta, lista de precios, lotes, y aprobar o rechazar un precio
+  manual.
+- **Cotizaciones:** sin acceso a costos no salen la regla de precio, el margen
+  ni el costo base. Los precios manuales del administrador limitado quedan por
+  autorizar, y la solicitud solo va a un administrador con acceso
+  (`GET /sales/price-approvers`).
+- **Usuarios:**
+  - sin acceso a costos no se crean ni se modifican administradores, ni se
+    asciende a nadie a administrador;
+  - `PATCH /users/:id/cost-access` es solo para quien tiene acceso;
+  - siempre queda al menos un administrador activo con acceso, con un
+    bloqueo `FOR UPDATE` contra cambios simultáneos.
+- **Sesión:** `/auth/me` y el inicio de sesión devuelven `costAccess`.
+
+**Web:**
+- **Administración:** sin acceso a costos se ocultan Lotes, Compras, Precios
+  de venta y Lista de precios.
+- **Usuarios:**
+  - las cuentas de administrador quedan de solo lectura y «Administrador» no
+    aparece como opción;
+  - la dueña da o quita el acceso a costos de cada administrador.
+- **Cotización:** el administrador limitado envía sus precios manuales a
+  autorizar, como un vendedor.
+
+**Pruebas:**
+- **Unitarias:** `users.service.spec.ts`, con 13 casos.
+- **E2E:** `test/admin-cost-access.e2e-spec.ts`, con 6 casos. El ayudante
+  `createTestUser` crea los administradores con acceso a costos, salvo
+  `{ costAccess: false }`.
+- **Prueba aislada:** `users-last-admin.isolated-spec.ts` quedó ajustada; no
+  se ejecutó.
+- **API:** `build`, `oxlint` (solo los 2 avisos que ya había en
+  `order-payments`), **93/93** unitarias y **303/303** e2e (38 archivos).
+- **Web:** `tsc`, `oxlint`, pruebas (33/33 de números y 7/7 del lector).
+
+**Navegador** (5174, cuenta temporal `prueba.limitada` en
+`solaluminios_dev`, borrada al terminar junto con sus registros de ingreso):
+- **Administración:** muestra solo Familias, Referencias, Proveedores,
+  Códigos de chip, Lectores fijos y Usuarios.
+- **Usuarios:**
+  - la fila del administrador aparece sin selector de rol, con la ubicación
+    bloqueada y el aviso «La gestiona la administración con acceso a
+    costos»;
+  - en los roles no aparece «Administrador».
+
+**Pendiente:**
+- desplegar la migración; después, Gabi quita el acceso a los demás
+  administradores;
+- no hay commit.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

@@ -247,6 +247,10 @@ model User {
   // Sessions issued before this moment stop working (password changed or reset).
   passwordChangedAt          DateTime? @db.Timestamptz(3)
   role                       UserRole @default(READ_ONLY)
+  // ADMIN only (CHECK): sees and changes purchase values (costs) and the
+  // enabled sale prices with their margins, and manages administrator
+  // accounts. An ADMIN without it is a limited administrator (docs/administrador-limitado.md).
+  costAccess                 Boolean  @default(false)
   defaultInventoryLocationId String?
   active                     Boolean  @default(true)
   createdAt                  DateTime @default(now())

@@ -39,7 +39,7 @@ import { notifyRequestUpdatesChanged } from '../lib/requestUpdates'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
-import { useSession } from '../session/session-context'
+import { hasCostAccess, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
 interface LineDraft {
@@ -670,6 +670,9 @@ export function QuoteView({ id, navigate }: { id?: string; navigate: Navigate })
 function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quote | null; reload: () => void; navigate: Navigate }) {
   const { request, user } = useSession()
   const isAdmin = user?.role === 'ADMIN'
+  // Manual prices: authorised by saving only by an administrator with access
+  // to costs; a limited administrator asks, like a seller.
+  const approvesPrices = hasCostAccess(user)
   const suppliers = useLoad<Supplier[]>('/suppliers?active=true')
   const myLocationId = user?.defaultInventoryLocationId ?? null
   const locations = useLoad<{ id: string; name: string }[]>(myLocationId ? '/locations/inventory-locations' : null)
@@ -808,9 +811,9 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       const key = savedKey(saved)
       pool.set(key, [...(pool.get(key) ?? []), saved.manualApprovedBy.name])
     }
-    return Object.fromEntries(lines.map((line) => [line.key, line.manual ? (pool.get(draftKey(line))?.shift() ?? (isAdmin ? user?.name ?? null : null)) : null]))
+    return Object.fromEntries(lines.map((line) => [line.key, line.manual ? (pool.get(draftKey(line))?.shift() ?? (approvesPrices ? user?.name ?? null : null)) : null]))
   })()
-  const manualToAuthorise = !isAdmin && lines.some((line) => line.manual && !authorisedBy[line.key])
+  const manualToAuthorise = !approvesPrices && lines.some((line) => line.manual && !authorisedBy[line.key])
   const manualValid = lines.every((line) => !line.manual || (linePrice(line, null) !== null && line.priceReason.trim().length >= PRICE_REASON_MIN && (!line.estimatedCost.trim() || (DECIMAL.test(parseMoney(line.estimatedCost)) && Number(parseMoney(line.estimatedCost)) > 0))))
   const discountApprovals = discountAuthorisations(quote?.lines ?? [], lines)
   const discountsValid = lines.every((line) => lineDiscountError(line, isAdmin, discountApprovals[line.key]) === null)
@@ -829,7 +832,9 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   // open request still covers them as they are.
   const willRequestPrice = manualToAuthorise && (!pendingPrice || manualChanged)
   const needsApprover = willRequest || willRequestPrice
-  const approvers = useLoad<{ id: string; name: string }[]>(needsApprover ? '/sales/discount-approvers' : null)
+  // A manual price goes to an administrator with access to costs (who can
+  // also answer a discount request of the same save).
+  const approvers = useLoad<{ id: string; name: string }[]>(needsApprover ? (willRequestPrice ? '/sales/price-approvers' : '/sales/discount-approvers') : null)
   const unauthorisedSaved = (quote?.lines ?? []).some((line) => line.manualPrice && !line.manualApprovedBy)
   const windows = saleType === 'WINDOWS'
   const assemblyValue = windows ? serviceValue(assembly) : '0'
@@ -915,7 +920,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       })
       setDirty(false)
       const stillPending = data.discountRequests.some((r) => r.kind === 'MANUAL_PRICE' && r.status === 'PENDING')
-      if (!isAdmin && data.lines.some((line) => line.manualPrice && !line.manualApprovedBy) && !stillPending) {
+      if (!approvesPrices && data.lines.some((line) => line.manualPrice && !line.manualApprovedBy) && !stillPending) {
         try {
           await request(`/quotes/${encodeURIComponent(data.id)}/price-requests`, { method: 'POST', body: { approverId } })
         } catch (err) {

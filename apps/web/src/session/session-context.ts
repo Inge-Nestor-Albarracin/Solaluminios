@@ -27,6 +27,8 @@ export const canOperate = (role: UserRole | undefined) => role === 'ADMIN' || ro
 export const canAdjust = (role: UserRole | undefined) => role === 'ADMIN'
 export const canSell = (role: UserRole | undefined) => role === 'ADMIN' || role === 'SALES'
 export const canDispatch = (role: UserRole | undefined) => role === 'ADMIN' || role === 'SALES' || role === 'WAREHOUSE'
+// The owner: an administrator with access to costs and margins.
+export const hasCostAccess = (user: Pick<SessionUser, 'role' | 'costAccess'> | null | undefined) => user?.role === 'ADMIN' && user.costAccess === true
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: 'Administrador',

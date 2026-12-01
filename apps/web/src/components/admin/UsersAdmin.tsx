@@ -15,7 +15,7 @@ import { formatDateTime } from '../../lib/format'
 import { useLoad } from '../../lib/useLoad'
 import { useMutation } from '../../lib/useMutation'
 import { useUnsavedWork } from '../../pwa/workGuard'
-import { ROLE_LABELS, useSession } from '../../session/session-context'
+import { ROLE_LABELS, hasCostAccess, useSession } from '../../session/session-context'
 import { IconArrow } from '../icons'
 import { Empty, Field, Loading, Notice } from '../ui'
 
@@ -24,6 +24,7 @@ type Pending =
   | { id: string; kind: 'active' }
   | { id: string; kind: 'reset'; idNumber: string }
   | { id: string; kind: 'username'; username: string }
+  | { id: string; kind: 'costs' }
 
 const ID_NUMBER = /^\d{5,12}$/
 const usernameProblem = (value: string) =>
@@ -36,7 +37,10 @@ const usernameProblem = (value: string) =>
 // reset a forgotten password and activate/deactivate. The API refuses
 // changing your own role, deactivating yourself or resetting your own
 // password, and never leaves the system without an active administrator.
-// Below: the log of logins and password changes.
+// Administrator accounts and the access to costs are managed only by an
+// administrator with access to costs (the owner); a limited one manages the
+// rest (docs/administrador-limitado.md). Below: the log of logins and
+// password changes.
 export function UsersAdmin() {
   const { request, user: me } = useSession()
   const users = useLoad<AdminUser[]>('/users')
@@ -47,6 +51,8 @@ export function UsersAdmin() {
   const [message, setMessage] = useState<string | null>(null)
   const [eventsKey, setEventsKey] = useState(0)
   const rowAction = useMutation()
+  const owner = hasCostAccess(me)
+  const roleOptions = owner ? ROLES : ROLES.filter((role) => role !== 'ADMIN')
   useUnsavedWork(pending?.kind === 'reset' && pending.idNumber ? 'Restablecimiento de contraseña sin confirmar' : null)
 
   const rows = (users.data ?? []).filter((u) => matches(`${u.name} ${u.username} ${u.email ?? ''} ${ROLE_LABELS[u.role]}`, search))
@@ -61,7 +67,9 @@ export function UsersAdmin() {
           ? request(`${path}/active`, { method: 'PATCH', body: { active: !user.active } })
           : pending.kind === 'reset'
             ? request(`${path}/reset-password`, { method: 'POST', body: { idNumber: pending.idNumber } })
-            : request(`${path}/username`, { method: 'PATCH', body: { username: pending.username.trim().toLowerCase() } }),
+            : pending.kind === 'costs'
+              ? request(`${path}/cost-access`, { method: 'PATCH', body: { costAccess: !user.costAccess } })
+              : request(`${path}/username`, { method: 'PATCH', body: { username: pending.username.trim().toLowerCase() } }),
     )
     if (ok) {
       setMessage(
@@ -71,7 +79,9 @@ export function UsersAdmin() {
             ? `${user.name} ${user.active ? 'desactivado: su sesión deja de funcionar de inmediato' : 'activado'}.`
             : pending.kind === 'reset'
               ? `Contraseña de ${user.name} restablecida a su cédula. Sus sesiones abiertas se cerraron y al ingresar deberá cambiarla.`
-              : `${user.name} ahora ingresa con el usuario ${pending.username.trim().toLowerCase()}.`,
+              : pending.kind === 'costs'
+                ? `${user.name} ${user.costAccess ? 'ya no ve' : 'ahora ve'} compras, costos y precios de venta. Aplica desde su próxima acción.`
+                : `${user.name} ahora ingresa con el usuario ${pending.username.trim().toLowerCase()}.`,
       )
       users.reload()
       setEventsKey((k) => k + 1)
@@ -127,6 +137,8 @@ export function UsersAdmin() {
               <tbody>
                 {rows.map((user) => {
                   const self = user.id === me?.id
+                  // Administrator accounts: the owner only.
+                  const locked = !owner && user.role === 'ADMIN'
                   const rowPending = pending?.id === user.id ? pending : null
                   return (
                     <tr key={user.id}>
@@ -139,7 +151,7 @@ export function UsersAdmin() {
                         {user.email ? <span className="cell-sub">{user.email}</span> : null}
                       </td>
                       <td data-label="Rol">
-                        {self ? (
+                        {self || locked ? (
                           ROLE_LABELS[user.role]
                         ) : (
                           <span className="inline-edit">
@@ -153,7 +165,7 @@ export function UsersAdmin() {
                                 setPending(role === user.role ? null : { id: user.id, kind: 'role', role })
                               }}
                             >
-                              {ROLES.map((role) => (
+                              {roleOptions.map((role) => (
                                 <option key={role} value={role}>
                                   {ROLE_LABELS[role]}
                                 </option>
@@ -161,11 +173,14 @@ export function UsersAdmin() {
                             </select>
                           </span>
                         )}
+                        {user.role === 'ADMIN' ? (
+                          <span className={user.costAccess ? 'badge' : 'badge badge-muted'}>{user.costAccess ? 'Con acceso a costos' : 'Sin acceso a costos'}</span>
+                        ) : null}
                       </td>
                       <td data-label="Ubicación">
                         <select
                           aria-label={`Ubicación de ${user.name}`}
-                          disabled={rowAction.pending}
+                          disabled={rowAction.pending || locked}
                           value={user.defaultInventoryLocationId ?? ''}
                           onChange={async (e) => {
                             const inventoryLocationId = e.target.value || null
@@ -220,6 +235,10 @@ export function UsersAdmin() {
                                   onChange={(e) => setPending({ ...rowPending, username: e.target.value })}
                                 />
                               </>
+                            ) : rowPending.kind === 'costs' ? (
+                              user.costAccess
+                                ? '¿Quitar el acceso a costos? Deja de ver compras, costos, precios de venta y márgenes, y de autorizar precios manuales.'
+                                : '¿Dar acceso a costos? Verá compras, costos, precios de venta y márgenes, autorizará precios manuales y gestionará administradores.'
                             ) : rowPending.kind === 'role' ? (
                               `¿Cambiar a ${ROLE_LABELS[rowPending.role]}? ${ROLE_DESCRIPTIONS[rowPending.role]}`
                             ) : user.active ? (
@@ -237,8 +256,22 @@ export function UsersAdmin() {
                           </span>
                         ) : self ? (
                           <span className="muted">Tu cuenta</span>
+                        ) : locked ? (
+                          <span className="muted">La gestiona la administración con acceso a costos</span>
                         ) : (
                           <span className="row-links">
+                            {owner && user.role === 'ADMIN' ? (
+                              <button
+                                type="button"
+                                className="text-button muted-link"
+                                onClick={() => {
+                                  setMessage(null)
+                                  setPending({ id: user.id, kind: 'costs' })
+                                }}
+                              >
+                                {user.costAccess ? 'Quitar acceso a costos' : 'Dar acceso a costos'}
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="text-button muted-link"
@@ -296,7 +329,9 @@ export function UsersAdmin() {
 }
 
 function NewUserForm({ onCreated }: { onCreated: (user: AdminUser) => void }) {
-  const { request } = useSession()
+  const { request, user: me } = useSession()
+  // Only an administrator with access to costs creates administrators.
+  const roleOptions = hasCostAccess(me) ? ROLES : ROLES.filter((r) => r !== 'ADMIN')
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [usernameTouched, setUsernameTouched] = useState(false)
@@ -390,7 +425,7 @@ function NewUserForm({ onCreated }: { onCreated: (user: AdminUser) => void }) {
         </Field>
         <Field label="Rol" hint={ROLE_DESCRIPTIONS[role]}>
           <select value={role} disabled={create.pending} onChange={(e) => setRole(e.target.value as UserRole)}>
-            {ROLES.map((r) => (
+            {roleOptions.map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABELS[r]}
               </option>

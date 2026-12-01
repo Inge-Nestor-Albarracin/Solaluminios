@@ -11,7 +11,7 @@ import {
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Roles } from '../auth/auth.metadata.js';
+import { CostAccess, Roles } from '../auth/auth.metadata.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import {
   AssignBundlesDto,
@@ -98,18 +98,21 @@ export class SupplyController {
   // Sale prices on a purchase line (cost and profit): ADMIN only. Sales
   // receive the enabled price through GET /sales/price, without cost.
   @Roles('ADMIN')
+  @CostAccess()
   @Get('sale-prices')
   listSalePrices(@Query() query: SalePriceQueryDto) {
     return this.salePrices.list(query);
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('sale-prices')
   createSalePrice(@Body() dto: CreateSalePriceDto, @Req() request: AuthenticatedRequest) {
     return this.salePrices.create(dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('sale-prices/:id/enable')
   @HttpCode(HttpStatus.OK)
   enableSalePrice(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
@@ -117,6 +120,7 @@ export class SupplyController {
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('sale-prices/:id/disable')
   @HttpCode(HttpStatus.OK)
   disableSalePrice(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
@@ -126,42 +130,49 @@ export class SupplyController {
   // Price list of the profiles sold without inventory: ADMIN only. Sales
   // receive the price through GET /sales/price.
   @Roles('ADMIN')
+  @CostAccess()
   @Get('list-prices')
   listListPrices(@Query() query: ListPriceQueryDto) {
     return this.listPrices.list(query);
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('list-prices')
   createListPrice(@Body() dto: CreateListPriceDto, @Req() request: AuthenticatedRequest) {
     return this.listPrices.create(dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Patch('list-prices/:id')
   updateListPrice(@Param('id') id: string, @Body() dto: UpdateListPriceDto, @Req() request: AuthenticatedRequest) {
     return this.listPrices.update(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Get('lots')
   listLots(@Query() query: LotQueryDto) {
     return this.lots.list(query);
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Get('lots/unclassified')
   unclassified() {
     return this.lots.unclassified();
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('lots/opening')
   createOpeningLot(@Body() dto: CreateOpeningLotDto, @Req() request: AuthenticatedRequest) {
     return this.lots.createOpening(dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('lots/:id/bundles')
   @HttpCode(HttpStatus.OK)
   assignBundles(@Param('id') id: string, @Body() dto: AssignBundlesDto, @Req() request: AuthenticatedRequest) {
@@ -169,30 +180,35 @@ export class SupplyController {
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Get('purchases')
   listPurchases(@Query() query: PurchaseQueryDto) {
     return this.purchases.list(query);
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Get('purchases/:id')
   getPurchase(@Param('id') id: string) {
     return this.purchases.get(id);
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('purchases')
   createPurchase(@Body() dto: SavePurchaseDto, @Req() request: AuthenticatedRequest) {
     return this.purchases.create(dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Patch('purchases/:id')
   updatePurchase(@Param('id') id: string, @Body() dto: SavePurchaseDto, @Req() request: AuthenticatedRequest) {
     return this.purchases.update(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('purchases/:id/confirm')
   @HttpCode(HttpStatus.OK)
   confirmPurchase(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
@@ -200,6 +216,7 @@ export class SupplyController {
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('purchases/:id/link-lots')
   @HttpCode(HttpStatus.OK)
   linkLots(@Param('id') id: string, @Body() dto: LinkLotsDto, @Req() request: AuthenticatedRequest) {

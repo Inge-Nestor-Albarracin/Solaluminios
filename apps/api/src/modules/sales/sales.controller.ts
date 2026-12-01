@@ -14,7 +14,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { Roles } from '../auth/auth.metadata.js';
+import { CostAccess, Roles } from '../auth/auth.metadata.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import {
   ApprovePriceDto,
@@ -166,6 +166,13 @@ export class SalesController {
     return this.sales.discountApprovers();
   }
 
+  // Manual prices: only administrators with access to costs authorise them.
+  @Roles('ADMIN', 'SALES')
+  @Get('sales/price-approvers')
+  priceApprovers() {
+    return this.sales.priceApprovers();
+  }
+
   // Answers to the session user's requests it has not seen (menu notice).
   @Roles('ADMIN', 'SALES')
   @Get('sales/request-updates')
@@ -218,6 +225,7 @@ export class SalesController {
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('quotes/:id/price-requests/:requestId/approve')
   @HttpCode(HttpStatus.OK)
   approvePrice(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: ApprovePriceDto, @Req() request: AuthenticatedRequest) {
@@ -225,6 +233,7 @@ export class SalesController {
   }
 
   @Roles('ADMIN')
+  @CostAccess()
   @Post('quotes/:id/price-requests/:requestId/reject')
   @HttpCode(HttpStatus.OK)
   rejectPrice(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: ResolveDiscountDto, @Req() request: AuthenticatedRequest) {

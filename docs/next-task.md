@@ -116,6 +116,20 @@ mostrador de Accesorios).
 - **Migración:** `20261125120000_sales_returns`, todavía no desplegada.
 - **Detalle, decisiones por confirmar y límites:** `docs/devoluciones.md`.
 
+### Hecho en local el 01/12/2026: administrador limitado
+
+- **Qué hace:** un administrador sin «acceso a costos» hace todo lo operativo,
+  pero no ve compras, costos, precios de venta habilitados, lista de precios
+  ni lotes. Tampoco autoriza precios manuales ni gestiona cuentas de
+  administrador. Sí autoriza descuentos.
+- **Migración:** `20261201150000_admin_cost_access`, todavía no desplegada.
+  Deja con acceso a todos los administradores que existen hoy.
+- **Pendiente:** después de desplegar, Gabi quita el acceso a costos a los
+  demás administradores en Administración → Usuarios.
+- **Siguiente, según lo hablado:** compra de accesorios con el precio de venta
+  pendiente para Gabi, y el rol combinado Ventas + Accesorios.
+- **Detalle:** `docs/administrador-limitado.md`.
+
 ### Hecho en local el 01/12/2026: chips serializados del packing list
 
 - **Qué hace:** el sistema lee los chips que Solualuminios remarca con la

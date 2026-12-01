@@ -10,8 +10,12 @@ import { ReferencesAdmin } from '../components/admin/ReferencesAdmin'
 import { SuppliersAdmin } from '../components/admin/SuppliersAdmin'
 import { UsersAdmin } from '../components/admin/UsersAdmin'
 import { PageHeader } from '../components/ui'
+import { hasCostAccess, useSession } from '../session/session-context'
 
 type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'listPrices' | 'chips' | 'readers' | 'users'
+
+// Purchase values and sale prices with their margins: the owner only.
+const COST_SECTIONS: readonly Section[] = ['lots', 'purchases', 'pricing', 'listPrices']
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'families', label: 'Familias' },
@@ -28,17 +32,25 @@ const SECTIONS: { id: Section; label: string }[] = [
 
 // ADMIN only (the menu hides it for other roles and the API enforces it).
 export function AdminView() {
-  const [section, setSection] = useState<Section>('families')
+  const { user } = useSession()
+  const costs = hasCostAccess(user)
+  const sections = SECTIONS.filter((item) => costs || !COST_SECTIONS.includes(item.id))
+  const [chosen, setSection] = useState<Section>('families')
+  const section = costs || !COST_SECTIONS.includes(chosen) ? chosen : 'families'
 
   return (
     <>
       <PageHeader
         eyebrow="Administración"
         title="Catálogo, abastecimiento y usuarios"
-        description="Catálogo, proveedores reales y el proveedor fijo de China, procedencia y costos, lectores fijos y quién accede a la aplicación."
+        description={
+          costs
+            ? 'Catálogo, proveedores reales y el proveedor fijo de China, procedencia y costos, lectores fijos y quién accede a la aplicación.'
+            : 'Catálogo, proveedores, códigos de chip, lectores fijos y quién accede a la aplicación. Compras, costos y precios de venta son de la administración con acceso a costos.'
+        }
       />
       <div className="tabs admin-tabs" role="tablist">
-        {SECTIONS.map((item) => (
+        {sections.map((item) => (
           <button
             key={item.id}
             type="button"

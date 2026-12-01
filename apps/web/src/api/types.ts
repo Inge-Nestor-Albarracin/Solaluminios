@@ -11,6 +11,10 @@ export interface SessionUser {
   defaultInventoryLocationId: string | null
   // Still with the initial password (ID number): must change it first.
   mustChangePassword: boolean
+  // ADMIN only: sees purchase values (costs), enabled sale prices with their
+  // margins and authorises manual prices (the owner). Without it: limited
+  // administrator (docs/administrador-limitado.md).
+  costAccess: boolean
 }
 
 export interface LoginResponse {

@@ -1,18 +1,26 @@
 import {
-  BadRequestException, ConflictException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { Prisma, type UserRole } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { hashPassword } from '../../infrastructure/security/password.js';
 import { isCheckViolation } from '../../shared/db.js';
+import type { SafeUser } from '../auth/auth.types.js';
+import { hasCostAccess } from '../auth/cost-access.js';
 import { USERNAME_MESSAGE } from '../auth/password-policy.js';
 import type { CreateUserDto, LoginEventQueryDto } from './dto/user.dto.js';
 
 const SAFE_SELECT = {
   id: true, name: true, username: true, email: true, role: true, active: true,
   defaultInventoryLocationId: true, mustChangePassword: true, passwordChangedAt: true,
-  createdAt: true, updatedAt: true,
+  costAccess: true, createdAt: true, updatedAt: true,
 } as const;
+
+// A limited administrator (ADMIN without costAccess) manages every account
+// except the administrators' (docs/administrador-limitado.md).
+const ADMIN_ACCOUNTS_MESSAGE = 'Solo un administrador con acceso a costos gestiona las cuentas de administrador';
+
+type Client = Prisma.TransactionClient | PrismaService;
 
 // Which unique field a P2002 error was about (user name or e-mail).
 function duplicateMessage(error: Prisma.PrismaClientKnownRequestError) {
@@ -44,7 +52,8 @@ export class UsersService {
 
   // The ID number is the initial password, never stored as such (only its
   // hash, like any password); the user must replace it at the first login.
-  async create(dto: CreateUserDto) {
+  async create(dto: CreateUserDto, actor: SafeUser) {
+    if (dto.role === 'ADMIN' && !hasCostAccess(actor)) throw new ForbiddenException(ADMIN_ACCOUNTS_MESSAGE);
     const passwordHash = await hashPassword(dto.idNumber);
     try {
       return await this.prisma.user.create({
@@ -70,12 +79,12 @@ export class UsersService {
   // Forgotten password: back to the ID number, to be changed at the next
   // login. Open sessions of that user end (passwordChangedAt). Logged with
   // the administrator who did it.
-  async resetPassword(id: string, idNumber: string, actorId: string) {
+  async resetPassword(id: string, idNumber: string, actor: SafeUser) {
+    const actorId = actor.id;
     if (id === actorId) {
       throw new BadRequestException('Para tu propia cuenta usa «Cambiar mi contraseña»');
     }
-    const user = await this.prisma.user.findUnique({ where: { id }, select: { id: true, username: true } });
-    if (!user) throw new NotFoundException('El usuario no existe');
+    const user = await this.manageable(this.prisma, id, actor);
     const passwordHash = await hashPassword(idNumber);
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.user.update({
@@ -88,7 +97,8 @@ export class UsersService {
     });
   }
 
-  async setUsername(id: string, username: string) {
+  async setUsername(id: string, username: string, actor: SafeUser) {
+    await this.manageable(this.prisma, id, actor);
     try {
       return await this.prisma.user.update({ where: { id }, data: { username }, select: SAFE_SELECT });
     } catch (error: unknown) {
@@ -123,20 +133,15 @@ export class UsersService {
     return { items, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
   }
 
-  async setActive(id: string, active: boolean, actorId: string) {
-    if (!active && id === actorId) {
+  async setActive(id: string, active: boolean, actor: SafeUser) {
+    if (!active && id === actor.id) {
       throw new BadRequestException('No puedes desactivar tu propia cuenta');
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await this.manageable(tx, id, actor);
         if (!active) {
-          // Lock the active administrators so two admins deactivating each
-          // other concurrently cannot leave the system without any admin.
-          const admins = await tx.$queryRaw<{ id: string }[]>`
-            SELECT id FROM "users" WHERE role = 'ADMIN' AND active = true FOR UPDATE`;
-          if (admins.length === 1 && admins[0].id === id) {
-            throw new BadRequestException('No se puede desactivar al último administrador activo');
-          }
+          await this.assertAdminsRemain(tx, id, { admin: false, costAccess: false }, 'No se puede desactivar al último administrador activo');
         }
         return tx.user.update({ where: { id }, data: { active }, select: SAFE_SELECT });
       });
@@ -150,9 +155,8 @@ export class UsersService {
 
   // Changes take effect on the user's next request: the guard re-reads the
   // role from the database every time.
-  async setLocation(id: string, inventoryLocationId: string | null) {
-    const user = await this.prisma.user.findUnique({ where: { id }, select: { id: true } });
-    if (!user) throw new NotFoundException('El usuario no existe');
+  async setLocation(id: string, inventoryLocationId: string | null, actor: SafeUser) {
+    await this.manageable(this.prisma, id, actor);
     if (inventoryLocationId) {
       const location = await this.prisma.inventoryLocation.findUnique({ where: { id: inventoryLocationId } });
       if (!location?.active) throw new BadRequestException('La ubicación no existe o está inactiva');
@@ -160,28 +164,67 @@ export class UsersService {
     return this.prisma.user.update({ where: { id }, data: { defaultInventoryLocationId: inventoryLocationId }, select: SAFE_SELECT });
   }
 
-  async setRole(id: string, role: UserRole, actorId: string) {
-    if (id === actorId) {
+  async setRole(id: string, role: UserRole, actor: SafeUser) {
+    if (id === actor.id) {
       throw new BadRequestException('No puedes cambiar tu propio rol');
     }
+    if (role === 'ADMIN' && !hasCostAccess(actor)) throw new ForbiddenException(ADMIN_ACCOUNTS_MESSAGE);
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await this.manageable(tx, id, actor);
         if (role !== 'ADMIN') {
-          // Same lock as deactivation: concurrent demotions cannot leave the
-          // system without an active administrator.
-          const admins = await tx.$queryRaw<{ id: string }[]>`
-            SELECT id FROM "users" WHERE role = 'ADMIN' AND active = true FOR UPDATE`;
-          if (admins.length === 1 && admins[0].id === id) {
-            throw new BadRequestException('No se puede quitar el rol al último administrador activo');
-          }
+          await this.assertAdminsRemain(tx, id, { admin: false, costAccess: false }, 'No se puede quitar el rol al último administrador activo');
         }
-        return tx.user.update({ where: { id }, data: { role }, select: SAFE_SELECT });
+        // Access to costs belongs to administrators only (CHECK).
+        return tx.user.update({ where: { id }, data: { role, ...(role === 'ADMIN' ? {} : { costAccess: false }) }, select: SAFE_SELECT });
       });
     } catch (error: unknown) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
         throw new NotFoundException('El usuario no existe');
       }
       throw error;
+    }
+  }
+
+  // Gives or removes access to costs to another administrator (the owner
+  // only, see @CostAccess). Takes effect on that user's next request.
+  async setCostAccess(id: string, costAccess: boolean, actor: SafeUser) {
+    if (id === actor.id) throw new BadRequestException('No puedes cambiar tu propio acceso a costos');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const target = await this.manageable(tx, id, actor);
+        if (target.role !== 'ADMIN') throw new BadRequestException('Solo un administrador puede tener acceso a costos');
+        if (!costAccess) await this.assertAdminsRemain(tx, id, { admin: true, costAccess: false }, '');
+        return tx.user.update({ where: { id }, data: { costAccess }, select: SAFE_SELECT });
+      });
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new NotFoundException('El usuario no existe');
+      }
+      throw error;
+    }
+  }
+
+  // The account exists and the actor may manage it: an administrator's
+  // account only by an administrator with access to costs.
+  private async manageable(client: Client, id: string, actor: SafeUser) {
+    const target = await client.user.findUnique({ where: { id }, select: { id: true, username: true, role: true } });
+    if (!target) throw new NotFoundException('El usuario no existe');
+    if (target.role === 'ADMIN' && !hasCostAccess(actor)) throw new ForbiddenException(ADMIN_ACCOUNTS_MESSAGE);
+    return target;
+  }
+
+  // Locks the active administrators, so concurrent changes can leave the
+  // system neither without an active administrator nor without one with
+  // access to costs. `after`: what the user `id` keeps after the change.
+  private async assertAdminsRemain(tx: Prisma.TransactionClient, id: string, after: { admin: boolean; costAccess: boolean }, lastAdminMessage: string) {
+    const admins = await tx.$queryRaw<{ id: string; costAccess: boolean }[]>`
+      SELECT id, "costAccess" FROM "users" WHERE role = 'ADMIN' AND active = true FOR UPDATE`;
+    if (!admins.some((admin) => admin.id === id)) return;
+    const others = admins.filter((admin) => admin.id !== id);
+    if (!after.admin && others.length === 0) throw new BadRequestException(lastAdminMessage);
+    if (!after.costAccess && !others.some((admin) => admin.costAccess)) {
+      throw new BadRequestException('Debe quedar al menos un administrador activo con acceso a costos');
     }
   }
 }

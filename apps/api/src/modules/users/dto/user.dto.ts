@@ -64,6 +64,12 @@ export class UpdateUserActiveDto {
   active!: boolean;
 }
 
+// Access to costs and margins of an administrator.
+export class UpdateUserCostAccessDto {
+  @IsBoolean()
+  costAccess!: boolean;
+}
+
 // Location where a warehouse user works (dispatch assignment). null clears it.
 export class UpdateUserLocationDto {
   @ValidateIf((_object, value: unknown) => value !== null)

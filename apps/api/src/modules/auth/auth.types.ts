@@ -1,7 +1,7 @@
 import type { User } from '../../generated/prisma/client.js';
 
 export type SafeUser = Pick<User,
-  'id' | 'name' | 'username' | 'email' | 'role' | 'active' | 'defaultInventoryLocationId' | 'mustChangePassword'
+  'id' | 'name' | 'username' | 'email' | 'role' | 'active' | 'defaultInventoryLocationId' | 'mustChangePassword' | 'costAccess'
 >;
 
 export interface AuthenticatedRequest {

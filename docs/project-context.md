@@ -52,7 +52,7 @@ bodega y almacén.
 
 | Rol | Nombre en pantalla | Qué ve y hace |
 | --- | --- | --- |
-| `ADMIN` | Administrador | Todo: catálogo, usuarios, proveedores, compras, precios, lectores y ajustes; aprueba descuentos y precios manuales; exporta a Excel. |
+| `ADMIN` | Administrador | Todo: catálogo, usuarios, proveedores, compras, precios, lectores y ajustes; aprueba descuentos y precios manuales; exporta a Excel. **Sin `costAccess`** es administrador limitado: no ve compras, costos, precios de venta habilitados, lista de precios ni lotes; no autoriza precios manuales y no gestiona cuentas de administrador (`docs/administrador-limitado.md`). |
 | `WAREHOUSE` | Bodega | Registrar, consultar y operar paquetes; preparar despachos y solicitudes; recibir en el almacén. Tiene una ubicación asignada. |
 | `SALES` | Ventas | Cotizaciones y órdenes propias, despachos, solicitudes a bodega y consulta de inventario. No ve costos. Su ubicación asignada define la disponibilidad principal en la cotización. |
 | `BILLING` | Facturación | Solo Inicio, Facturación y Tareas. Ve las órdenes que requieren factura, descarga el PDF y registra el número de factura. |
@@ -155,10 +155,12 @@ El navegador nunca se conecta a la base.
   lotes, reservas y entregas.
 - **Concurrencia:** bloqueos de fila e `operationKey` idempotente en las
   operaciones que se pueden repetir desde el frontend.
-- **Migraciones:** 30 en total; la última es
-  `20261201120000_epc_serial_codes`. Las del 24/11 al 01/12/2026 están
+- **Migraciones:** 31 en total; la última es
+  `20261201150000_admin_cost_access`. Las del 24/11 al 01/12/2026 están
   aplicadas en las bases locales; pueden faltar en producción (revisar con
   `prisma migrate status`):
+  - la del administrador limitado (`20261201150000_admin_cost_access`, ver
+    `docs/administrador-limitado.md`);
   - la de chips serializados (`20261201120000_epc_serial_codes`, ver
     `docs/chips-serializados.md`);
   - la de venta sin inventario (`20261128120000_untracked_sales`, ver

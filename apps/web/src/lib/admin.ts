@@ -4,7 +4,7 @@ export const ROLES: UserRole[] = ['ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'C
 
 // What each role can do today (same matrix as docs/roles-permissions-idor-audit.md).
 export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
-  ADMIN: 'Todo: catálogo, proveedores, compras y costos, ubicaciones, usuarios, ajustes y excepciones.',
+  ADMIN: 'Todo lo operativo: catálogo, proveedores, ubicaciones, usuarios (menos administradores), ajustes, excepciones y descuentos. Compras, costos, precios de venta y precios manuales solo con «acceso a costos».',
   WAREHOUSE: 'Registrar y recibir paquetes, salidas y traslados; ejecutar los despachos de su ubicación.',
   SALES: 'Clientes, cotizaciones y órdenes propias; generar despachos de sus órdenes. Consulta de inventario.',
   READ_ONLY: 'Solo consulta de inventario, más sus propias tareas. Sin precios ni órdenes.',
@@ -23,6 +23,8 @@ export interface AdminUser {
   defaultInventoryLocationId: string | null
   // Still with the initial password (ID number).
   mustChangePassword: boolean
+  // ADMIN only: the owner's access to costs and margins.
+  costAccess: boolean
   passwordChangedAt: string | null
   lastLoginAt: string | null
   createdAt: string

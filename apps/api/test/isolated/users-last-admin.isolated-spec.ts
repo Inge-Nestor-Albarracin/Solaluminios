@@ -23,11 +23,15 @@ describe('Last active administrator under concurrency (isolated DB)', () => {
         email: `isolated-${label}-${randomBytes(4).toString('hex')}@test.local`,
         passwordHash: 'not-used',
         role: 'ADMIN',
+        costAccess: true,
       },
     });
     created.push(user.id);
     return user.id;
   };
+
+  // The acting administrator (with access to costs, as the owner).
+  const as = (id: string) => ({ id, name: 'Admin', username: id, email: null, role: 'ADMIN' as const, active: true, defaultInventoryLocationId: null, mustChangePassword: false, costAccess: true });
 
   const activeAdmins = () => prisma.user.count({ where: { role: 'ADMIN', active: true } });
 
@@ -47,8 +51,8 @@ describe('Last active administrator under concurrency (isolated DB)', () => {
       const a = await admin(`a${round}`);
       const b = await admin(`b${round}`);
       const results = await Promise.allSettled([
-        users.setActive(b, false, a),
-        users.setActive(a, false, b),
+        users.setActive(b, false, as(a)),
+        users.setActive(a, false, as(b)),
       ]);
       const fulfilled = results.filter((r) => r.status === 'fulfilled');
       const rejected = results.filter((r) => r.status === 'rejected');
@@ -67,8 +71,8 @@ describe('Last active administrator under concurrency (isolated DB)', () => {
     // The actor (also an admin) tries to deactivate all the others at once,
     // and each of them tries to deactivate the actor.
     await Promise.allSettled([
-      ...ids.map((id) => users.setActive(id, false, actor)),
-      ...ids.map((id) => users.setActive(actor, false, id)),
+      ...ids.map((id) => users.setActive(id, false, as(actor))),
+      ...ids.map((id) => users.setActive(actor, false, as(id))),
     ]);
     expect(await activeAdmins()).toBeGreaterThanOrEqual(1);
   }, 60000);

@@ -2,8 +2,9 @@ import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/c
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { UserRole } from '../../generated/prisma/client.js';
-import { PUBLIC_KEY, ROLES_KEY } from './auth.metadata.js';
+import { COST_ACCESS_KEY, PUBLIC_KEY, ROLES_KEY } from './auth.metadata.js';
 import type { AuthenticatedRequest } from './auth.types.js';
+import { COST_ACCESS_MESSAGE, hasCostAccess } from './cost-access.js';
 
 // Roles that only reach routes naming them explicitly, not even for reading:
 // China (never inventory, costs, sales or users), billing (its tasks and the
@@ -21,6 +22,10 @@ export class RolesGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (!request.user) throw new UnauthorizedException('Debes iniciar sesión');
     const allowed = this.reflector.getAllAndOverride<UserRole[]>(ROLES_KEY, targets);
+    // Costs and margins: the owner only, whatever the roles of the route.
+    if (this.reflector.getAllAndOverride<boolean>(COST_ACCESS_KEY, targets) && !hasCostAccess(request.user)) {
+      throw new ForbiddenException(COST_ACCESS_MESSAGE);
+    }
     if (allowed) {
       if (allowed.includes(request.user.role)) return true;
     } else if (RESTRICTED_ROLES.includes(request.user.role)) {

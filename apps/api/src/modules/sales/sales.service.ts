@@ -24,6 +24,7 @@ import { audit, businessToday, isLockTimeout, isUniqueViolation, nextNumber, set
 import { Decimal, ZERO, dec } from '../../shared/money.js';
 import { ACCENT_FOLD_FROM, ACCENT_FOLD_TO, escapeLike, foldAccents } from '../../shared/search.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { hasCostAccess } from '../auth/cost-access.js';
 import { cancelOpenDispatches } from '../dispatch/dispatch-cancel.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
@@ -494,8 +495,9 @@ export class SalesService {
     // Manual lines (and whether their price is authorised) for every role.
     const lines = quote.lines.map((line) => ({ ...line, manualPrice: line.pricingMethod === 'MANUAL' }));
     const withRequests = { ...quote, lines, discountRequests, globalDiscountLimit: limit.toString() };
-    if (user.role === 'ADMIN') return withRequests;
-    // SALES: no pricing rule nor cost (its own manual reason and estimate stay).
+    if (hasCostAccess(user)) return withRequests;
+    // SALES and the limited administrator: no pricing rule nor cost (the
+    // seller's manual reason and estimate stay).
     return {
       ...withRequests,
       lines: lines.map(({ pricingMethod: _method, pricingPercent: _percent, costBasis: _cost, costLotId: _lot, ...line }) => line),
@@ -735,7 +737,8 @@ export class SalesService {
       >;
       let unitPrice: Decimal;
       if (line.manualUnitPrice !== undefined) {
-        // Manual price: always possible, explained, and authorised by an administrator.
+        // Manual price: always possible, explained, and authorised by an
+        // administrator with access to costs (a limited one asks, like SALES).
         unitPrice = dec(line.manualUnitPrice);
         if (!unitPrice.greaterThan(0) || unitPrice.decimalPlaces() > 2) {
           throw new BadRequestException(`Renglón ${index + 1}: el precio manual debe ser mayor que cero y tener máximo 2 decimales`);
@@ -752,7 +755,7 @@ export class SalesService {
         }
         const key = manualKey({ ...identity, unitPrice, discountPercent, priceReason, estimatedUnitCost });
         const kept = authorised.get(key)?.shift();
-        if (!kept && user.role === 'ADMIN') appliedByAdmin.push(index + 1);
+        if (!kept && hasCostAccess(user)) appliedByAdmin.push(index + 1);
         pricing = {
           pricingMethod: 'MANUAL',
           pricingPercent: null,
@@ -764,7 +767,7 @@ export class SalesService {
           estimatedUnitCost,
           ...(kept
             ? { manualApprovedById: kept.manualApprovedById, manualApprovedAt: kept.manualApprovedAt }
-            : user.role === 'ADMIN'
+            : hasCostAccess(user)
               ? { manualApprovedById: user.id, manualApprovedAt: new Date() }
               : { manualApprovedById: null, manualApprovedAt: null }),
         };
@@ -942,6 +945,16 @@ export class SalesService {
   // Administrators a seller may ask (active ADMIN users).
   discountApprovers() {
     return this.prisma.user.findMany({ where: { role: 'ADMIN', active: true }, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
+  }
+
+  // Who authorises a manual price: active administrators with access to costs
+  // (the request shows the estimated cost and margin).
+  priceApprovers() {
+    return this.prisma.user.findMany({
+      where: { role: 'ADMIN', costAccess: true, active: true },
+      select: { id: true, name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
   }
 
   // In-app notice of the sales menu: the answers to the session user's own
@@ -1142,7 +1155,7 @@ export class SalesService {
   // converted until then. Repeating the same request is a no-op; another one
   // while one is open needs `replace` (the open one is cancelled).
   async requestPrice(quoteId: string, dto: PriceRequestDto, user: SafeUser) {
-    if (user.role === 'ADMIN') {
+    if (hasCostAccess(user)) {
       throw new BadRequestException('Como administrador, tus precios manuales quedan autorizados al guardar la cotización');
     }
     try {
@@ -1158,9 +1171,9 @@ export class SalesService {
           if ((pending.details as unknown as ManualPriceDetails).signature === signature && pending.approverId === dto.approverId) return;
           if (!dto.replace) throw new ConflictException(PRICE_REQUEST_REPLACE);
         }
-        const approver = await tx.user.findUnique({ where: { id: dto.approverId }, select: { role: true, active: true } });
-        if (!approver || approver.role !== 'ADMIN' || !approver.active) {
-          throw new BadRequestException('Elige un administrador activo para autorizar el precio manual');
+        const approver = await tx.user.findUnique({ where: { id: dto.approverId }, select: { role: true, active: true, costAccess: true } });
+        if (!approver?.active || !hasCostAccess(approver)) {
+          throw new BadRequestException('Elige un administrador activo con acceso a costos para autorizar el precio manual');
         }
         const items: ManualPriceItem[] = [];
         for (const line of lines) {

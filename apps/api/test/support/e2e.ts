@@ -49,6 +49,8 @@ export async function createTestUser(
   app: INestApplication,
   role: UserRole,
   suffix: string,
+  // ADMIN users are the owner (access to costs) unless costAccess is false.
+  options: { costAccess?: boolean } = {},
 ): Promise<{ id: string; headers: Record<string, string> }> {
   const prisma = app.get(PrismaService);
   const user = await prisma.user.create({
@@ -57,6 +59,7 @@ export async function createTestUser(
       email: `e2e-${role.toLowerCase()}-${suffix.toLowerCase()}@test.local`,
       passwordHash: await hashPassword(randomBytes(24).toString('hex')),
       role,
+      costAccess: role === 'ADMIN' && options.costAccess !== false,
     },
   });
   const token = await app.get(JwtService).signAsync({ sub: user.id });

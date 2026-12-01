@@ -97,6 +97,7 @@ export class AuthService {
         active: user.active,
         defaultInventoryLocationId: user.defaultInventoryLocationId,
         mustChangePassword: user.mustChangePassword,
+        costAccess: user.costAccess,
       },
     };
   }
