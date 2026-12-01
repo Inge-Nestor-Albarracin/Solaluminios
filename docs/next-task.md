@@ -116,6 +116,19 @@ mostrador de Accesorios).
 - **Migración:** `20261125120000_sales_returns`, todavía no desplegada.
 - **Detalle, decisiones por confirmar y límites:** `docs/devoluciones.md`.
 
+### Hecho en local el 01/12/2026: chips serializados del packing list
+
+- **Qué hace:** el sistema lee los chips que Solualuminios remarca con la
+  impresora RFID: referencia, color, origen, perfiles por paquete, fecha y
+  consecutivo. Al leer uno, el registro de paquetes se llena solo.
+- **Migración:** `20261201120000_epc_serial_codes`, todavía no desplegada.
+- **Pendiente:** después de desplegar, cargar los códigos en Administración
+  → Códigos de chip:
+  - colores: C1 = NP, C2 = BM (Silver), C3 = BP, C4 = CR y C5 = CH;
+  - referencias: 3771 = F03771, S351 = 00E351, S369 = 00E369, S391 = 00E391
+    y S463 = 00E463.
+- **Detalle:** `docs/chips-serializados.md`.
+
 ### Hecho en local el 27/11/2026: venta sin inventario (piloto)
 
 - **Rama:** `venta-sin-inventario`, que sale de `nuevo-login`.

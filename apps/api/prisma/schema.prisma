@@ -186,6 +186,10 @@ model Reference {
   // inventario»): list price, no reservation, the warehouse confirms the
   // delivery. Default: not counted.
   stockTracked Boolean  @default(false)
+  // Serialized chips (remarked from the packing list): the 6 hexadecimal
+  // characters that name this reference in the EPC (e.g. 00E351 for S351).
+  // Without one, the EPC code without its leading zeros is the reference code.
+  epcCode      String?  @unique
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -207,6 +211,9 @@ model Finish {
   id          String   @id @default(cuid())
   code        String   @unique
   description String?
+  // Serialized chips: the 2 hexadecimal characters of this color in the EPC
+  // (e.g. C1).
+  epcCode     String?  @unique
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -782,6 +789,17 @@ model PurchaseLine {
 // false): one price per reference, finish and origin, set by an
 // administrator with no purchase behind it. Changes are audited; quotes copy
 // the price, so editing it never changes a saved quote.
+// Serialized chips: the 2 hexadecimal characters of the origin in the EPC
+// (e.g. B1 = China).
+model EpcOriginCode {
+  code      String         @id
+  origin    MaterialOrigin
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@map("epc_origin_codes")
+}
+
 model ListPrice {
   id          String         @id @default(cuid())
   referenceId String

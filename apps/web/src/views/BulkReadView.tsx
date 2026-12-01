@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { ApiError, describeError } from '../api/client'
 import type { Bundle } from '../api/types'
+import { describeChip, type DecodedEpc } from '../lib/epc'
 import { BulkTransferPanel } from '../components/BulkTransferPanel'
 import { IconScan } from '../components/icons'
 import { Empty, Field, Kpi, Notice, PageHeader } from '../components/ui'
@@ -36,6 +37,8 @@ export interface BulkChip {
   rssi: number | null
   state: ChipState
   bundle?: Bundle
+  // Unregistered serialized chip: what it says (null: factory chip).
+  decoded?: DecodedEpc | null
 }
 
 // Read chips in read order (Map insertion order). Kept by the workspace so
@@ -47,6 +50,8 @@ type Chip = BulkChip
 interface LookupResult {
   bundles: Bundle[]
   missing: string[]
+  // What the unregistered serialized chips say.
+  decoded?: DecodedEpc[]
 }
 
 // Quick choices as a share of the model's maximum power (H103: 12 / 21 / 33
@@ -241,6 +246,7 @@ export function BulkReadView({
       try {
         const { data } = await request<LookupResult>('/inventory/bundles/lookup', { method: 'POST', body: { epcs: batch } })
         const found = new Map(data.bundles.map((bundle) => [bundle.epc, bundle]))
+        const decoded = new Map((data.decoded ?? []).map((item) => [item.epc, item]))
         setLookupError(null)
         setChips((previous) => {
           const next = new Map(previous)
@@ -248,7 +254,7 @@ export function BulkReadView({
             const chip = next.get(epc)
             if (!chip) continue
             const bundle = found.get(epc)
-            next.set(epc, bundle ? { ...chip, state: 'found', bundle } : { ...chip, state: 'missing', bundle: undefined })
+            next.set(epc, bundle ? { ...chip, state: 'found', bundle } : { ...chip, state: 'missing', bundle: undefined, decoded: decoded.get(epc) ?? null })
           }
           return next
         })
@@ -592,7 +598,7 @@ export function BulkReadView({
                       </small>
                     </>
                   ) : (
-                    <ChipStatus chip={chip} operator={operator} onRegister={() => navigate({ name: 'register', epc: chip.epc })} />
+                    <ChipStatus chip={chip} operator={operator} onRegister={() => navigate({ name: 'register', epc: chip.epc, chip: chip.decoded })} />
                   )}
                 </div>
                 <div className="bulk-item-side">
@@ -626,6 +632,12 @@ function ChipStatus({ chip, operator, onRegister }: { chip: Chip; operator: bool
   return (
     <span className="bulk-missing">
       <span className="badge badge-muted">No registrado</span>
+      {chip.decoded ? (
+        <span className={chip.decoded.problems.length ? 'cell-sub stock-warning' : 'cell-sub'} title={chip.decoded.problems.join('. ') || undefined}>
+          {describeChip(chip.decoded)}
+          {chip.decoded.problems.length ? ' · faltan códigos de chip' : ''}
+        </span>
+      ) : null}
       {operator ? (
         <button type="button" className="text-button" onClick={onRegister}>
           Registrar

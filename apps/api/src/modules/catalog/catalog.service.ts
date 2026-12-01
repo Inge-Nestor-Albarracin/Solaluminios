@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type MaterialOrigin } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ACCENT_FOLD_FROM, ACCENT_FOLD_TO, escapeLike, foldAccents } from '../../shared/search.js';
 import { normalizeReferenceCode } from './catalog-codes.js';
@@ -113,7 +113,8 @@ export class CatalogService {
       dto.familyHint === undefined &&
       dto.supplierCode === undefined &&
       dto.brand === undefined &&
-      dto.stockTracked === undefined
+      dto.stockTracked === undefined &&
+      dto.epcCode === undefined
     ) {
       throw new BadRequestException(
         'Debes enviar una descripción, un estado, una familia, una pista de familia, un código de proveedor, una marca o si se inventaría',
@@ -155,10 +156,22 @@ export class CatalogService {
       data.stockTracked = dto.stockTracked;
     }
 
-    const { count } = await this.prisma.reference.updateMany({
-      where: { id, ...versionWhere(dto.expectedUpdatedAt) },
-      data,
-    });
+    if (dto.epcCode !== undefined) {
+      data.epcCode = dto.epcCode;
+    }
+
+    let count: number;
+    try {
+      ({ count } = await this.prisma.reference.updateMany({
+        where: { id, ...versionWhere(dto.expectedUpdatedAt) },
+        data,
+      }));
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Ese código de chip ya lo tiene otra referencia');
+      }
+      throw error;
+    }
     const reference = await this.prisma.reference.findUnique({ where: { id } });
     if (!reference) throw new NotFoundException('La referencia no existe');
     if (count === 0) {
@@ -289,9 +302,9 @@ export class CatalogService {
   }
 
   async updateFinish(id: string, dto: UpdateFinishDto) {
-    if (dto.description === undefined && dto.active === undefined) {
+    if (dto.description === undefined && dto.active === undefined && dto.epcCode === undefined) {
       throw new BadRequestException(
-        'Debes enviar un nombre o un estado',
+        'Debes enviar un nombre, un estado o un código de chip',
       );
     }
 
@@ -303,6 +316,10 @@ export class CatalogService {
 
     if (dto.active !== undefined) {
       data.active = dto.active;
+    }
+
+    if (dto.epcCode !== undefined) {
+      data.epcCode = dto.epcCode;
     }
 
     try {
@@ -317,9 +334,30 @@ export class CatalogService {
       ) {
         throw new NotFoundException('El color no existe');
       }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Ese código de chip ya lo tiene otro color');
+      }
 
       throw error;
     }
+  }
+
+  // --- Serialized chips: origin codes (e.g. B1 = China) -----------------------
+
+  listEpcOriginCodes() {
+    return this.prisma.epcOriginCode.findMany({ orderBy: { code: 'asc' } });
+  }
+
+  setEpcOriginCode(code: string, origin: MaterialOrigin) {
+    const key = code.trim().toUpperCase();
+    if (!/^[0-9A-F]{2}$/.test(key)) throw new BadRequestException('El código de origen del chip son 2 caracteres de 0-9 y A-F, p. ej. B1');
+    return this.prisma.epcOriginCode.upsert({ where: { code: key }, create: { code: key, origin }, update: { origin } });
+  }
+
+  async removeEpcOriginCode(code: string) {
+    const { count } = await this.prisma.epcOriginCode.deleteMany({ where: { code: code.trim().toUpperCase() } });
+    if (count === 0) throw new NotFoundException('Ese código de origen no existe');
+    return { removed: true };
   }
 }
 

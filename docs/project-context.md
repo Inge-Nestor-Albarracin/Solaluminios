@@ -155,9 +155,12 @@ El navegador nunca se conecta a la base.
   lotes, reservas y entregas.
 - **Concurrencia:** bloqueos de fila e `operationKey` idempotente en las
   operaciones que se pueden repetir desde el frontend.
-- **Migraciones:** 29 en total; la última es
-  `20261128120000_untracked_sales`. Las del 24 al 28/11/2026 están
-  aplicadas en las bases locales, todavía no en producción:
+- **Migraciones:** 30 en total; la última es
+  `20261201120000_epc_serial_codes`. Las del 24/11 al 01/12/2026 están
+  aplicadas en las bases locales; pueden faltar en producción (revisar con
+  `prisma migrate status`):
+  - la de chips serializados (`20261201120000_epc_serial_codes`, ver
+    `docs/chips-serializados.md`);
   - la de venta sin inventario (`20261128120000_untracked_sales`, ver
     `docs/venta-sin-inventario.md`);
   - la de autorización de descuentos (`20261127140000_discount_authorization`,

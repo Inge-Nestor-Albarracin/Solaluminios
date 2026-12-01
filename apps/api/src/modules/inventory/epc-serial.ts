@@ -1,0 +1,42 @@
+// Serialized chips remarked from the packing list (China does not encode
+// them). A 96-bit EPC, 24 hexadecimal characters:
+//
+//   00E351 | C1    | B1     | 002 | 011226         | 00003
+//   REF    | COLOR | ORIGIN | QTY | PRINTED DDMMYY | CONSECUTIVE
+//     6    |   2   |   2    |  3  |       6        |     5
+//
+// REF, COLOR and ORIGIN are codes translated by tables (Reference.epcCode,
+// Finish.epcCode, EpcOriginCode); QTY is the profiles per package; the
+// consecutive restarts per reference and color of each print. A chip that
+// does not have this shape is a factory EPC and is registered by hand.
+
+export interface SerialEpc {
+  referenceCode: string;
+  colorCode: string;
+  originCode: string;
+  // Profiles per package.
+  quantity: number;
+  // Print date YYYY-MM-DD.
+  printedOn: string;
+  consecutive: number;
+}
+
+const SHAPE = /^([0-9A-F]{6})([0-9A-F]{2})([0-9A-F]{2})(\d{3})(\d{2})(\d{2})(\d{2})(\d{5})$/;
+
+// The parts of a serialized EPC, or null when it is not one (a factory chip,
+// or one written badly: wrong length, letters where digits go, a date that
+// does not exist, no profiles).
+export function parseSerialEpc(value: string): SerialEpc | null {
+  const match = SHAPE.exec(value.trim().toUpperCase());
+  if (!match) return null;
+  const [, referenceCode, colorCode, originCode, quantity, day, month, year, consecutive] = match;
+  const printedOn = `20${year}-${month}-${day}`;
+  const date = new Date(`${printedOn}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== printedOn) return null;
+  if (Number(quantity) < 1 || Number(consecutive) < 1) return null;
+  return { referenceCode, colorCode, originCode, quantity: Number(quantity), printedOn, consecutive: Number(consecutive) };
+}
+
+// The reference code a chip names when the reference has no code of its own:
+// the EPC code without its leading zeros (00A009 → A009, 001101 → 1101).
+export const plainReferenceCode = (referenceCode: string) => referenceCode.replace(/^0+/, '');

@@ -8,6 +8,7 @@ import {
   type ListBundlesQueryDto,
   type PaginationQueryDto,
 } from './dto/inventory-query.dto.js';
+import { EpcSerialService } from './epc-serial.service.js';
 import { bundleListInclude, movementInclude } from './inventory.shared.js';
 
 export interface LocationRow {
@@ -32,7 +33,10 @@ export interface LocationRow {
 // bundles; there is no separate stock table to keep in sync.
 @Injectable()
 export class InventoryQueriesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly serial: EpcSerialService,
+  ) {}
 
   async listBundles(query: ListBundlesQueryDto) {
     await this.requireFilterTargets(query);
@@ -82,9 +86,12 @@ export class InventoryQueriesService {
       include: bundleListInclude,
     });
     const byEpc = new Map(rows.map((row) => [row.epc, row]));
+    const missing = unique.filter((epc) => !byEpc.has(epc));
     return {
       bundles: unique.flatMap((epc) => byEpc.get(epc) ?? []),
-      missing: unique.filter((epc) => !byEpc.has(epc)),
+      missing,
+      // What the unregistered serialized chips say (factory chips: absent).
+      decoded: await this.serial.decodeMany(missing),
     };
   }
 

@@ -3,6 +3,8 @@ import { ApiError, describeError } from '../api/client'
 import type { BundleDetail } from '../api/types'
 import { IconArrow, IconScan } from '../components/icons'
 import { Field, Notice, PageHeader } from '../components/ui'
+import { describeChip, type DecodedEpc } from '../lib/epc'
+import { useLoad } from '../lib/useLoad'
 import { canOperate, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
@@ -13,6 +15,9 @@ export function LookupView({ navigate }: { navigate: Navigate }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notFound, setNotFound] = useState<string | null>(null)
+  // A serialized chip says what it is even before it is registered.
+  const chipRead = useLoad<{ decoded: DecodedEpc | null }>(notFound ? `/inventory/epc/${encodeURIComponent(notFound)}/serial` : null)
+  const decoded = chipRead.data?.decoded?.epc === notFound ? chipRead.data.decoded : null
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -50,9 +55,15 @@ export function LookupView({ navigate }: { navigate: Navigate }) {
           <div className="notfound">
             <span>
               No hay un paquete registrado con el chip <strong className="mono">{notFound}</strong>.
+              {decoded ? (
+                <>
+                  {' '}El chip dice: <strong>{describeChip(decoded)}</strong>.
+                  {decoded.problems.length ? ` ${decoded.problems.join('. ')}.` : ''}
+                </>
+              ) : null}
             </span>
             {canOperate(user?.role) ? (
-              <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'register', epc: notFound })}>
+              <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'register', epc: notFound, chip: decoded })}>
                 Registrar con este chip
               </button>
             ) : null}

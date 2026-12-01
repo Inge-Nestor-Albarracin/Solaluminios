@@ -12,6 +12,7 @@ import { lockEpc } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { LotsService } from '../supply/lots.service.js';
+import { EpcSerialService } from './epc-serial.service.js';
 import {
   EPC_PATTERN,
   MAX_BATCH_SIZE,
@@ -41,6 +42,7 @@ export class InventoryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lots: LotsService,
+    private readonly serial: EpcSerialService,
   ) {}
 
   // Creates the bundle and its first movement atomically. The bundle keeps
@@ -242,6 +244,8 @@ export class InventoryService {
     await this.requireNewEpc(tx, dto.epc);
     await this.requireActiveReference(tx, dto.referenceId);
     await this.requireActiveFinish(tx, dto.finishId);
+    // A serialized chip must be registered as the material it names.
+    await this.serial.requireMatches(tx, dto);
     const place = await requirePlace(tx, dto.inventoryLocationId, dto.rackId);
 
     let lotId: string | null = null;

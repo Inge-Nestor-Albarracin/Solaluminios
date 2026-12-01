@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -12,6 +14,7 @@ import { CreateReferenceDto } from './dto/create-reference.dto.js';
 import { UpdateReferenceDto } from './dto/update-reference.dto.js';
 import { CreateFinishDto } from './dto/create-finish.dto.js';
 import { UpdateFinishDto } from './dto/update-finish.dto.js';
+import { SetEpcOriginCodeDto } from './dto/epc-origin-code.dto.js';
 import {
   CreateFamilyDto,
   ListFamiliesQueryDto,
@@ -67,6 +70,24 @@ export class CatalogController {
   @Get('finishes')
   listFinishes() {
     return this.catalog.listFinishes();
+  }
+
+  // Serialized chips: origin codes. Reading for every role; writing ADMIN
+  // only (RolesGuard default for routes without @Roles).
+  @Get('epc-origin-codes')
+  listEpcOriginCodes() {
+    return this.catalog.listEpcOriginCodes();
+  }
+
+  @Patch('epc-origin-codes/:code')
+  setEpcOriginCode(@Param('code') code: string, @Body() dto: SetEpcOriginCodeDto) {
+    return this.catalog.setEpcOriginCode(code, dto.origin);
+  }
+
+  @Post('epc-origin-codes/:code/remove')
+  @HttpCode(HttpStatus.OK)
+  removeEpcOriginCode(@Param('code') code: string) {
+    return this.catalog.removeEpcOriginCode(code);
   }
 
   @Post('finishes')

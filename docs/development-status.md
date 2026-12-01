@@ -4148,6 +4148,89 @@ de `nuevo-login`. Diseño en `docs/venta-sin-inventario.md`.
 - exportación de ventas separando con y sin inventario;
 - no hay commit.
 
+## Chips serializados del packing list (01/12/2026)
+
+**Pedido:** China no codifica los chips. Solualuminios los remarca con una
+impresora RFID según el packing list, y el sistema debe leerlos. Diseño y
+tablas en `docs/chips-serializados.md`.
+
+**Análisis de las lecturas** (122 chips de la primera página):
+- **Formato:** REF(6) COLOR(2) ORIGEN(2) QTY(3) FECHA DDMMAA(6) CONSEC(5),
+  24 caracteres hexadecimales; 117 lecturas lo cumplen.
+- **Referencias:** se resuelven quitando los ceros (A009, F06, SLU1101 = 1101),
+  salvo S351 → `00E351` y 3771 → `F03771`.
+- **Colores:** C1 P.Black, C2 Silver, C3 P.White, C4 Crudo, C5 Champagne.
+- **Origen:** B1 = China (confirmado por el usuario).
+- **Chips de fábrica:** los que empiezan con `E280` eran chips de fábrica
+  cercanos, según el usuario.
+
+**Migración `20261201120000_epc_serial_codes`** (aditiva; 30 migraciones):
+- aplicada en `solaluminios_dev`, `solaluminios_ensayo_manual` y la base de
+  pruebas, sin diferencias;
+- **Columnas y tabla:** `references.epcCode` (6 hex, único),
+  `finishes.epcCode` (2 hex, único) y la tabla `epc_origin_codes`, con
+  CHECK de formato;
+- **Carga inicial:** B1 = China.
+
+**API:**
+- **Formato** en `inventory/epc-serial.ts` (`parseSerialEpc`): rechaza
+  fechas inexistentes, cantidad o consecutivo en cero y largo distinto.
+- **`EpcSerialService`:**
+  - traduce la referencia (primero su código propio, si no el código sin
+    ceros), el color y el origen, y reporta lo que falta;
+  - `requireMatches` en el registro de paquetes rechaza registrar un chip
+    completo como otro material.
+- **Rutas:**
+  - `GET /inventory/epc/:epc/serial`;
+  - `decoded` en `POST /inventory/bundles/lookup`;
+  - `epcCode` en `PATCH` de referencias y colores;
+  - `GET` y `PATCH /catalog/epc-origin-codes`, y
+    `POST /catalog/epc-origin-codes/:code/remove` (ADMIN).
+
+**Web:**
+- **Administración → «Códigos de chip»:** probador de chips, colores,
+  orígenes y referencias con código propio.
+- **Registrar paquete:** al leer el chip llena familia, referencia, color,
+  origen y perfiles.
+- **Lectura masiva y Consultar chip:**
+  - muestran lo que dice el chip;
+  - «Registrar» abre el formulario ya lleno;
+  - el chip interpretado viaja en la navegación, sin efectos de React.
+
+**Pruebas:**
+- **Unitarias:** `epc-serial.spec.ts`, con las lecturas reales.
+- **E2E:** `test/epc-serial.e2e-spec.ts` (tablas y permisos,
+  interpretación, lectura masiva y bloqueo del registro).
+- **API:** `build`, `oxlint`, **87/87** unitarias y **297/297** e2e (37
+  archivos).
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**Navegador** (5174, QA Admin):
+- **Probador:** con 6 lecturas reales reconoció A009 y 1101, pidió S351, 3771
+  y los colores, y separó el chip de fábrica y el dañado.
+- **Después de cargar los códigos:** solo faltó C2.
+- **Registrar paquete:** con `00E351C1B100201122600003` se llenó VARIOS ·
+  S351 · NP · China · 2 perfiles, sin guardar.
+- **Consultar chip:** con `001101C5B100801122600007` mostró «1101 · Champaña ·
+  China · 8 perfiles…», y «Registrar con este chip» abrió el formulario lleno.
+
+**Silver = BM Blanco mate** (decisión del usuario, 01/12/2026).
+
+**Datos en `solaluminios_dev`:**
+- colores NP = C1, BM = C2, BP = C3, CR = C4 y CH = C5;
+- referencias 3771 = F03771, S351 = 00E351, S369 = 00E369, S391 = 00E391 y
+  S463 = 00E463.
+
+**Prueba final:** con las 122 lecturas de la primera página en el probador,
+117 se traducen completas, 3 no son serializadas (de fábrica o dañadas) y 2
+traen códigos inexistentes (`E28059…`, de fábrica sin remarcar del todo, y
+`001102C20000…`, con origen `00`).
+
+**Pendiente:**
+- cargar los códigos en producción después de desplegar;
+- reimprimir los chips dañados;
+- no hay commit.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

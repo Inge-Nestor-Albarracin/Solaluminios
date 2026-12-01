@@ -403,7 +403,7 @@ function Workspace() {
           />
         ) : null}
         {view.name === 'register' ? (
-          <RegisterBundleView key={remountKey} initialEpc={view.epc} navigate={navigate} queue={queue} />
+          <RegisterBundleView key={remountKey} initialEpc={view.epc} initialChip={view.chip} navigate={navigate} queue={queue} />
         ) : null}
         {view.name === 'lookup' ? <LookupView navigate={navigate} /> : null}
         {view.name === 'bulk' ? <BulkReadView navigate={navigate} chips={bulkChips} setChips={setBulkChips} /> : null}

@@ -22,6 +22,7 @@ import {
 } from '../lib/forms'
 import { MAX_QUEUE_SIZE, type QueueItem, type RegistrationQueue } from '../lib/registrationQueue'
 import type { MaterialOrigin, Supplier } from '../lib/commerce'
+import { SERIAL_EPC_LENGTH, chipComplete, describeChip, type DecodedEpc } from '../lib/epc'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useSession } from '../session/session-context'
@@ -62,21 +63,28 @@ const UNUSUAL_QUANTITY = 1_000
 
 export function RegisterBundleView({
   initialEpc,
+  initialChip,
   navigate,
   queue,
 }: {
   initialEpc?: string
+  // Opened from a bulk read or a lookup with a serialized chip already read.
+  initialChip?: DecodedEpc | null
   navigate: Navigate
   queue: RegistrationQueue
 }) {
   const { request } = useSession()
   const [registrationType, setRegistrationType] = useState<RegistrationType>('INITIAL_STOCK')
-  const [catalog, setCatalog] = useState<CatalogValue>(EMPTY_CATALOG)
+  // A serialized chip already read fills the product, origin and profiles.
+  const firstChip = chipComplete(initialChip ?? null) ? (initialChip as DecodedEpc & Required<Pick<DecodedEpc, 'reference' | 'finish'>>) : null
+  const [catalog, setCatalog] = useState<CatalogValue>(() =>
+    firstChip?.reference && firstChip.finish ? { familyId: firstChip.reference.familyId ?? '', referenceId: firstChip.reference.id, finishId: firstChip.finish.id } : EMPTY_CATALOG,
+  )
   const [catalogLabels, setCatalogLabels] = useState<CatalogLabels>({ family: '', reference: '', finish: '' })
   const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
   const [locationLabel, setLocationLabel] = useState('')
   const [arrival, setArrival] = useState<ArrivalValue>(EMPTY_ARRIVAL)
-  const [quantity, setQuantity] = useState('')
+  const [quantity, setQuantity] = useState(() => (firstChip ? String(firstChip.serial.quantity) : ''))
   // Chip and quantity of an unusually large bundle the user already
   // confirmed once (a typo such as 999999 instead of 99 must be noticed).
   const [confirmedLarge, setConfirmedLarge] = useState<string | null>(null)
@@ -85,7 +93,7 @@ export function RegisterBundleView({
   // Provenance of the entry group: China preselected (agreed default),
   // National requires the supplier. Kept between bundles of the list.
   // A recovered list keeps its own provenance.
-  const [origin, setOrigin] = useState<MaterialOrigin>(() => queue.items[0]?.body.origin ?? 'CHINA')
+  const [origin, setOrigin] = useState<MaterialOrigin>(() => queue.items[0]?.body.origin ?? firstChip?.origin ?? 'CHINA')
   const [supplierId, setSupplierId] = useState(() => queue.items[0]?.body.supplierId ?? '')
   const suppliers = useLoad<Supplier[]>('/suppliers?active=true')
   const nationalSuppliers = (suppliers.data ?? []).filter((s) => s.origins.includes('NATIONAL'))
@@ -117,6 +125,31 @@ export function RegisterBundleView({
     normalizedEpc !== '' || quantity !== '' || notes.trim() !== '' ? 'Formulario de registro con datos sin agregar a la lista' : null,
   )
   const epcInvalid = normalizedEpc !== '' && !EPC_PATTERN.test(normalizedEpc)
+  // Serialized chip (remarked from the packing list): read when the chip is
+  // read; what it says fills the product, the origin and the profiles (the
+  // API refuses registering it as another material).
+  const [chipRead, setChipRead] = useState<DecodedEpc | null>(initialChip ?? null)
+  const decoded = chipRead?.epc === normalizedEpc ? chipRead : null
+  const chipOriginLocked = chipComplete(decoded) && provenanceLocked && decoded.origin !== origin
+  const readChip = async (value: string) => {
+    const chip = value.trim().toUpperCase()
+    if (chip.length !== SERIAL_EPC_LENGTH || !EPC_PATTERN.test(chip)) return
+    try {
+      const { data } = await request<{ decoded: DecodedEpc | null }>(`/inventory/epc/${encodeURIComponent(chip)}/serial`)
+      setChipRead(data.decoded)
+      if (!chipComplete(data.decoded)) return
+      const found = data.decoded
+      setCatalog({ familyId: found.reference.familyId ?? '', referenceId: found.reference.id, finishId: found.finish.id })
+      if (!provenanceLocked && found.origin !== origin) {
+        setOrigin(found.origin)
+        setSupplierId('')
+      }
+      setQuantity((current) => current || String(found.serial.quantity))
+    } catch {
+      // Without the translation the chip is registered by hand, as before.
+      setChipRead(null)
+    }
+  }
   const amount = Number(quantity)
   const quantityValid = quantity !== '' && Number.isInteger(amount) && amount >= 1
   const arrivalLabel = arrivalText(arrival)
@@ -465,11 +498,29 @@ export function RegisterBundleView({
                   disabled={busy}
                   value={epc}
                   aria-invalid={epcInvalid}
-                  onChange={(e) => setEpc(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setEpc(e.target.value.toUpperCase())
+                    void readChip(e.target.value)
+                  }}
                 />
               </span>
               {epcInvalid ? <span className="field-error">Solo letras y números, sin espacios.</span> : null}
             </Field>
+            {decoded ? (
+              decoded.problems.length === 0 ? (
+                <Notice kind={chipOriginLocked ? 'warning' : 'success'}>
+                  Chip serializado: <strong>{describeChip(decoded)}</strong>.{' '}
+                  {chipOriginLocked
+                    ? 'Su origen no es el de la lista pendiente: guarda la lista antes de leer este chip.'
+                    : 'Se llenaron producto, origen y perfiles: revisa y agrega.'}
+                </Notice>
+              ) : (
+                <Notice kind="warning">
+                  Chip serializado: <strong>{describeChip(decoded)}</strong>. {decoded.problems.join('. ')}. Regístralo a mano o pide al administrador completar
+                  los códigos de chip.
+                </Notice>
+              )
+            ) : null}
             {/* Right below the chip: chip and quantity are what change between
                 consecutive bundles, so phones barely need to scroll. */}
             <Field label="Perfiles en el paquete" wide hint="Cantidad física disponible hoy, en perfiles enteros.">

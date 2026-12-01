@@ -1,8 +1,10 @@
+import type { DecodedEpc } from '../lib/epc'
 import type { CatalogValue } from '../lib/forms'
 
 export type View =
   | { name: 'home' }
-  | { name: 'register'; epc?: string }
+  // `chip`: what a serialized chip says, already read (bulk read, lookup).
+  | { name: 'register'; epc?: string; chip?: DecodedEpc | null }
   | { name: 'lookup' }
   | { name: 'bulk' }
   | { name: 'bundles'; catalog?: Partial<CatalogValue> }

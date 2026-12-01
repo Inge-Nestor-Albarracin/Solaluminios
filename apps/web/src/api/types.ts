@@ -51,6 +51,9 @@ export interface Reference {
   // Counted in the inventory (pilot): sold with reservation and RFID
   // dispatch. Otherwise sold without inventory (list price, delivery task).
   stockTracked?: boolean
+  // Serialized chips: its 6-character code in the EPC (null: the code
+  // without leading zeros).
+  epcCode?: string | null
   updatedAt?: string
 }
 
@@ -59,6 +62,8 @@ export interface Finish {
   code: string
   description: string | null
   active: boolean
+  // Serialized chips: its 2-character code in the EPC (e.g. C1).
+  epcCode?: string | null
 }
 
 export interface Branch {

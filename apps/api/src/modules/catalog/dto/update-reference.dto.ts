@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
@@ -21,6 +22,14 @@ export class UpdateReferenceDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   active?: boolean;
+
+  // Serialized chips: the 6 hexadecimal characters of this reference in the
+  // EPC. Omitted: kept; empty or null: removed.
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() || null : value))
+  @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
+  @IsString()
+  @Matches(/^[0-9A-F]{6}$/, { message: 'El código de chip de la referencia son 6 caracteres de 0-9 y A-F, p. ej. 00E351' })
+  epcCode?: string | null;
 
   // Counted in the inventory (pilot): sold with reservation and RFID
   // dispatch; false: sold without inventory (list price, delivery task).

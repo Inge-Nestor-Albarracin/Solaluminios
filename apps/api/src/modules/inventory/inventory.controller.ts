@@ -33,6 +33,7 @@ import {
 } from './dto/register-bundle.dto.js';
 import { InventoryOperationsService } from './inventory-operations.service.js';
 import { InventoryQueriesService } from './inventory-queries.service.js';
+import { EpcSerialService } from './epc-serial.service.js';
 import { InventoryService } from './inventory.service.js';
 
 @Controller('inventory')
@@ -41,7 +42,15 @@ export class InventoryController {
     private readonly inventory: InventoryService,
     private readonly queries: InventoryQueriesService,
     private readonly operations: InventoryOperationsService,
+    private readonly serial: EpcSerialService,
   ) {}
+
+  // What a serialized chip says (reference, color, origin, profiles per
+  // package, print date, consecutive), or null for a factory chip. Read-only.
+  @Get('epc/:epc/serial')
+  async decodeEpc(@Param('epc') epc: string) {
+    return { decoded: await this.serial.decode(epc) };
+  }
 
   // The responsible user always comes from the session, never from the body.
   @Roles('ADMIN', 'WAREHOUSE')
