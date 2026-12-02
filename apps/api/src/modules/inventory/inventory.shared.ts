@@ -117,13 +117,13 @@ export async function requirePlace(
   if (location.type === 'RETAIL_STORE') {
     if (rackId) {
       throw new BadRequestException(
-        `${location.name} es un almacén: no maneja pasillo ni burro. Envía solo la ubicación.`,
+        `${location.name} es un almacén: no maneja pasillos. Envía solo la ubicación.`,
       );
     }
     return { location: place, rackId: null, loose: true };
   }
   if (!rackId) {
-    throw new BadRequestException(`Elige el pasillo y el burro de la bodega ${location.name}`);
+    throw new BadRequestException(`Elige el pasillo de la bodega ${location.name}`);
   }
   await requireActiveRackInLocation(tx, rackId, inventoryLocationId);
   return { location: place, rackId, loose: false };
@@ -153,11 +153,11 @@ async function requireActiveRackInLocation(
   if (!rack) throw new NotFoundException('El burro no existe');
   if (rack.aisle.inventoryLocationId !== inventoryLocationId) {
     throw new BadRequestException(
-      'El burro no pertenece a la ubicación seleccionada',
+      'El pasillo no pertenece a la ubicación seleccionada',
     );
   }
   if (!rack.active || !rack.aisle.active) {
-    throw new BadRequestException('El burro o su pasillo está inactivo');
+    throw new BadRequestException('El pasillo está inactivo');
   }
 }
 

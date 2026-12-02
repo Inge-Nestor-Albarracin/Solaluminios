@@ -30,6 +30,7 @@ export function TasksView({
   onOpenOrder,
   onOpenVoucher,
   onOpenReturn,
+  onOpenPricing,
 }: {
   onChanged: () => void
   onOpenDispatch?: (dispatchId: string) => void
@@ -38,6 +39,7 @@ export function TasksView({
   onOpenOrder?: (orderId: string) => void
   onOpenVoucher?: (voucherId: string) => void
   onOpenReturn?: (returnId: string) => void
+  onOpenPricing?: (purchaseId: string) => void
 }) {
   const { user } = useSession()
   const isAdmin = user?.role === 'ADMIN'
@@ -173,12 +175,12 @@ export function TasksView({
                     <span>{group.tasks.length}</span>
                   </h2>
                   {group.tasks.map((task) => (
-                    <TaskCard key={task.id} task={task} now={now} showAssignee={showAssignee} onCompleted={refresh} onOpenDispatch={onOpenDispatch} onOpenQuote={onOpenQuote} onOpenRequest={onOpenRequest} onOpenOrder={onOpenOrder} onOpenVoucher={onOpenVoucher} onOpenReturn={onOpenReturn} />
+                    <TaskCard key={task.id} task={task} now={now} showAssignee={showAssignee} onCompleted={refresh} onOpenDispatch={onOpenDispatch} onOpenQuote={onOpenQuote} onOpenRequest={onOpenRequest} onOpenOrder={onOpenOrder} onOpenVoucher={onOpenVoucher} onOpenReturn={onOpenReturn} onOpenPricing={onOpenPricing} />
                   ))}
                 </div>
               ))
             : items.map((task) => (
-                <TaskCard key={task.id} task={task} now={now} showAssignee={showAssignee} onCompleted={refresh} onOpenDispatch={onOpenDispatch} onOpenQuote={onOpenQuote} onOpenRequest={onOpenRequest} onOpenOrder={onOpenOrder} onOpenVoucher={onOpenVoucher} onOpenReturn={onOpenReturn} />
+                <TaskCard key={task.id} task={task} now={now} showAssignee={showAssignee} onCompleted={refresh} onOpenDispatch={onOpenDispatch} onOpenQuote={onOpenQuote} onOpenRequest={onOpenRequest} onOpenOrder={onOpenOrder} onOpenVoucher={onOpenVoucher} onOpenReturn={onOpenReturn} onOpenPricing={onOpenPricing} />
               ))}
 
           {tasks.data && tasks.data.totalPages > 1 ? (

@@ -4305,6 +4305,167 @@ siguen valiendo las reglas que dicen «si es `ADMIN`».
   administradores;
 - no hay commit.
 
+## Compra y venta de accesorios, rol «Ventas y accesorios» (02/12/2026)
+
+**Pedido:** seguir con los permisos del Excel de roles.
+
+**Decisiones del usuario:**
+- Accesorios digita los valores de la compra de accesorios;
+- Gabi fija el precio de venta con margen sobre el costo;
+- el alcance es todo, incluida la entrega 3;
+- se crea el rol nuevo «Ventas y accesorios»;
+- la orden mixta sin existencias es todo o nada.
+
+Diseño en `docs/accesorios-venta.md`. Antes de empezar se hizo el merge de
+`chips-y-administrador-limitado` en `main` (fast-forward, sin push).
+
+**Migraciones** (aditivas; 34 en total), aplicadas en `solaluminios_dev`,
+`solaluminios_ensayo_manual` y la base de pruebas, sin diferencias:
+- `20261202100000_sales_accessory_access`: `users.accessoryAccess`, con
+  CHECK solo para `SALES`.
+- `20261202110000_accessory_purchases`:
+  - `TaskKind.SALE_PRICE_PENDING` y `tasks.purchaseId` (CHECK);
+  - `accessory_vouchers.purchaseId`;
+  - `inventory_movements.purchaseLineId`, con CHECK y un trigger que exige
+    el mismo accesorio, color, origen y unidades;
+  - las referencias de accesorios quedan controladas en inventario.
+- `20261202120000_accessory_sales`:
+  - `customers.counter`, con índice único parcial (un solo «Mostrador»);
+  - `sales_orders.accessoryLocationId`.
+
+**API:**
+- **Rol:**
+  - `auth/accessory-access.ts`: el guard admite a «Ventas y accesorios»
+    en las rutas de `ACCESSORIES`;
+  - `accessories/accessory-warehouse.ts`: la bodega que opera cada
+    persona.
+- **Compra:**
+  - `POST /accessories/purchases`: compra confirmada, ingreso `IA`
+    vinculado y la tarea de precio a la dueña (sin valores en la tarea);
+  - `supply/purchase-rows.ts`: cálculo compartido con las compras del
+    administrador;
+  - un precio habilitado para cada renglón cierra la tarea; la dueña también
+    puede cerrarla a mano.
+- **Venta:**
+  - cotizaciones con accesorios, sin proveedor; Accesorios solo cotiza
+    accesorios;
+  - los accesorios siempre se venden con inventario;
+  - `GET /sales/counter-customer`;
+  - `confirmOrder` reserva los accesorios en su bodega y los perfiles en su
+    ubicación, todo o nada;
+  - el despacho lleva perfiles o accesorios, y el de accesorios va a
+    Accesorios;
+  - la canasta nunca se abre.
+- **Permisos:** `ACCESSORIES` lee catálogo, ubicaciones y proveedores, y
+  usa las rutas de Ventas y de despachos sobre sus documentos.
+- **Devoluciones:** las de accesorios se rechazan con un mensaje.
+
+**Web:**
+- **Usuarios:** la opción «Ventas y accesorios».
+- **Canastas → Compra:** formulario con proveedor, factura y valores por
+  canasta, con el cálculo del total y del costo por unidad.
+- **Tareas:** «Fijar precios de venta» abre Precios de venta con la compra
+  elegida; «Mantener precios actuales» cierra la tarea.
+- **Accesorios en el menú:** «Ventas de mostrador» y «Despachos».
+- **Cotización:**
+  - el selector ofrece accesorios: solo accesorios para Accesorios, todo
+    para Ventas;
+  - los accesorios se cuentan en «Unidades»;
+  - botón «Cliente de mostrador».
+- **Orden:**
+  - confirmar sin ubicación cuando solo hay accesorios;
+  - despachos separados de perfiles y accesorios.
+
+**Pruebas:**
+- **Nuevas:**
+  - `accessories-purchases.e2e-spec.ts` (5 casos);
+  - `accessories-sales.e2e-spec.ts` (3 casos).
+- **Ajustadas a las decisiones nuevas:**
+  - `accessories-role`: Accesorios lee el catálogo y vende;
+  - `catalog-accessories`: una cotización acepta accesorios con precio;
+  - `sales-returns-hardening`: Accesorios consulta el saldo a favor.
+- **API:** `build` y `oxlint` (solo los 2 avisos que ya había) y **93/93**
+  unitarias.
+- **E2E:** la última corrida completa dio 308 de 311. Las 3 fallas venían del
+  campo nuevo `accessory` en `GET /sales/price`: dos comparaciones exactas, más
+  una falla en cadena. Se ajustaron, y `sales-dispatch` y `untracked-sales`
+  pasaron 35/35.
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**Navegador** (5174, cuenta temporal `prueba.accesorios` en
+`solaluminios_dev`, ya borrada):
+- **Compra:** con 10 unidades, $100.000, 10 % de descuento y 19 % de IVA
+  mostró «Total $ 107.100 · costo por unidad $ 10.710». No se guardó.
+- **Ventas de mostrador:**
+  - el selector solo ofreció familias de accesorios;
+  - «Cliente de mostrador» eligió «Mostrador»;
+  - la rodachina mostró «Unidades», «Disponible en las canastas: 50
+    unidades» y el aviso de precio pendiente del accesorio.
+- **Datos que quedaron:** el cliente «Mostrador» quedó creado en desarrollo
+  y se le asignó como creador el administrador más antiguo.
+
+**Pendiente:**
+- desplegar las migraciones;
+- devoluciones de accesorios y venta «por metro»;
+- no hay commit.
+
+## Sucursales nuevas y pasillos sin burros (02/12/2026)
+
+**Pedido:**
+- sucursal principal Solualuminios con bodega y almacén;
+- sucursal Siberia;
+- pasillos 1 a 12 en la principal;
+- que todo quede en el servidor al desplegar.
+
+**Decisiones del usuario:**
+- la principal es la Sede 139;
+- Siberia lleva solo bodega;
+- **se quitan los burros:** en pantalla solo el pasillo, y por dentro un
+  burro oculto por pasillo.
+
+Detalle en `docs/pasillos-sin-burros.md`.
+
+**Migración `20261202130000_main_branch_and_aisles`** (solo datos, no duplica
+nada si algo ya existe; 35 migraciones):
+- **Desarrollo:** la Sede 139 quedó como Solualuminios, con Bodega
+  Solualuminios (pasillos 1 a 12, cada uno con su burro 1), Almacén
+  Solualuminios y su bodega de accesorios; además, Siberia con Bodega
+  Siberia.
+- **Bases:** aplicada en `solaluminios_dev`, `solaluminios_ensayo_manual` y la
+  base de pruebas.
+
+**API:**
+- `locations/aisle-rack.ts`: con `aisleId`, el paquete va al burro oculto
+  del pasillo (lo crea si falta). Lo usan el registro, el lote, los traslados
+  y la recepción de China.
+- Un pasillo nuevo trae su burro 1.
+- Los mensajes hablan del pasillo.
+
+**Web:**
+- `LocationSelectors` ya no muestra el burro.
+- Los formularios envían `aisleId`.
+- Paquetes, resumen, despachos, solicitudes y sueltos muestran solo el
+  pasillo.
+
+**Pruebas:**
+- `test/aisles-without-racks.e2e-spec.ts` (2 casos).
+- **API:** `build`, `oxlint` (los 2 avisos que ya había) y **93/93**
+  unitarias.
+- **E2E:** la corrida completa dio 309 de 313. Las 4 fallas eran pruebas que
+  esperaban «Burro» en los textos (una de ellas arrastró a dos más). Se
+  ajustaron, y `loose-profiles` y `retail-store-loose` pasaron 13/13.
+- Web: `tsc`, `oxlint` y pruebas.
+
+**Navegador** (5174, cuenta temporal de bodega, ya borrada): el registro pide
+sucursal, bodega y pasillo. Bodega Solualuminios lista los pasillos 1 a 12 y
+aparece Siberia. No se guardó ningún paquete.
+
+**Pendiente:**
+- desplegar;
+- asignar las ubicaciones a los usuarios;
+- definir los pasillos de Siberia;
+- no hay commit.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

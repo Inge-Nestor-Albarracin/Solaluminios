@@ -49,8 +49,9 @@ export async function createTestUser(
   app: INestApplication,
   role: UserRole,
   suffix: string,
-  // ADMIN users are the owner (access to costs) unless costAccess is false.
-  options: { costAccess?: boolean } = {},
+  // ADMIN users are the owner (access to costs) unless costAccess is false;
+  // accessoryAccess makes a SALES user «Ventas y accesorios».
+  options: { costAccess?: boolean; accessoryAccess?: boolean } = {},
 ): Promise<{ id: string; headers: Record<string, string> }> {
   const prisma = app.get(PrismaService);
   const user = await prisma.user.create({
@@ -60,6 +61,7 @@ export async function createTestUser(
       passwordHash: await hashPassword(randomBytes(24).toString('hex')),
       role,
       costAccess: role === 'ADMIN' && options.costAccess !== false,
+      accessoryAccess: role === 'SALES' && options.accessoryAccess === true,
     },
   });
   const token = await app.get(JwtService).signAsync({ sub: user.id });

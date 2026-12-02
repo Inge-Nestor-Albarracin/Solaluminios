@@ -31,11 +31,12 @@ const SECTIONS: { id: Section; label: string }[] = [
 ]
 
 // ADMIN only (the menu hides it for other roles and the API enforces it).
-export function AdminView() {
+// `initialSection` / `purchaseId`: opened from a pending-price task.
+export function AdminView({ initialSection, purchaseId }: { initialSection?: 'pricing'; purchaseId?: string } = {}) {
   const { user } = useSession()
   const costs = hasCostAccess(user)
   const sections = SECTIONS.filter((item) => costs || !COST_SECTIONS.includes(item.id))
-  const [chosen, setSection] = useState<Section>('families')
+  const [chosen, setSection] = useState<Section>(initialSection ?? 'families')
   const section = costs || !COST_SECTIONS.includes(chosen) ? chosen : 'families'
 
   return (
@@ -68,7 +69,7 @@ export function AdminView() {
       {section === 'suppliers' ? <SuppliersAdmin /> : null}
       {section === 'lots' ? <LotsAdmin /> : null}
       {section === 'purchases' ? <PurchasesAdmin /> : null}
-      {section === 'pricing' ? <SalePricesAdmin /> : null}
+      {section === 'pricing' ? <SalePricesAdmin initialPurchaseId={purchaseId} /> : null}
       {section === 'listPrices' ? <ListPricesAdmin /> : null}
       {section === 'chips' ? <EpcCodesAdmin /> : null}
       {section === 'readers' ? <ReadersAdmin /> : null}

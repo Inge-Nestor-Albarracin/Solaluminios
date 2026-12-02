@@ -71,14 +71,14 @@ export function finishLabel(finish: { code: string; description: string | null }
 
 export function bundlePlace(bundle: Pick<Bundle, 'inventoryLocation' | 'rack'>): string {
   const parts = [bundle.inventoryLocation.branch.name, bundle.inventoryLocation.name]
-  if (bundle.rack) parts.push(`Pasillo ${bundle.rack.aisle.number}`, `Burro ${bundle.rack.number}`)
+  if (bundle.rack) parts.push(`Pasillo ${bundle.rack.aisle.number}`)
   return parts.join(' · ')
 }
 
 function place(location?: MovementPlace | null, rack?: MovementPlace | null): string {
   if (!location) return ''
   const parts = [location.name ?? location.code ?? '']
-  if (rack?.aisle) parts.push(`P${rack.aisle.number}/B${rack.number}`)
+  if (rack?.aisle) parts.push(`Pasillo ${rack.aisle.number}`)
   return parts.join(' ')
 }
 

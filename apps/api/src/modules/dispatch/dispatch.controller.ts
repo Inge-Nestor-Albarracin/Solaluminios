@@ -39,32 +39,32 @@ function sessionUser(request: AuthenticatedRequest) {
 export class DispatchController {
   constructor(private readonly dispatches: DispatchService) {}
 
-  @Roles('ADMIN', 'SALES')
+  @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('dispatches/eligible-assignees')
   eligibleAssignees(@Query('inventoryLocationId') inventoryLocationId: string) {
     return this.dispatches.eligibleAssignees(String(inventoryLocationId ?? ''));
   }
 
-  @Roles('ADMIN', 'SALES')
+  @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('sales-orders/:id/dispatches')
   create(@Param('id') orderId: string, @Body() dto: CreateDispatchDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.create(orderId, dto, sessionUser(request));
   }
 
-  @Roles('ADMIN', 'SALES', 'WAREHOUSE')
+  @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
   @Get('dispatches')
   list(@Query() query: DispatchQueryDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.list(query, sessionUser(request));
   }
 
-  @Roles('ADMIN', 'SALES', 'WAREHOUSE')
+  @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
   @Get('dispatches/:id')
   get(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.dispatches.get(id, sessionUser(request));
   }
 
   // Handheld read (gun in BLE or keyboard mode). Prepares a matching bundle.
-  @Roles('ADMIN', 'WAREHOUSE')
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Throttle({ default: { limit: 600, ttl: 60000 } })
   @Post('dispatches/:id/scan')
   @HttpCode(HttpStatus.OK)
@@ -73,7 +73,7 @@ export class DispatchController {
     return this.dispatches.scan(id, dto.epc, user, { source: 'HANDHELD', userId: user.id, prepare: true });
   }
 
-  @Roles('ADMIN', 'WAREHOUSE')
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Patch('dispatches/:id/picks/:bundleId')
   setPick(@Param('id') id: string, @Param('bundleId') bundleId: string, @Body() dto: SetPickDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.setPick(id, bundleId, dto.quantity, sessionUser(request));
@@ -81,42 +81,42 @@ export class DispatchController {
 
   // Loose profiles: apply «loose first» again (e.g. after opening a bundle)
   // and prepare the assigned loose profiles without reading chips.
-  @Roles('ADMIN', 'WAREHOUSE')
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Post('dispatches/:id/loose/refresh')
   @HttpCode(HttpStatus.OK)
   refreshLoose(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.dispatches.refreshLoose(id, sessionUser(request));
   }
 
-  @Roles('ADMIN', 'WAREHOUSE')
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Post('dispatches/:id/loose/prepare')
   @HttpCode(HttpStatus.OK)
   prepareLoose(@Param('id') id: string, @Body() dto: PrepareLooseDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.prepareLoose(id, dto, sessionUser(request));
   }
 
-  @Roles('ADMIN', 'WAREHOUSE')
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Post('dispatches/:id/confirm')
   @HttpCode(HttpStatus.OK)
   confirm(@Param('id') id: string, @Body() dto: ConfirmDispatchDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.confirm(id, dto.operationKey, sessionUser(request));
   }
 
-  @Roles('ADMIN', 'SALES')
+  @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('dispatches/:id/cancel')
   @HttpCode(HttpStatus.OK)
   cancel(@Param('id') id: string, @Body() dto: ReasonDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.cancel(id, dto.reason, sessionUser(request));
   }
 
-  @Roles('ADMIN', 'SALES')
+  @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('dispatches/:id/reassign')
   @HttpCode(HttpStatus.OK)
   reassign(@Param('id') id: string, @Body() dto: ReassignDispatchDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.reassign(id, dto, sessionUser(request));
   }
 
-  @Roles('ADMIN', 'WAREHOUSE')
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Post('dispatches/:id/incidents/:incidentId/resolve')
   @HttpCode(HttpStatus.OK)
   resolveIncident(

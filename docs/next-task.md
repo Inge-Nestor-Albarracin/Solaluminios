@@ -87,10 +87,8 @@ El diseño completo está en `docs/accesorios-fase-1.md`:
 Migraciones `20261124120000_accessories_role` y
 `20261124130000_accessory_inventory`, todavía no desplegadas.
 
-**Siguiente: entrega 2** (compras y precios de accesorios, y venta de
-mostrador de Accesorios).
-- Antes de la entrega 3, confirmar con el usuario qué pasa con una orden mixta
-  sin existencias.
+**Entregas 2 y 3: hechas en local el 02/12/2026** (ver arriba y
+`docs/accesorios-venta.md`). La orden mixta sin existencias es todo o nada.
 - El orden frente a las tareas 1 a 3 está por confirmar con el usuario.
 - **En producción hace falta:** desplegar las dos migraciones y crear la
   «Bodega de accesorios» (tipo `ACCESSORY_WAREHOUSE`) en la sede de la 139,
@@ -115,6 +113,37 @@ mostrador de Accesorios).
   favor o reintegro, y la orden facturada genera la tarea de nota crédito.
 - **Migración:** `20261125120000_sales_returns`, todavía no desplegada.
 - **Detalle, decisiones por confirmar y límites:** `docs/devoluciones.md`.
+
+### Hecho en local el 02/12/2026: sucursales nuevas y pasillos sin burros
+
+- **Qué hace:**
+  - la Sede 139 pasa a llamarse Solualuminios y tiene Bodega Solualuminios,
+    con los pasillos 1 a 12, y Almacén Solualuminios;
+  - nueva sucursal Siberia con Bodega Siberia;
+  - en pantalla ya no se eligen ni se muestran burros, solo el pasillo.
+- **Migración:** `20261202130000_main_branch_and_aisles` (solo datos), todavía
+  no desplegada.
+- **Detalle:** `docs/pasillos-sin-burros.md`.
+
+### Hecho en local el 02/12/2026: compra y venta de accesorios, rol «Ventas y accesorios»
+
+- **Qué hace:**
+  - Accesorios registra la compra de accesorios con los valores de la
+    factura, y las unidades entran a las canastas;
+  - a Gabi le llega «Precio de venta pendiente» y fija el precio con margen
+    sobre el costo;
+  - Accesorios vende en mostrador (cliente «Mostrador») y despacha;
+  - Ventas cotiza perfiles y accesorios juntos: la reserva es todo o nada y
+    hay dos despachos, los perfiles a Bodega y los accesorios a Accesorios;
+  - el rol «Ventas y accesorios» une los dos.
+- **Migraciones:** `20261202100000_sales_accessory_access`,
+  `20261202110000_accessory_purchases` y `20261202120000_accessory_sales`,
+  todavía no desplegadas.
+- **Pendiente:**
+  - devoluciones de accesorios (hoy se rechazan; el administrador ajusta la
+    canasta);
+  - venta «por metro».
+- **Detalle:** `docs/accesorios-venta.md`.
 
 ### Hecho en local el 01/12/2026: administrador limitado
 

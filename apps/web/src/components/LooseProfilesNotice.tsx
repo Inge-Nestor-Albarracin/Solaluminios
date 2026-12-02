@@ -123,7 +123,7 @@ function LooseLine({ dispatch, line, executor, onChanged }: { dispatch: Dispatch
                   <li key={s.bundleId}>
                     <span>
                       <span className="mono">{s.epc}</span>
-                      {s.aisle !== null ? ` · Pasillo ${s.aisle} · Burro ${s.rack}` : ''} — paquete de {s.bundleQuantity}:{' '}
+                      {s.aisle !== null ? ` · Pasillo ${s.aisle}` : ''} — paquete de {s.bundleQuantity}:{' '}
                       {s.needsOpening ? (
                         <>ábrelo, usa {s.quantity} y quedan <strong>{s.bundleQuantity - s.quantity} sueltos</strong>.</>
                       ) : (

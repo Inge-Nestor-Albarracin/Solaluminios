@@ -486,7 +486,7 @@ function notMovable(bundle: Bundle, reserved: number, place: Place): Error | nul
   }
   if (bundle.inventoryLocationId === place.location.id && bundle.rackId === place.rackId) {
     return new BadRequestException(
-      place.loose ? `El paquete ya está en el almacén ${place.location.name}` : 'El paquete ya está en ese burro de esa ubicación',
+      place.loose ? `El paquete ya está en el almacén ${place.location.name}` : 'El paquete ya está en ese pasillo de esa ubicación',
     );
   }
   return null;

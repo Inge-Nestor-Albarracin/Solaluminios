@@ -27,7 +27,8 @@ import type { SafeUser } from '../auth/auth.types.js';
 import { hasCostAccess } from '../auth/cost-access.js';
 import { cancelOpenDispatches } from '../dispatch/dispatch-cancel.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
-import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
+import { accessoryReferenceIds, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
+import { saleAccessoryWarehouse } from '../accessories/accessory-warehouse.js';
 import { enqueue } from '../notifications/outbox.js';
 import type {
   ConfirmOrderDto,
@@ -405,16 +406,18 @@ export class SalesService {
   // price («venta sin inventario»). A reference that does not exist counts
   // as counted (the line is refused elsewhere).
   async catalogPrice(client: Tx | PrismaService, selection: { referenceId: string; finishId: string; origin: MaterialOrigin }) {
-    const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { stockTracked: true } });
-    const stockTracked = reference?.stockTracked ?? true;
+    const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { stockTracked: true, family: { select: { kind: true } } } });
+    // Accessories are always sold from their baskets (with inventory).
+    const accessory = reference?.family?.kind === 'ACCESSORY';
+    const stockTracked = (reference?.stockTracked ?? true) || accessory;
     if (stockTracked) {
       const salePrice = await this.enabledPrice(client, selection);
-      return { stockTracked, unitPrice: salePrice?.unitPrice ?? null, salePrice, listPrice: null };
+      return { stockTracked, accessory, unitPrice: salePrice?.unitPrice ?? null, salePrice, listPrice: null };
     }
     const listPrice = await client.listPrice.findFirst({
       where: { referenceId: selection.referenceId, finishId: selection.finishId, origin: selection.origin, active: true },
     });
-    return { stockTracked, unitPrice: listPrice?.unitPrice ?? null, salePrice: null, listPrice };
+    return { stockTracked, accessory, unitPrice: listPrice?.unitPrice ?? null, salePrice: null, listPrice };
   }
 
   async salePrice(query: SalePriceQueryDto) {
@@ -424,12 +427,15 @@ export class SalesService {
       return {
         available: false,
         stockTracked: price.stockTracked,
-        message: price.stockTracked
+        accessory: price.accessory,
+        message: price.accessory
+          ? `Administración aún no habilitó un precio de venta para este accesorio de origen ${origin}.`
+          : price.stockTracked
           ? `Administración aún no habilitó un precio de venta para este perfil de origen ${origin}.`
           : `Este perfil se vende sin inventario y administración aún no le puso precio de lista (origen ${origin}).`,
       };
     }
-    return { available: true, stockTracked: price.stockTracked, unitPrice: price.unitPrice.toFixed(2) };
+    return { available: true, stockTracked: price.stockTracked, accessory: price.accessory, unitPrice: price.unitPrice.toFixed(2) };
   }
 
   availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
@@ -493,7 +499,8 @@ export class SalesService {
         request.status === 'PENDING' && request.requestedPercent ? documentTotals(withGlobalDiscount(quote.lines, request.requestedPercent), quote) : null,
     }));
     // Manual lines (and whether their price is authorised) for every role.
-    const lines = quote.lines.map((line) => ({ ...line, manualPrice: line.pricingMethod === 'MANUAL' }));
+    const accessories = await accessoryReferenceIds(this.prisma, quote.lines.map((line) => line.referenceId));
+    const lines = quote.lines.map((line) => ({ ...line, manualPrice: line.pricingMethod === 'MANUAL', accessory: accessories.has(line.referenceId) }));
     const withRequests = { ...quote, lines, discountRequests, globalDiscountLimit: limit.toString() };
     if (hasCostAccess(user)) return withRequests;
     // SALES and the limited administrator: no pricing rule nor cost (the
@@ -673,7 +680,13 @@ export class SalesService {
     for (const [index, line] of lines.entries()) {
       const reference = await tx.reference.findUnique({ where: { id: line.referenceId }, include: withFamilyKind });
       if (!reference?.active) throw new BadRequestException(`Renglón ${index + 1}: la referencia no existe o está inactiva`);
-      if (isAccessory(reference)) throw new BadRequestException(`Renglón ${index + 1}: la referencia ${ACCESSORY_CATALOG_ONLY}`);
+      // Accessories are sold from their baskets (always with inventory), which
+      // have no supplier; Accesorios sells accessories only.
+      const accessory = isAccessory(reference);
+      if (accessory && line.supplierId) {
+        throw new BadRequestException(`Renglón ${index + 1}: los accesorios se venden de sus canastas, sin elegir proveedor`);
+      }
+      if (!accessory && user.role === 'ACCESSORIES') throw new BadRequestException(`Renglón ${index + 1}: desde Accesorios solo se venden accesorios`);
       const finish = await tx.finish.findUnique({ where: { id: line.finishId } });
       if (!finish?.active) throw new BadRequestException(`Renglón ${index + 1}: el color no existe o está inactivo`);
       let supplierName: string | null = null;
@@ -776,7 +789,7 @@ export class SalesService {
           throw new BadRequestException(`Renglón ${index + 1}: la justificación y el costo estimado solo aplican con precio manual`);
         }
         const material = `${reference.code} ${finish.code} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`;
-        if (reference.stockTracked) {
+        if (reference.stockTracked || accessory) {
           // Values copied from the enabled price: later changes never touch it.
           const price = await this.enabledPrice(tx, line);
           if (!price) {
@@ -945,6 +958,19 @@ export class SalesService {
   // Administrators a seller may ask (active ADMIN users).
   discountApprovers() {
     return this.prisma.user.findMany({ where: { role: 'ADMIN', active: true }, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
+  }
+
+  // The generic counter customer «Mostrador» (one in the whole system,
+  // created by the first counter sale). Billing needs a real customer.
+  async counterCustomer(user: SafeUser) {
+    const existing = await this.prisma.customer.findFirst({ where: { counter: true } });
+    if (existing) return existing;
+    try {
+      return await this.prisma.customer.create({ data: { name: 'Mostrador', counter: true, createdById: user.id } });
+    } catch (error) {
+      if (isUniqueViolation(error)) return this.prisma.customer.findFirstOrThrow({ where: { counter: true } });
+      throw error;
+    }
   }
 
   // Who authorises a manual price: active administrators with access to costs
@@ -1396,7 +1422,12 @@ export class SalesService {
         const { lines, globalApproval } = await this.authorisedDiscounts(tx, quote, user);
         // Sold with or without inventory: the reference's flag now.
         const tracked = new Map(
-          (await tx.reference.findMany({ where: { id: { in: lines.map((line) => line.referenceId) } }, select: { id: true, stockTracked: true } })).map((r) => [r.id, r.stockTracked]),
+          (
+            await tx.reference.findMany({
+              where: { id: { in: lines.map((line) => line.referenceId) } },
+              select: { id: true, stockTracked: true, family: { select: { kind: true } } },
+            })
+          ).map((r) => [r.id, r.stockTracked || r.family?.kind === 'ACCESSORY']),
         );
         // The payment method is agreed when the customer buys: sent with the
         // conversion, or the one saved in the quote. It stays in the quote too.
@@ -1801,7 +1832,7 @@ export class SalesService {
       refundPending: r.status === 'RECEIVED' && r.settlement === 'REFUND' && dec(settledAmount).gt(ZERO) && !r.refundedAt,
     }));
     const returnSummary = { returned: returned.toFixed(2), net: order.total.minus(returned).toFixed(2) };
-    if (user.role !== 'ADMIN' && user.role !== 'SALES') return { ...rest, returns: returnList, returnSummary };
+    if (user.role !== 'ADMIN' && user.role !== 'SALES' && user.role !== 'ACCESSORIES') return { ...rest, returns: returnList, returnSummary };
     const admin = user.role === 'ADMIN';
     const edits = payments.length
       ? await this.prisma.auditEvent.findMany({
@@ -1848,7 +1879,10 @@ export class SalesService {
   private async loadOrder(id: string, user: SafeUser) {
     const order = await this.prisma.salesOrder.findFirst({ where: { id, ...this.orderScope(user) }, include: orderInclude });
     if (!order) throw new NotFoundException('La orden no existe');
-    return this.withFulfilment(order);
+    const withLines = this.withFulfilment(order);
+    // Accessory lines: counted in units and dispatched by Accesorios.
+    const accessories = await accessoryReferenceIds(this.prisma, order.lines.map((line) => line.referenceId));
+    return { ...withLines, lines: withLines.lines.map((line) => ({ ...line, accessory: accessories.has(line.referenceId) })) };
   }
 
   // Derived fulfilment per line (single source of truth: reservations and
@@ -1932,8 +1966,6 @@ export class SalesService {
           const order = await this.lockOrder(tx, id, user);
           if (order.status === 'CONFIRMED' || order.status === 'COMPLETED') return { confirmed: true, shortages: [] };
           if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada');
-          const location = await tx.inventoryLocation.findUnique({ where: { id: dto.inventoryLocationId }, include: { branch: true } });
-          if (!location?.active || !location.branch.active) throw new BadRequestException('La ubicación no existe o está inactiva');
 
           // Lines sold without inventory are never reserved: the warehouse
           // gets a task to deliver them.
@@ -1942,11 +1974,34 @@ export class SalesService {
             orderBy: { lineNo: 'asc' },
             include: { dispatchLines: { include: { dispatch: true } } },
           });
-          await this.untracked.openTask(tx, order, dto.inventoryLocationId, user);
+          // Accessories are reserved in the accessories warehouse; profiles
+          // (and lines sold without inventory) in the chosen location. Still
+          // all or nothing for the whole order.
+          const accessories = await accessoryReferenceIds(tx, lines.map((line) => line.referenceId));
+          const untrackedLines = await tx.salesOrderLine.count({ where: { salesOrderId: id, stockTracked: false } });
+          const needsLocation = untrackedLines > 0 || lines.some((line) => !accessories.has(line.referenceId));
+          let profileLocation: string | null = null;
+          if (needsLocation) {
+            if (!dto.inventoryLocationId) throw new BadRequestException('Elige la ubicación de despacho de los perfiles');
+            const location = await tx.inventoryLocation.findUnique({ where: { id: dto.inventoryLocationId }, include: { branch: true } });
+            if (!location?.active || !location.branch.active) throw new BadRequestException('La ubicación no existe o está inactiva');
+            if (location.type === 'ACCESSORY_WAREHOUSE') throw new BadRequestException('Los perfiles no salen de la bodega de accesorios: elige su ubicación');
+            profileLocation = location.id;
+            await this.untracked.openTask(tx, order, profileLocation, user);
+          }
+          let accessoryLocation: string | null = null;
+          if (accessories.size > 0) {
+            accessoryLocation = order.accessoryLocationId ?? dto.accessoryLocationId ?? (await saleAccessoryWarehouse(tx, user));
+            const warehouse = await tx.inventoryLocation.findUnique({ where: { id: accessoryLocation }, include: { branch: true } });
+            if (!warehouse || warehouse.type !== 'ACCESSORY_WAREHOUSE' || !warehouse.active || !warehouse.branch.active) {
+              throw new BadRequestException('La bodega de accesorios no existe o está inactiva');
+            }
+          }
+          const locationOf = (line: { referenceId: string }) => (accessories.has(line.referenceId) ? accessoryLocation! : profileLocation!);
           // Lock every candidate bundle of every line once, in id order.
           const candidates = new Set<string>();
           for (const line of lines) {
-            for (const bundleId of await this.reservations.candidateIds(tx, line, dto.inventoryLocationId)) candidates.add(bundleId);
+            for (const bundleId of await this.reservations.candidateIds(tx, line, locationOf(line))) candidates.add(bundleId);
           }
           await this.reservations.lockBundles(tx, [...candidates]);
 
@@ -1958,7 +2013,7 @@ export class SalesService {
             const authorised = line.dispatchLines.filter((dl) => dl.dispatch.status !== 'CANCELLED').reduce((total, dl) => total + dl.quantity, 0);
             const required = line.quantity - authorised;
             if (required <= 0) continue;
-            const plan = await this.reservations.plan(tx, line, dto.inventoryLocationId, required, taken, candidates);
+            const plan = await this.reservations.plan(tx, line, locationOf(line), required, taken, candidates);
             if (plan.shortage > 0) {
               shortages.push({ lineNo: line.lineNo, referenceCode: line.referenceCode, finishCode: line.finishCode, origin: line.origin, required, available: plan.available, missing: plan.shortage });
             }
@@ -1966,7 +2021,7 @@ export class SalesService {
             plans.push({ lineId: line.id, allocations: plan.allocations });
           }
           if (shortages.length > 0) {
-            await tx.salesOrder.update({ where: { id }, data: { status: 'PENDING_SUPPLY', inventoryLocationId: dto.inventoryLocationId } });
+            await tx.salesOrder.update({ where: { id }, data: { status: 'PENDING_SUPPLY', inventoryLocationId: profileLocation, accessoryLocationId: accessoryLocation } });
             return { confirmed: false, shortages };
           }
           for (const plan of plans) {
@@ -1976,7 +2031,10 @@ export class SalesService {
               });
             }
           }
-          await tx.salesOrder.update({ where: { id }, data: { status: 'CONFIRMED', inventoryLocationId: dto.inventoryLocationId, confirmedAt: new Date() } });
+          await tx.salesOrder.update({
+            where: { id },
+            data: { status: 'CONFIRMED', inventoryLocationId: profileLocation, accessoryLocationId: accessoryLocation, confirmedAt: new Date() },
+          });
           return { confirmed: true, shortages: [] };
         },
         { maxWait: 10000, timeout: 30000 },

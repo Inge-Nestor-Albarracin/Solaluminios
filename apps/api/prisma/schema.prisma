@@ -97,6 +97,7 @@ model InventoryLocation {
   outgoingMovements    InventoryMovement[] @relation("MovementSourceLocation")
   incomingMovements    InventoryMovement[] @relation("MovementDestinationLocation")
   salesOrders          SalesOrder[]
+  accessorySalesOrders SalesOrder[]         @relation("SalesOrderAccessoryLocation")
   dispatches           Dispatch[]
   readerDevices        ReaderDevice[]
   materialRequestsFrom MaterialRequest[]   @relation("MaterialRequestSource")
@@ -251,6 +252,9 @@ model User {
   // enabled sale prices with their margins, and manages administrator
   // accounts. An ADMIN without it is a limited administrator (docs/administrador-limitado.md).
   costAccess                 Boolean  @default(false)
+  // SALES only (CHECK): «Ventas y accesorios», who also operates the
+  // accessories warehouse like ACCESSORIES (docs/accesorios-venta.md).
+  accessoryAccess            Boolean  @default(false)
   defaultInventoryLocationId String?
   active                     Boolean  @default(true)
   createdAt                  DateTime @default(now())
@@ -393,6 +397,9 @@ model InventoryMovement {
   accessoryVoucherId    String?
   // Set on RETURN movements (and only on them): the line of the sales return.
   salesReturnLineId     String?
+  // ENTRY of an accessory purchase only (CHECK + trigger): the purchase line
+  // that documents its cost (same accessory, colour, origin and units).
+  purchaseLineId        String?               @unique
   createdAt             DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime              @updatedAt @db.Timestamptz(3)
 
@@ -401,6 +408,7 @@ model InventoryMovement {
   materialRequest     MaterialRequest?   @relation(fields: [materialRequestId], references: [id], onDelete: Restrict)
   accessoryVoucher    AccessoryVoucher?  @relation(fields: [accessoryVoucherId], references: [id], onDelete: Restrict)
   salesReturnLine     SalesReturnLine?   @relation(fields: [salesReturnLineId], references: [id], onDelete: Restrict)
+  purchaseLine        PurchaseLine?      @relation(fields: [purchaseLineId], references: [id], onDelete: Restrict)
   performedBy         User               @relation(fields: [performedById], references: [id], onDelete: Restrict)
   sourceLocation      InventoryLocation? @relation("MovementSourceLocation", fields: [sourceLocationId], references: [id], onDelete: Restrict)
   destinationLocation InventoryLocation? @relation("MovementDestinationLocation", fields: [destinationLocationId], references: [id], onDelete: Restrict)
@@ -452,6 +460,10 @@ enum TaskKind {
   // Deliver the order lines sold without inventory (warehouse, by
   // rotation): completed by marking them delivered.
   UNTRACKED_DELIVERY
+  // An accessory purchase registered by Accesorios: the owner (ADMIN with
+  // costAccess) sets the sale prices. Completed when every line has a price
+  // from that purchase, or by hand to keep the current prices.
+  SALE_PRICE_PENDING
 }
 
 model Task {
@@ -474,6 +486,8 @@ model Task {
   accessoryVoucherId String?  @unique
   // RETURN_APPROVAL, RETURN_RECEPTION and CREDIT_NOTE tasks only (CHECK).
   salesReturnId     String?
+  // SALE_PRICE_PENDING tasks only (CHECK): the accessory purchase to price.
+  purchaseId        String?   @unique
   cancelledAt       DateTime? @db.Timestamptz(3)
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
@@ -486,6 +500,7 @@ model Task {
   salesOrder      SalesOrder?           @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
   accessoryVoucher AccessoryVoucher?    @relation(fields: [accessoryVoucherId], references: [id], onDelete: Restrict)
   salesReturn     SalesReturn?          @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
+  purchase        Purchase?             @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
 
   // One preparation task and one reception task per request.
   @@unique([materialRequestId, kind])
@@ -731,6 +746,10 @@ model Purchase {
   confirmedBy User?            @relation("PurchaseConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict)
   lines       PurchaseLine[]
   charges     PurchaseCharge[]
+  // Accessory purchases (registered by Accesorios): their entry voucher and
+  // the owner's pending-price task.
+  accessoryVoucher AccessoryVoucher?
+  priceTask        Task?
 
   @@unique([supplierId, documentNumber])
   @@map("purchases")
@@ -778,6 +797,8 @@ model PurchaseLine {
   finish     Finish      @relation(fields: [finishId], references: [id], onDelete: Restrict)
   lots       StockLot[]
   salePrices SalePrice[]
+  // Accessory purchases: the basket entry of this line.
+  movement   InventoryMovement?
 
   @@unique([purchaseId, lineNo])
   // Target of SalePrice: a price can only point to a line of its own material.
@@ -879,6 +900,9 @@ model Customer {
   email       String?
   address     String?
   active      Boolean  @default(true)
+  // The generic counter customer «Mostrador» of the accessory counter sales
+  // (only one: partial unique index). Billing needs a real customer.
+  counter     Boolean  @default(false)
   createdById String
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
@@ -1166,6 +1190,9 @@ model SalesOrder {
   customerId            String
   customerName          String
   inventoryLocationId   String?
+  // Accessories warehouse where its accessory lines are reserved and leave
+  // (set when confirmed); inventoryLocationId is that of the profiles.
+  accessoryLocationId   String?
   status                SalesOrderStatus @default(DRAFT)
   currency              String           @default("COP") @db.Char(3)
   subtotal              Decimal          @db.Decimal(18, 2)
@@ -1217,6 +1244,7 @@ model SalesOrder {
   quote             Quote?             @relation(fields: [quoteId], references: [id], onDelete: Restrict)
   customer          Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
   inventoryLocation InventoryLocation? @relation(fields: [inventoryLocationId], references: [id], onDelete: Restrict)
+  accessoryLocation InventoryLocation? @relation("SalesOrderAccessoryLocation", fields: [accessoryLocationId], references: [id], onDelete: Restrict)
   createdBy         User               @relation("OrderCreator", fields: [createdById], references: [id], onDelete: Restrict)
   convertedBy       User?              @relation("OrderConverter", fields: [convertedById], references: [id], onDelete: Restrict)
   globalDiscountApprovedBy User?       @relation("OrderGlobalDiscountApprover", fields: [globalDiscountApprovedById], references: [id], onDelete: Restrict)
@@ -1231,6 +1259,7 @@ model SalesOrder {
   @@index([createdById, createdAt])
   @@index([status])
   @@index([requiresBilling, billedAt])
+  @@index([accessoryLocationId])
   @@map("sales_orders")
 }
 
@@ -1739,9 +1768,12 @@ model AccessoryVoucher {
   receivedBy          String?
   notes               String?
   operationKey        String               @unique
+  // ENTRY of an accessory purchase (CHECK): the purchase with its values.
+  purchaseId          String?              @unique
   createdById         String
   createdAt           DateTime             @default(now()) @db.Timestamptz(3)
 
+  purchase          Purchase?           @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
   inventoryLocation InventoryLocation   @relation(fields: [inventoryLocationId], references: [id], onDelete: Restrict)
   createdBy         User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
   movements         InventoryMovement[]

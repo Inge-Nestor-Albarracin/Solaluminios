@@ -90,11 +90,11 @@ describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
   });
 
   it('a warehouse requires its rack; a retail store refuses a rack and cannot have aisles', async () => {
-    expect((await register(5, { inventoryLocationId: ids.warehouse }).expect(400)).body.message).toMatch(/pasillo y el burro/);
-    expect((await register(5, { inventoryLocationId: ids.store, rackId: ids.rack }).expect(400)).body.message).toMatch(/almacén: no maneja pasillo ni burro/);
+    expect((await register(5, { inventoryLocationId: ids.warehouse }).expect(400)).body.message).toMatch(/Elige el pasillo/);
+    expect((await register(5, { inventoryLocationId: ids.store, rackId: ids.rack }).expect(400)).body.message).toMatch(/almacén: no maneja pasillos/);
     expect(
       (await http().post('/locations/aisles').set(as('ADMIN')).send({ inventoryLocationId: ids.store, number: 1 }).expect(400)).body.message,
-    ).toMatch(/no manejan pasillos ni burros/);
+    ).toMatch(/no manejan pasillos/);
     expect(await prisma.bundle.count({ where: { referenceId: ids.ref } })).toBe(0);
   });
 

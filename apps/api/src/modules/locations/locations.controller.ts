@@ -5,12 +5,14 @@ import {
   CreateInventoryLocationDto,
   CreateRackDto,
 } from './dto/create-location.dto.js';
+import { Roles } from '../auth/auth.metadata.js';
 import { LocationsService } from './locations.service.js';
 
 @Controller('locations')
 export class LocationsController {
   constructor(private readonly locationsService: LocationsService) {}
 
+  @Roles('ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'ACCESSORIES')
   @Get('branches')
   listBranches() {
     return this.locationsService.listBranches();
@@ -21,12 +23,14 @@ export class LocationsController {
     return this.locationsService.createBranch(dto);
   }
 
+  @Roles('ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'ACCESSORIES')
   @Get('branches/:branchId/inventory-locations')
   listInventoryLocations(@Param('branchId') branchId: string) {
     return this.locationsService.listInventoryLocations(branchId);
   }
 
   // Every active location with its branch (selectors that span branches).
+  @Roles('ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'ACCESSORIES')
   @Get('inventory-locations')
   listAllInventoryLocations() {
     return this.locationsService.listAllInventoryLocations();

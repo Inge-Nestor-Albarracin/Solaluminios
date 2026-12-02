@@ -127,7 +127,7 @@ describe('Sales without inventory (e2e)', () => {
     expect(((await http().get(`/list-prices?search=VSI-F-${S}`).set(as('ADMIN')).expect(200)).body as unknown[]).length).toBe(1);
     // The seller receives it as the price of that profile.
     const price = (await http().get(`/sales/price?referenceId=${ids.free}&finishId=${ids.finish}&origin=NATIONAL`).set(as('SALES')).expect(200)).body;
-    expect(price).toEqual({ available: true, stockTracked: false, unitPrice: '12500.00' });
+    expect(price).toEqual({ available: true, stockTracked: false, accessory: false, unitPrice: '12500.00' });
     const china = (await http().get(`/sales/price?referenceId=${ids.free}&finishId=${ids.finish}&origin=CHINA`).set(as('SALES')).expect(200)).body;
     expect(china).toMatchObject({ available: false, stockTracked: false, message: expect.stringMatching(/sin inventario/) });
     // Edits are audited.

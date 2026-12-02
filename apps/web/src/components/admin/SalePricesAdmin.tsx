@@ -50,12 +50,13 @@ function preview(unitCost: string, percent: string) {
 // Sale prices (ADMIN): each one is built on ONE line of ONE confirmed
 // purchase. The administrator enables the price that sales receive for a
 // reference, finish and origin; other prices keep their purchase and values.
-export function SalePricesAdmin() {
+// `initialPurchaseId`: opened from a pending-price task of an accessory purchase.
+export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: string } = {}) {
   const { request } = useSession()
   const mutation = useMutation()
   const purchases = useLoad<PurchaseRow[]>('/purchases')
   const prices = useLoad<SalePrice[]>('/sale-prices')
-  const [purchaseId, setPurchaseId] = useState('')
+  const [purchaseId, setPurchaseId] = useState(initialPurchaseId ?? '')
   const purchase = useLoad<PurchaseDetail>(purchaseId ? `/purchases/${encodeURIComponent(purchaseId)}` : null)
   const [lineId, setLineId] = useState('')
   const [percent, setPercent] = useState('')
@@ -96,7 +97,7 @@ export function SalePricesAdmin() {
       <section className="card">
         <h2 className="subtitle">Nuevo precio de venta</h2>
         <p className="field-hint">
-          Elige la compra y el renglón: el costo por perfil (IVA de compra incluido) sale de ese renglón. Precio de venta sin IVA =
+          Elige la compra y el renglón: el costo por unidad (perfil o accesorio, IVA de compra incluido) sale de ese renglón. Precio de venta sin IVA =
           costo + ganancia sobre el costo. El IVA de venta se añade en la cotización.
         </p>
         <form className="form-grid" onSubmit={(e) => void save(e)}>
@@ -110,7 +111,7 @@ export function SalePricesAdmin() {
           </Field>
           <Field label="Perfil de la compra">
             <select value={lineId} disabled={!purchaseId} onChange={(e) => setLineId(e.target.value)}>
-              <option value="">{purchaseId && purchase.data && lines.length === 0 ? 'Sin renglones con costo por perfil' : 'Elige el renglón…'}</option>
+              <option value="">{purchaseId && purchase.data && lines.length === 0 ? 'Sin renglones con costo por unidad' : 'Elige el renglón…'}</option>
               {lines.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.lineNo}. {l.reference.code} · {l.finish.description ?? l.finish.code} · {ORIGIN_LABEL[l.origin]}
@@ -123,19 +124,19 @@ export function SalePricesAdmin() {
               <Field label="Proveedor"><input readOnly value={purchase.data?.supplier.name ?? ''} /></Field>
               <Field label="Referencia y acabado"><input readOnly value={`${line.reference.code} · ${line.finish.description ?? line.finish.code}`} /></Field>
               <Field label="Origen"><input readOnly value={ORIGIN_LABEL[line.origin]} /></Field>
-              <Field label="Costo de compra por perfil — IVA de compra incluido"><input readOnly value={formatUnitCost(line.unitCostCop)} /></Field>
+              <Field label="Costo de compra por unidad — IVA de compra incluido"><input readOnly value={formatUnitCost(line.unitCostCop)} /></Field>
               <Field label="Ganancia sobre el costo (%)">
                 <input inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="p. ej. 30" />
               </Field>
               <label className="check check-option">
                 <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Habilitar para ventas (reemplaza el precio
-                habilitado de este perfil y origen)
+                habilitado de este material y origen)
               </label>
             </>
           ) : null}
           {amounts ? (
             <p className="quote-totals field-wide">
-              Ganancia por perfil {formatMoney(amounts.gain)} · <strong>Precio de venta sin IVA (antes del IVA de venta) {formatMoney(amounts.price)}</strong>
+              Ganancia por unidad {formatMoney(amounts.gain)} · <strong>Precio de venta sin IVA (antes del IVA de venta) {formatMoney(amounts.price)}</strong>
               {' · '}IVA de venta {SALES_VAT} % {formatMoney(amounts.vat)} · Con IVA {formatMoney(amounts.withVat)}
             </p>
           ) : null}
@@ -149,12 +150,12 @@ export function SalePricesAdmin() {
 
       <section className="card">
         <h2 className="subtitle">Precios de venta</h2>
-        <p className="field-hint">Ventas recibe solo el precio habilitado de cada perfil y origen. Los demás se conservan con su compra.</p>
+        <p className="field-hint">Ventas recibe solo el precio habilitado de cada material y origen. Los demás se conservan con su compra.</p>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Perfil</th><th>Origen</th><th>Compra</th><th className="num">Costo por perfil (IVA incl.)</th><th className="num">Ganancia</th>
+                <th>Material</th><th>Origen</th><th>Compra</th><th className="num">Costo por unidad (IVA incl.)</th><th className="num">Ganancia</th>
                 <th className="num">Precio sin IVA</th><th>Estado</th><th />
               </tr>
             </thead>

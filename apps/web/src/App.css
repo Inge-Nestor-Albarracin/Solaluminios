@@ -4561,3 +4561,16 @@ button.doc-row:focus-visible {
   color: var(--success-border);
   font-weight: 700;
 }
+
+/* Accessory purchase: invoice values of each basket line. */
+.purchase-line-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+  margin: 0.35rem 0;
+}
+.purchase-line-values label {
+  display: grid;
+  gap: 0.15rem;
+}

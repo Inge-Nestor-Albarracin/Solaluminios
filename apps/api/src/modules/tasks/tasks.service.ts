@@ -211,7 +211,9 @@ export class TasksService {
     // An accessory notice has nothing to authorise: its assignee marks it as
     // seen at any time, even after its date (like other flow tasks, it stays
     // pending instead of becoming incomplete).
-    if (task.kind === 'ACCESSORY_NOTICE' && task.assigneeId === user.id && !task.completedAt && !task.cancelledAt) {
+    // A pending sale price closes by itself when every line has its price;
+    // its assignee may also close it to keep the current prices.
+    if ((task.kind === 'ACCESSORY_NOTICE' || task.kind === 'SALE_PRICE_PENDING') && task.assigneeId === user.id && !task.completedAt && !task.cancelledAt) {
       await this.prisma.task.updateMany({ where: { id, completedAt: null }, data: { completedAt: now } });
       task = await this.prisma.task.findUniqueOrThrow({ where: { id }, include: taskInclude });
       return withStatus(task, now);

@@ -36,7 +36,6 @@ export function BundlesView({
     branchId: location.branchId,
     inventoryLocationId: location.inventoryLocationId,
     aisleId: location.aisleId,
-    rackId: location.rackId,
     available,
     origin,
     supplierId,
@@ -188,7 +187,7 @@ export function BundlesView({
                       <span className="cell-main">{bundle.inventoryLocation.name}</span>
                       <span className="cell-sub">
                         {bundle.inventoryLocation.branch.name}
-                        {bundle.rack ? ` · Pasillo ${bundle.rack.aisle.number} · Burro ${bundle.rack.number}` : ''}
+                        {bundle.rack ? ` · Pasillo ${bundle.rack.aisle.number}` : ''}
                       </span>
                     </td>
                     <td data-label="Registrado">{formatDateTime(bundle.createdAt)}</td>

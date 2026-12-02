@@ -4,6 +4,7 @@ import { Reflector } from '@nestjs/core';
 import type { UserRole } from '../../generated/prisma/client.js';
 import { COST_ACCESS_KEY, PUBLIC_KEY, ROLES_KEY } from './auth.metadata.js';
 import type { AuthenticatedRequest } from './auth.types.js';
+import { operatesAccessories } from './accessory-access.js';
 import { COST_ACCESS_MESSAGE, hasCostAccess } from './cost-access.js';
 
 // Roles that only reach routes naming them explicitly, not even for reading:
@@ -28,6 +29,8 @@ export class RolesGuard implements CanActivate {
     }
     if (allowed) {
       if (allowed.includes(request.user.role)) return true;
+      // «Ventas y accesorios»: a seller who also reaches the accessories routes.
+      if (allowed.includes('ACCESSORIES') && operatesAccessories(request.user)) return true;
     } else if (RESTRICTED_ROLES.includes(request.user.role)) {
       throw new ForbiddenException('No tienes permisos para esta operación');
     } else {

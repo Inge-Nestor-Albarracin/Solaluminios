@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AccessoryExitType, AccessoryVoucherKind, Prisma } from '../../generated/prisma/client.js';
+import type { AccessoryExitType, AccessoryVoucherKind, Prisma, Supplier } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import {
   audit,
@@ -20,9 +20,12 @@ import type { SafeUser } from '../auth/auth.types.js';
 import { isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { enqueue } from '../notifications/outbox.js';
+import { purchaseRows } from '../supply/purchase-rows.js';
+import { accessoryWarehouseOf } from './accessory-warehouse.js';
 import {
   MAX_BASKET_QUANTITY,
   type BasketQueryDto,
+  type CreateAccessoryPurchaseDto,
   type CreateEntryDto,
   type CreateExitDto,
   type RegisterBasketDto,
@@ -82,6 +85,7 @@ const voucherSelect = {
   receivedBy: true,
   notes: true,
   operationKey: true,
+  purchaseId: true,
   createdAt: true,
   createdById: true,
   inventoryLocation: { select: locationSelect },
@@ -128,7 +132,7 @@ export class AccessoriesService {
   // ACCESSORIES role does not read /catalog nor /locations).
   async catalog(user: SafeUser) {
     const scope = await this.scope(this.prisma, user);
-    const [references, finishes, locations] = await Promise.all([
+    const [references, finishes, locations, suppliers] = await Promise.all([
       this.prisma.reference.findMany({
         where: { active: true, family: { kind: 'ACCESSORY' } },
         select: refSelect,
@@ -140,8 +144,10 @@ export class AccessoriesService {
         select: locationSelect,
         orderBy: [{ branch: { name: 'asc' } }, { name: 'asc' }],
       }),
+      // For accessory purchases (each with the origins it may supply).
+      this.prisma.supplier.findMany({ where: { active: true }, select: { id: true, code: true, name: true, origins: true }, orderBy: { name: 'asc' } }),
     ]);
-    return { references, finishes, locations };
+    return { references, finishes, locations, suppliers };
   }
 
   async baskets(query: BasketQueryDto, user: SafeUser) {
@@ -235,6 +241,8 @@ export class AccessoriesService {
           const reference = await tx.reference.findUnique({ where: { id: dto.referenceId }, include: withFamilyKind });
           if (!reference || !isAccessory(reference)) throw new BadRequestException('Elige un accesorio del catálogo');
           if (!reference.active) throw new BadRequestException('Ese accesorio está inactivo en el catálogo');
+          // Accessories are always sold from their baskets (with inventory).
+          if (!reference.stockTracked) await tx.reference.update({ where: { id: reference.id }, data: { stockTracked: true } });
           const finish = await tx.finish.findUnique({ where: { id: dto.finishId } });
           if (!finish?.active) throw new BadRequestException('Elige un color activo');
 
@@ -348,8 +356,32 @@ export class AccessoriesService {
     return this.createVoucher('EXIT', dto, user);
   }
 
+  // An accessory purchase with its values (docs/accesorios-venta.md): the
+  // purchase (confirmed at once: corrections go through the owner), its entry
+  // voucher with one ENTRY per line, and the owner's pending-price task.
+  async createPurchase(dto: CreateAccessoryPurchaseDto, user: SafeUser) {
+    const supplier = await this.prisma.supplier.findUnique({ where: { id: dto.supplierId } });
+    if (!supplier?.active) throw new BadRequestException('El proveedor no existe o está inactivo');
+    const documentDate = parseDay(dto.documentDate, 'de la factura');
+    const entry = {
+      operationKey: dto.operationKey,
+      supplierName: supplier.name,
+      documentNumber: dto.documentNumber,
+      arrivalDate: dto.arrivalDate ?? null,
+      notes: dto.notes ?? null,
+      lines: dto.lines.map((line) => ({ basketId: line.basketId, quantity: line.quantity })),
+    } as CreateEntryDto;
+    const values = new Map(dto.lines.map((line) => [line.basketId, line]));
+    return this.createVoucher('ENTRY', entry, user, { supplier, documentDate, values });
+  }
+
   // One voucher: every basket changes or none does.
-  private async createVoucher(kind: AccessoryVoucherKind, dto: CreateEntryDto | CreateExitDto, user: SafeUser) {
+  private async createVoucher(
+    kind: AccessoryVoucherKind,
+    dto: CreateEntryDto | CreateExitDto,
+    user: SafeUser,
+    purchase?: { supplier: Supplier; documentDate: Date; values: Map<string, { grossAmount: string; discountPercent: string; taxRatePercent: string }> },
+  ) {
     const header = voucherHeader(kind, dto);
     try {
       return await this.prisma.$transaction(
@@ -395,12 +427,47 @@ export class AccessoriesService {
             throw new ConflictException(`No se guardó nada. ${problems.join('; ')}`);
           }
 
+          const now = new Date();
+          // Purchase: its lines in the order of the voucher, each one for the
+          // accessory, colour and origin of its basket.
+          let purchaseId: string | null = null;
+          const lineOf = new Map<string, string>();
+          if (purchase) {
+            const inputs = dto.lines.map((line) => {
+              const row = byId.get(line.basketId)!;
+              const origin = row.lot?.origin;
+              if (!origin) throw new BadRequestException(`La canasta ${basketName(row)} no tiene origen`);
+              if (!purchase.supplier.origins.includes(origin)) {
+                throw new BadRequestException(
+                  `${purchase.supplier.name} no está habilitado para material de origen ${origin === 'CHINA' ? 'China' : 'nacional'} (${basketName(row)})`,
+                );
+              }
+              return { referenceId: row.reference.id, finishId: row.finish.id, origin, quantity: line.quantity, ...purchase.values.get(line.basketId)! };
+            });
+            const { totals, rows: purchaseLines } = purchaseRows(inputs, 'unidad');
+            const created = await tx.purchase.create({
+              data: {
+                supplierId: purchase.supplier.id,
+                documentNumber: header.documentNumber!,
+                documentDate: purchase.documentDate,
+                notes: header.notes,
+                ...totals,
+                status: 'CONFIRMED',
+                createdById: user.id,
+                confirmedById: user.id,
+                confirmedAt: now,
+                lines: { create: purchaseLines },
+              },
+              select: { id: true, lines: { select: { id: true, lineNo: true } } },
+            });
+            purchaseId = created.id;
+            for (const line of created.lines) lineOf.set(dto.lines[line.lineNo - 1].basketId, line.id);
+          }
           const number = await nextNumber(tx, kind === 'ENTRY' ? 'accessory_entry_number_seq' : 'accessory_exit_number_seq', kind === 'ENTRY' ? 'IA' : 'SS');
           const voucher = await tx.accessoryVoucher.create({
-            data: { number, kind, inventoryLocationId: locationId, ...header, operationKey: dto.operationKey, createdById: user.id },
+            data: { number, kind, inventoryLocationId: locationId, ...header, operationKey: dto.operationKey, purchaseId, createdById: user.id },
             select: { id: true },
           });
-          const now = new Date();
           const reason = kind === 'ENTRY' ? `Ingreso ${number}` : `Salida sin venta ${number}`;
           for (const line of dto.lines) {
             const row = byId.get(line.basketId)!;
@@ -419,6 +486,7 @@ export class AccessoriesService {
                 reason,
                 operationKey: `accessory-voucher:${dto.operationKey}:${row.id}`,
                 accessoryVoucherId: voucher.id,
+                purchaseLineId: lineOf.get(row.id) ?? null,
               },
             });
           }
@@ -426,11 +494,15 @@ export class AccessoriesService {
           await audit(tx, {
             entity: 'AccessoryVoucher',
             entityId: voucher.id,
-            action: kind === 'ENTRY' ? 'ACCESSORY_ENTRY_CREATED' : 'ACCESSORY_EXIT_CREATED',
+            action: purchaseId ? 'ACCESSORY_PURCHASE_CREATED' : kind === 'ENTRY' ? 'ACCESSORY_ENTRY_CREATED' : 'ACCESSORY_EXIT_CREATED',
             userId: user.id,
-            data: { number, baskets: dto.lines.length, units },
+            data: { number, baskets: dto.lines.length, units, ...(purchaseId ? { purchaseId } : {}) },
           });
-          await this.notifyAdministrator(tx, { id: voucher.id, number, kind, header, lines: dto.lines, byId, units, user, now });
+          if (purchaseId) {
+            await this.pricePending(tx, { purchaseId, number, header, lines: dto.lines, byId, units, user, now });
+          } else {
+            await this.notifyAdministrator(tx, { id: voucher.id, number, kind, header, lines: dto.lines, byId, units, user, now });
+          }
           const saved = await tx.accessoryVoucher.findUniqueOrThrow({ where: { id: voucher.id }, select: voucherSelect });
           return presentVoucher(saved);
         },
@@ -440,10 +512,54 @@ export class AccessoriesService {
       if (isUniqueViolation(error)) {
         const existing = await this.prisma.accessoryVoucher.findUnique({ where: { operationKey: dto.operationKey }, select: voucherSelect });
         if (existing) return replayVoucher(existing, kind, header, dto, user);
+        if (purchase) throw new ConflictException(`Esa factura de ${purchase.supplier.name} ya está registrada`);
       }
       if (isLockTimeout(error)) throw busy();
       throw error;
     }
+  }
+
+  // The owner (oldest active ADMIN with access to costs) sets the sale prices
+  // of an accessory purchase. Any administrator can read tasks, so the task
+  // carries no values: the purchase and its costs are in Administración.
+  private async pricePending(
+    tx: Tx,
+    input: {
+      purchaseId: string;
+      number: string;
+      header: ReturnType<typeof voucherHeader>;
+      lines: { basketId: string; quantity: number }[];
+      byId: Map<string, BasketRow>;
+      units: number;
+      user: SafeUser;
+      now: Date;
+    },
+  ) {
+    const owner = await tx.user.findFirst({
+      where: { role: 'ADMIN', costAccess: true, active: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    if (!owner) return;
+    const accessories = `${input.lines.length} ${input.lines.length === 1 ? 'accesorio' : 'accesorios'}`;
+    const lines = input.lines.map((line) => `- ${basketName(input.byId.get(line.basketId)!)}: +${line.quantity} unid.`);
+    const description = [
+      `Compra registrada por ${input.user.name}: ${input.header.supplierName}, factura ${input.header.documentNumber}. Las unidades ya están en las canastas.`,
+      'Fija el precio de venta (ganancia sobre el costo) en Administración → Precios de venta. Si los precios actuales siguen sirviendo, marca la tarea como hecha.',
+      ...lines,
+    ].join('\n');
+    await tx.task.create({
+      data: {
+        kind: 'SALE_PRICE_PENDING',
+        title: `Precio de venta pendiente · Compra ${input.number} · ${accessories}, +${input.units} unid.`,
+        description,
+        dueAt: new Date(input.now.getTime() + NOTICE_DAYS * 24 * 3600 * 1000),
+        assigneeId: owner.id,
+        createdById: input.user.id,
+        purchaseId: input.purchaseId,
+      },
+    });
+    await enqueue(tx, [{ userId: owner.id, kind: 'sale-price-pending', dedupeKey: `sale-price-pending:${input.purchaseId}` }]);
   }
 
   // The administrator is told (task + notice), never asked to authorise.
@@ -498,17 +614,11 @@ export class AccessoriesService {
     await enqueue(tx, [{ userId: admin.id, kind: entry ? 'accessory-entry' : 'accessory-exit', dedupeKey: `accessory-voucher:${input.id}` }]);
   }
 
-  // ADMIN: every accessories warehouse (null). ACCESSORIES: the one assigned
-  // to them, which must be an active accessories warehouse.
+  // ADMIN: every accessories warehouse (null). ACCESSORIES and «Ventas y
+  // accesorios»: the one they work in (accessoryWarehouseOf).
   private async scope(client: Tx | PrismaService, user: SafeUser): Promise<string | null> {
     if (user.role === 'ADMIN') return null;
-    if (!user.defaultInventoryLocationId) throw noWarehouse();
-    const location = await client.inventoryLocation.findUnique({
-      where: { id: user.defaultInventoryLocationId },
-      select: { type: true, active: true, branch: { select: { active: true } } },
-    });
-    if (!location || location.type !== 'ACCESSORY_WAREHOUSE' || !location.active || !location.branch.active) throw noWarehouse();
-    return user.defaultInventoryLocationId;
+    return accessoryWarehouseOf(client, user);
   }
 
   private async registrationLocation(tx: Tx, user: SafeUser, requested: string | null) {
@@ -611,12 +721,12 @@ function voucherHeader(kind: AccessoryVoucherKind, dto: CreateEntryDto | CreateE
   };
 }
 
-function parseDay(value: string) {
+function parseDay(value: string, what = 'de llegada') {
   const date = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
-    throw new BadRequestException('La fecha de llegada no es válida');
+    throw new BadRequestException(`La fecha ${what} no es válida`);
   }
-  if (date.getTime() > Date.now() + 24 * 3600 * 1000) throw new BadRequestException('La fecha de llegada no puede ser futura');
+  if (date.getTime() > Date.now() + 24 * 3600 * 1000) throw new BadRequestException(`La fecha ${what} no puede ser futura`);
   return date;
 }
 
@@ -657,10 +767,6 @@ function presentVoucher(row: VoucherRow) {
     exitTypeLabel: row.exitType ? EXIT_TYPE_LABELS[row.exitType] : null,
     totals: { baskets: row.movements.length, units: row.movements.reduce((sum, m) => sum + m.quantity, 0) },
   };
-}
-
-function noWarehouse() {
-  return new BadRequestException('No tienes asignada una bodega de accesorios activa: pídele al administrador que te la asigne en Usuarios');
 }
 
 function busy() {

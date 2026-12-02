@@ -77,6 +77,8 @@ export interface Voucher {
   detail: string | null
   receivedBy: string | null
   notes: string | null
+  // Accessory purchase: the purchase whose values documents this entry.
+  purchaseId: string | null
   createdAt: string
   inventoryLocation: AccessoryLocation
   createdBy: { id: string; name: string }

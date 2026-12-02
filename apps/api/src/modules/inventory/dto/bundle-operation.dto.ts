@@ -69,6 +69,17 @@ export class BundleTransferDto extends OperationDto {
   @MaxLength(50)
   rackId?: string;
 
+  // The aisle: the screens send it instead of the rack (racks are hidden);
+  // the bundle goes to the aisle's rack (docs/pasillos-sin-burros.md).
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || undefined : value,
+  )
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  aisleId?: string;
+
   @Transform(trim)
   @IsOptional()
   @IsString()

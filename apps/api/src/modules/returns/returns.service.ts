@@ -5,6 +5,7 @@ import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
 import { ZERO, dec, sum, type Decimal } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { enqueue } from '../notifications/outbox.js';
 import { COLLECTED_LATER, CONTADO, customerCredit, day, parsePaymentDay, pesos, requireTransferEntity } from '../sales/order-payments.js';
@@ -426,6 +427,11 @@ export class ReturnsService {
           if (new Set(ids).size !== ids.length) throw new BadRequestException('Un renglón está repetido en la devolución');
           const orderLines = await tx.salesOrderLine.findMany({ where: { salesOrderId: orderId, id: { in: ids } } });
           if (orderLines.length !== ids.length) throw new BadRequestException('Un renglón no pertenece a la orden');
+          // Accessories come back to their basket with an administrator's
+          // adjustment until their returns are designed.
+          if ((await accessoryReferenceIds(tx, orderLines.map((line) => line.referenceId))).size > 0) {
+            throw new BadRequestException('Las devoluciones de accesorios todavía no están habilitadas: el administrador devuelve las unidades a su canasta con un ajuste');
+          }
           const state = await this.lineState(tx, ids);
           const locations = new Set<string>();
           let estimate = ZERO;

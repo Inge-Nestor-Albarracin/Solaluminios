@@ -8,7 +8,9 @@
   los flujos de perfiles.
 - **Compras y precios de accesorios:** pasan a la entrega 2, porque solo hacen
   falta para vender.
-- **Entregas 2 y 3:** sin implementar.
+- **Entregas 2 y 3:** hechas en local el 02/12/2026, con decisiones nuevas del
+  usuario. Accesorios digita los valores de la compra, existe el rol «Ventas y
+  accesorios» y la orden mixta es todo o nada. Ver `docs/accesorios-venta.md`.
 
 ## Decisiones del usuario (24/11/2026)
 

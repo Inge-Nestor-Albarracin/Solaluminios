@@ -210,6 +210,9 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
 }
 
 export interface OrderLine extends Omit<QuoteLine, 'pricingMethod' | 'pricingPercent' | 'costBasis' | 'estimatedUnitCost' | 'manualApprovedAt'> {
+  // An accessory: counted in units, reserved and dispatched from the
+  // accessories warehouse by Accesorios.
+  accessory?: boolean
   reservedQuantity: number
   authorisedQuantity: number
   dispatchedQuantity: number
@@ -351,6 +354,8 @@ export interface SalesOrder {
   total: string
   createdAt: string
   inventoryLocation: { id: string; code: string; name: string } | null
+  // Accessories warehouse of its accessory lines (set when confirmed).
+  accessoryLocationId?: string | null
   quote: { id: string; number: string } | null
   lines: OrderLine[]
   dispatches: DispatchSummary[]

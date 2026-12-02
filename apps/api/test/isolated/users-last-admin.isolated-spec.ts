@@ -31,7 +31,7 @@ describe('Last active administrator under concurrency (isolated DB)', () => {
   };
 
   // The acting administrator (with access to costs, as the owner).
-  const as = (id: string) => ({ id, name: 'Admin', username: id, email: null, role: 'ADMIN' as const, active: true, defaultInventoryLocationId: null, mustChangePassword: false, costAccess: true });
+  const as = (id: string) => ({ id, name: 'Admin', username: id, email: null, role: 'ADMIN' as const, active: true, defaultInventoryLocationId: null, mustChangePassword: false, costAccess: true, accessoryAccess: false });
 
   const activeAdmins = () => prisma.user.count({ where: { role: 'ADMIN', active: true } });
 

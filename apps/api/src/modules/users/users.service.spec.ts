@@ -8,7 +8,7 @@ import { UsersService } from './users.service.js';
 // start with "admin" are administrators; `limited` ones have no access to costs.
 const person = (id: string, costAccess = true): SafeUser => ({
   id, name: id, username: id, email: null, role: 'ADMIN', active: true,
-  defaultInventoryLocationId: null, mustChangePassword: false, costAccess,
+  defaultInventoryLocationId: null, mustChangePassword: false, costAccess, accessoryAccess: false,
 });
 const owner = (id: string) => person(id);
 const limited = (id: string) => person(id, false);

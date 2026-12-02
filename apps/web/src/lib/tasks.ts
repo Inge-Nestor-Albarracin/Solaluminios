@@ -36,8 +36,12 @@ export interface Task {
     | 'RETURN_RECEPTION'
     | 'CREDIT_NOTE'
     | 'UNTRACKED_DELIVERY'
+    | 'SALE_PRICE_PENDING'
   // Sales return tasks (authorise / receive / credit note): link only.
   salesReturn?: { id: string; number: string; status: string } | null
+  // Accessory purchase to price (to the owner): closes by itself when every
+  // line has its enabled price, or by hand to keep the current prices.
+  purchaseId?: string | null
   // Accessory notices (to the administrator): marked as seen at any time.
   accessoryVoucher?: { id: string; number: string; kind: 'ENTRY' | 'EXIT' } | null
   // Billing tasks: the order to invoice (completed by recording its invoice).

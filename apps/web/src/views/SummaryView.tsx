@@ -168,7 +168,6 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
                                     <span className="cell-main">
                                       {row.inventoryLocation.name}
                                       {row.aisle ? ` · Pasillo ${row.aisle.number}` : ''}
-                                      {row.rack ? ` · Burro ${row.rack.number}` : ' · Sin burro'}
                                     </span>
                                     <span className="cell-sub">{row.inventoryLocation.branch.name}</span>
                                   </span>

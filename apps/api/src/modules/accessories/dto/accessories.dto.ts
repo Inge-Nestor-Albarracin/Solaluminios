@@ -17,6 +17,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { AccessoryExitType, MaterialOrigin } from '../../../generated/prisma/client.js';
+import { DECIMAL_PATTERN } from '../../../shared/money.js';
 import { EPC_PATTERN, normalizeEpc } from '../../inventory/dto/register-bundle.dto.js';
 import { PaginationQueryDto } from '../../inventory/dto/inventory-query.dto.js';
 
@@ -125,6 +126,60 @@ export class CreateEntryDto extends VoucherDto {
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha de llegada debe tener el formato AAAA-MM-DD' })
   arrivalDate?: string | null;
+}
+
+// An accessory purchase line: a basket, its units and the invoice values
+// (gross WITHOUT VAT, line discount %, purchase VAT %), like the
+// administrator's purchases.
+export class AccessoryPurchaseLineDto extends VoucherLineDto {
+  @Matches(DECIMAL_PATTERN, { message: 'El valor bruto debe ser un número, por ejemplo 125000 o 1250.50' })
+  grossAmount!: string;
+
+  @Matches(DECIMAL_PATTERN, { message: 'El descuento debe ser un porcentaje, por ejemplo 0 o 5' })
+  discountPercent!: string;
+
+  @Matches(DECIMAL_PATTERN, { message: 'El IVA debe ser un porcentaje, por ejemplo 19 o 0' })
+  taxRatePercent!: string;
+}
+
+// The supplier's invoice of accessories, registered by Accesorios with its
+// values: its units enter the baskets (an entry voucher linked to the
+// purchase) and the owner gets a task to set the sale prices.
+export class CreateAccessoryPurchaseDto extends OperationDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Elige el proveedor' })
+  @MaxLength(50)
+  supplierId!: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Indica el número de la factura' })
+  @MaxLength(60)
+  documentNumber!: string;
+
+  // Invoice date (YYYY-MM-DD).
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha de la factura debe tener el formato AAAA-MM-DD' })
+  documentDate!: string;
+
+  // Day the goods arrived (YYYY-MM-DD); optional.
+  @Transform(trimOrNull)
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha de llegada debe tener el formato AAAA-MM-DD' })
+  arrivalDate?: string | null;
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Agrega al menos una canasta' })
+  @ArrayMaxSize(MAX_VOUCHER_LINES, { message: `Máximo ${MAX_VOUCHER_LINES} canastas por compra` })
+  @ValidateNested({ each: true })
+  @Type(() => AccessoryPurchaseLineDto)
+  lines!: AccessoryPurchaseLineDto[];
+
+  @Transform(trimOrNull)
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string | null;
 }
 
 // Units that leave without a sale registered in the system.

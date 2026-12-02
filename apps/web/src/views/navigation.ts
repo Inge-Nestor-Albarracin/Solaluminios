@@ -10,7 +10,8 @@ export type View =
   | { name: 'bundles'; catalog?: Partial<CatalogValue> }
   | { name: 'summary' }
   | { name: 'tasks' }
-  | { name: 'admin' }
+  // `section` / `purchaseId`: opened from a pending-price task (Precios de venta).
+  | { name: 'admin'; section?: 'pricing'; purchaseId?: string }
   | { name: 'bundle'; id: string }
   | { name: 'receive' }
   | { name: 'sales'; tab?: 'quotes' | 'orders' | 'returns' }

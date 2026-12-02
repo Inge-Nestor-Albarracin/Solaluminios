@@ -9,7 +9,10 @@ import type { Dispatch, IncidentKind, Prisma } from '../../generated/prisma/clie
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
+import { saleAccessoryWarehouse } from '../accessories/accessory-warehouse.js';
+import { operatesAccessories } from '../auth/accessory-access.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { enqueue } from '../notifications/outbox.js';
 import { ReservationsService, USE_ORDER, eligibleWhere } from '../sales/reservations.service.js';
@@ -70,7 +73,18 @@ export class DispatchService {
 
   private scope(user: SafeUser): Prisma.DispatchWhereInput {
     if (user.role === 'ADMIN') return {};
+    // «Ventas y accesorios»: its orders' dispatches and the ones it executes.
+    if (user.role === 'SALES' && operatesAccessories(user)) return { OR: [{ salesOrder: { createdById: user.id } }, { assigneeId: user.id }] };
     if (user.role === 'SALES') return { salesOrder: { createdById: user.id } };
+    if (user.role === 'ACCESSORIES') {
+      return {
+        OR: [
+          { assigneeId: user.id },
+          { salesOrder: { createdById: user.id } },
+          ...(user.defaultInventoryLocationId ? [{ inventoryLocationId: user.defaultInventoryLocationId }] : []),
+        ],
+      };
+    }
     if (user.role === 'WAREHOUSE') {
       return {
         OR: [
@@ -87,7 +101,10 @@ export class DispatchService {
   private assertExecutor(dispatch: Dispatch, user: SafeUser) {
     const allowed =
       user.role === 'ADMIN' ||
-      (user.role === 'WAREHOUSE' && (dispatch.assigneeId === user.id || dispatch.inventoryLocationId === user.defaultInventoryLocationId));
+      (user.role === 'WAREHOUSE' && (dispatch.assigneeId === user.id || dispatch.inventoryLocationId === user.defaultInventoryLocationId)) ||
+      // Accessory dispatches: Accesorios (its warehouse) or the assigned
+      // «Ventas y accesorios» seller.
+      (operatesAccessories(user) && (dispatch.assigneeId === user.id || (user.role === 'ACCESSORIES' && dispatch.inventoryLocationId === user.defaultInventoryLocationId)));
     if (!allowed) throw new ForbiddenException('No puedes ejecutar este despacho');
   }
 
@@ -109,22 +126,45 @@ export class DispatchService {
       WHERE d.id = ${dispatchId} FOR UPDATE OF o`;
   }
 
-  async eligibleAssignees(inventoryLocationId: string) {
-    return this.prisma.user.findMany({
-      where: { active: true, role: 'WAREHOUSE', defaultInventoryLocationId: inventoryLocationId },
+  // Profiles: warehouse staff of the location. Accessories warehouse:
+  // Accesorios of that warehouse and the «Ventas y accesorios» sellers; with
+  // nobody, the oldest active administrator (docs/accesorios-venta.md).
+  async eligibleAssignees(inventoryLocationId: string, client: Tx | PrismaService = this.prisma) {
+    const location = await client.inventoryLocation.findUnique({ where: { id: inventoryLocationId }, select: { type: true } });
+    if (location?.type !== 'ACCESSORY_WAREHOUSE') {
+      return client.user.findMany({
+        where: { active: true, role: 'WAREHOUSE', defaultInventoryLocationId: inventoryLocationId },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      });
+    }
+    const operators = await client.user.findMany({
+      where: {
+        active: true,
+        OR: [
+          { role: 'ACCESSORIES', defaultInventoryLocationId: inventoryLocationId },
+          { role: 'SALES', accessoryAccess: true },
+        ],
+      },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     });
+    if (operators.length > 0) return operators;
+    const admin = await client.user.findFirst({ where: { active: true, role: 'ADMIN' }, select: { id: true, name: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return admin ? [admin] : [];
   }
 
   private async requireAssignee(tx: Tx, assigneeId: string, inventoryLocationId: string) {
-    const assignee = await tx.user.findUnique({ where: { id: assigneeId } });
-    if (!assignee?.active || assignee.role !== 'WAREHOUSE' || assignee.defaultInventoryLocationId !== inventoryLocationId) {
+    const eligible = await this.eligibleAssignees(inventoryLocationId, tx);
+    if (!eligible.some((person) => person.id === assigneeId)) {
+      const location = await tx.inventoryLocation.findUnique({ where: { id: inventoryLocationId }, select: { type: true } });
       throw new BadRequestException(
-        'El responsable debe ser un usuario activo de bodega asignado a la ubicación del despacho (Administración → Usuarios → ubicación predeterminada)',
+        location?.type === 'ACCESSORY_WAREHOUSE'
+          ? 'El responsable de un despacho de accesorios debe ser un usuario activo de Accesorios (o de Ventas y accesorios)'
+          : 'El responsable debe ser un usuario activo de bodega asignado a la ubicación del despacho (Administración → Usuarios → ubicación predeterminada)',
       );
     }
-    return assignee;
+    return tx.user.findUniqueOrThrow({ where: { id: assigneeId } });
   }
 
   // --- Creation ---------------------------------------------------------------
@@ -154,20 +194,31 @@ export class DispatchService {
           if (partial && !dto.partial) {
             throw new ConflictException('La orden no tiene todo su material reservado: confírmala o autoriza explícitamente un despacho parcial');
           }
-          const locationId = order.inventoryLocationId ?? dto.inventoryLocationId;
-          if (!locationId) throw new BadRequestException('Indica la ubicación de salida del despacho');
-          if (dto.inventoryLocationId && order.inventoryLocationId && dto.inventoryLocationId !== order.inventoryLocationId) {
-            throw new BadRequestException('El despacho sale de la ubicación en la que se reservó la orden');
-          }
-          const location = await tx.inventoryLocation.findUnique({ where: { id: locationId } });
-          if (!location?.active) throw new BadRequestException('La ubicación no existe o está inactiva');
-          await this.requireAssignee(tx, dto.assigneeId, locationId);
-
           const lines = await tx.salesOrderLine.findMany({
             where: { salesOrderId: orderId },
             include: { dispatchLines: { include: { dispatch: { select: { status: true } } } } },
           });
           const byId = new Map(lines.map((line) => [line.id, line]));
+          // A dispatch carries profiles or accessories: accessories leave the
+          // accessories warehouse with Accesorios, profiles their location.
+          const accessories = await accessoryReferenceIds(tx, lines.map((line) => line.referenceId));
+          const kinds = new Set(dto.lines.map((input) => accessories.has(byId.get(input.salesOrderLineId)?.referenceId ?? '')));
+          if (kinds.size > 1) throw new BadRequestException('Un despacho lleva perfiles o accesorios, no los dos: crea un despacho para cada uno');
+          const accessoryDispatch = kinds.has(true);
+          const reservedIn = accessoryDispatch ? order.accessoryLocationId : order.inventoryLocationId;
+          const locationId = reservedIn ?? dto.inventoryLocationId ?? (accessoryDispatch ? await saleAccessoryWarehouse(tx, user) : null);
+          if (!locationId) throw new BadRequestException('Indica la ubicación de salida del despacho');
+          if (dto.inventoryLocationId && reservedIn && dto.inventoryLocationId !== reservedIn) {
+            throw new BadRequestException('El despacho sale de la ubicación en la que se reservó la orden');
+          }
+          const location = await tx.inventoryLocation.findUnique({ where: { id: locationId } });
+          if (!location?.active) throw new BadRequestException('La ubicación no existe o está inactiva');
+          if (accessoryDispatch !== (location.type === 'ACCESSORY_WAREHOUSE')) {
+            throw new BadRequestException(
+              accessoryDispatch ? 'Los accesorios salen de la bodega de accesorios' : 'Los perfiles no salen de la bodega de accesorios',
+            );
+          }
+          await this.requireAssignee(tx, dto.assigneeId, locationId);
           const seen = new Set<string>();
           for (const input of dto.lines) {
             const line = byId.get(input.salesOrderLineId);
@@ -180,7 +231,7 @@ export class DispatchService {
             }
             const authorised = line.dispatchLines.filter((dl) => dl.dispatch.status !== 'CANCELLED').reduce((total, dl) => total + dl.quantity, 0);
             if (input.quantity > line.quantity - authorised) {
-              throw new BadRequestException(`Renglón ${line.lineNo}: quedan ${line.quantity - authorised} perfiles por autorizar`);
+              throw new BadRequestException(`Renglón ${line.lineNo}: quedan ${line.quantity - authorised} ${accessoryDispatch ? 'unidades' : 'perfiles'} por autorizar`);
             }
           }
 
@@ -239,7 +290,7 @@ export class DispatchService {
           const summary = dto.lines
             .map((input) => {
               const line = byId.get(input.salesOrderLineId)!;
-              return `${input.quantity} perfiles ${line.referenceCode} ${line.finishCode} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`;
+              return `${input.quantity} ${accessoryDispatch ? 'unid.' : 'perfiles'} ${line.referenceCode} ${line.finishCode} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`;
             })
             .join('; ');
           await tx.task.create({
@@ -356,6 +407,7 @@ export class DispatchService {
                     epc: true,
                     quantity: true,
                     openedAt: true,
+                    basket: true,
                     rack: { select: { number: true, aisle: { select: { number: true } } } },
                   },
                 },
@@ -394,7 +446,7 @@ export class DispatchService {
         const loosePrepared = line.picks.filter((pick) => pick.bundle.openedAt).reduce((total, pick) => total + pick.quantity, 0);
         const closedPicked = line.picks.filter((pick) => !pick.bundle.openedAt).reduce((total, pick) => total + pick.quantity, 0);
         const places = [
-          ...new Set(looseReserved.map((r) => (r.bundle.rack ? `Pasillo ${r.bundle.rack.aisle.number} · Burro ${r.bundle.rack.number}` : null)).filter((p): p is string => p !== null)),
+          ...new Set(looseReserved.map((r) => (r.bundle.rack ? `Pasillo ${r.bundle.rack.aisle.number}` : null)).filter((p): p is string => p !== null)),
         ];
         return {
           id: line.id,
@@ -425,8 +477,10 @@ export class DispatchService {
               epc: r.bundle.epc,
               quantity: r.quantity,
               bundleQuantity: r.bundle.quantity,
-              // Only part of it is needed: open it; the rest stays loose.
-              needsOpening: r.quantity < r.bundle.quantity,
+              // Only part of it is needed: open it; the rest stays loose (a
+              // basket of accessories never opens: it gives units).
+              needsOpening: !r.bundle.basket && r.quantity < r.bundle.quantity,
+              basket: r.bundle.basket,
               aisle: r.bundle.rack?.aisle.number ?? null,
               rack: r.bundle.rack?.number ?? null,
             })),
@@ -649,7 +703,9 @@ export class DispatchService {
       epc,
       lineNo: match.line.lineNo,
       quantity: suggested,
-      message: partialOfBundle
+      message: bundle.basket
+        ? `Preparado: ${suggested} unidades de la canasta (tiene ${bundle.quantity}). Ajusta la cantidad si es necesario.`
+        : partialOfBundle
         ? `Preparado: ${suggested} de ${bundle.quantity} perfiles del paquete. Al confirmar la salida el paquete queda abierto y sus ${bundle.quantity - suggested} perfiles restantes pasan a sueltos. Ajusta la cantidad si es necesario.`
         : `Preparado: paquete completo de ${suggested} perfiles.`,
     };
@@ -943,7 +999,7 @@ export class DispatchService {
             }
             // A closed bundle that leaves only in part is opened here: the rest
             // of its profiles stays in the location as loose profiles.
-            if (!bundle.openedAt && pick.quantity < bundle.quantity) {
+            if (!bundle.openedAt && !bundle.basket && pick.quantity < bundle.quantity) {
               await tx.bundle.update({ where: { id: bundle.id }, data: { openedAt: now, openedById: user.id } });
               await tx.inventoryMovement.create({
                 data: {
@@ -1012,7 +1068,7 @@ export class DispatchService {
   async cancel(id: string, reason: string, user: SafeUser) {
     await this.prisma.$transaction(async (tx) => {
       const dispatch = await this.lockDispatch(tx, id, user);
-      if (user.role !== 'ADMIN' && user.role !== 'SALES') throw new ForbiddenException('Solo ventas o administración cancelan despachos');
+      if (user.role !== 'ADMIN' && user.role !== 'SALES' && user.role !== 'ACCESSORIES') throw new ForbiddenException('Solo ventas o administración cancelan despachos');
       if (dispatch.status !== 'OPEN') throw new ConflictException('Solo se cancela un despacho abierto; las salidas confirmadas se conservan');
       const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: dispatch.salesOrderId } });
       // A fully reserved order keeps its material; a partial authorisation
@@ -1025,7 +1081,7 @@ export class DispatchService {
   async reassign(id: string, dto: ReassignDispatchDto, user: SafeUser) {
     await this.prisma.$transaction(async (tx) => {
       const dispatch = await this.lockDispatch(tx, id, user);
-      if (user.role !== 'ADMIN' && user.role !== 'SALES') throw new ForbiddenException('Solo ventas o administración reasignan despachos');
+      if (user.role !== 'ADMIN' && user.role !== 'SALES' && user.role !== 'ACCESSORIES') throw new ForbiddenException('Solo ventas o administración reasignan despachos');
       if (dispatch.status !== 'OPEN') throw new ConflictException('Solo se reasigna un despacho abierto');
       if (dispatch.assigneeId === dto.assigneeId) return;
       await this.requireAssignee(tx, dto.assigneeId, dispatch.inventoryLocationId);

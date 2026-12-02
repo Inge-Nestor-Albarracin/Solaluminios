@@ -30,6 +30,7 @@ export function CatalogSelectors({
   requireFamily = false,
   searchFamily = requireFamily,
   disabled,
+  accessories = 'exclude',
   onDescribe,
 }: {
   value: CatalogValue
@@ -43,6 +44,10 @@ export function CatalogSelectors({
   // requireFamily. On by default with requireFamily (bundle registration).
   searchFamily?: boolean
   disabled?: boolean
+  // Accessory families and references: left out (default: bundles, lots,
+  // purchases of profiles…), offered with the profiles (quotes) or alone
+  // (counter sales of Accesorios).
+  accessories?: 'exclude' | 'include' | 'only'
   // Receives readable labels of the current selection.
   onDescribe?: (labels: CatalogLabels) => void
 }) {
@@ -62,12 +67,13 @@ export function CatalogSelectors({
   // their families and references are not offered here. Until the families
   // arrive, no reference is listed (it could be an accessory).
   const accessoryFamilies = new Set((families.data ?? []).filter((f) => f.kind === 'ACCESSORY').map((f) => f.id))
+  const kindShown = (isAccessory: boolean) => accessories === 'include' || (accessories === 'only' ? isAccessory : !isAccessory)
   const profileReferences = families.data
-    ? onlyActive(references.data).filter((r) => r.familyId === null || !accessoryFamilies.has(r.familyId))
+    ? onlyActive(references.data).filter((r) => kindShown(r.familyId !== null && accessoryFamilies.has(r.familyId)))
     : []
   const referenceOptions = requireFamily ? profileReferences.sort((a, b) => natural(a.code, b.code)) : profileReferences
   const finishOptions = onlyActive(finishes.data)
-  const profileFamilies = onlyActive(families.data).filter((f) => f.kind !== 'ACCESSORY')
+  const profileFamilies = onlyActive(families.data).filter((f) => kindShown(f.kind === 'ACCESSORY'))
   const familyOptions = requireFamily || searchFamily ? profileFamilies.sort((a, b) => natural(a.name, b.name)) : profileFamilies
 
   // searchFamily: a text box narrows the family list (name or code); empty,

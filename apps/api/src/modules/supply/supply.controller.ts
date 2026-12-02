@@ -11,7 +11,9 @@ import {
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { CostAccess, Roles } from '../auth/auth.metadata.js';
+import { withAisleRack } from '../locations/aisle-rack.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import {
   AssignBundlesDto,
@@ -58,7 +60,7 @@ export class SupplyController {
     private readonly listPrices: ListPricesService,
   ) {}
 
-  @Roles('ADMIN', 'SALES', 'WAREHOUSE')
+  @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
   @Get('suppliers')
   listSuppliers(@Query() query: SupplierQueryDto) {
     return this.suppliers.list(query);
@@ -276,7 +278,10 @@ export class ChinaController {
 // Reception in Colombia of pre-registered bundles.
 @Controller('inbound')
 export class InboundController {
-  constructor(private readonly inbound: InboundService) {}
+  constructor(
+    private readonly inbound: InboundService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Roles('ADMIN', 'WAREHOUSE')
   @Get('pre-registrations/epc/:epc')
@@ -286,7 +291,7 @@ export class InboundController {
 
   @Roles('ADMIN', 'WAREHOUSE')
   @Post('receive')
-  receive(@Body() dto: ReceiveDto, @Req() request: AuthenticatedRequest) {
-    return this.inbound.receive(dto, sessionUser(request));
+  async receive(@Body() dto: ReceiveDto, @Req() request: AuthenticatedRequest) {
+    return this.inbound.receive(await withAisleRack(this.prisma, dto), sessionUser(request));
   }
 }

@@ -430,7 +430,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     expect(example.body).toMatchObject({ purchaseLineId: ids.lineF1730, unitCost: '11543', markupPercent: '30', unitPrice: '15005.9', enabled: true, origin: 'NATIONAL' });
     // Sales: price only, no cost, profit, purchase or line.
     const price = await http().get(`/sales/price?referenceId=${ids.r1730}&finishId=${ids.bm}&origin=NATIONAL`).set(as('SALES')).expect(200);
-    expect(price.body).toEqual({ available: true, stockTracked: true, unitPrice: '15005.90' });
+    expect(price.body).toEqual({ available: true, stockTracked: true, accessory: false, unitPrice: '15005.90' });
     // The line must belong to the selected purchase and the purchase must be confirmed.
     const draft = await http().post('/purchases').set(as('ADMIN')).send({ supplierId: ids.n1, documentNumber: `D-${S}`, documentDate: '2026-10-21', lines: [purchaseLine(ids.r1739, ids.np, 'NATIONAL', 10, '100000')] }).expect(201);
     await salePrice(draft.body.id, draft.body.lines[0].id, '30').expect(400);

@@ -17,6 +17,7 @@ export function TaskCard({
   onOpenRequest,
   onOpenOrder,
   onOpenVoucher,
+  onOpenPricing,
   onOpenReturn,
 }: {
   task: Task
@@ -28,6 +29,8 @@ export function TaskCard({
   onOpenRequest?: (requestId: string) => void
   onOpenOrder?: (orderId: string) => void
   onOpenVoucher?: (voucherId: string) => void
+  // Owner only: Administración → Precios de venta with the purchase chosen.
+  onOpenPricing?: (purchaseId: string) => void
   onOpenReturn?: (returnId: string) => void
 }) {
   const { request, user } = useSession()
@@ -46,7 +49,10 @@ export function TaskCard({
   const overdue = isDispatch && status === 'pending' && new Date(task.dueAt).getTime() <= now
   // An accessory notice is only information: its assignee marks it as seen,
   // even after its date.
-  const notice = task.kind === 'ACCESSORY_NOTICE'
+  // A pending sale price (accessory purchase) closes the same way, to keep the
+  // current prices; it also closes by itself when the prices are set.
+  const pricing = task.kind === 'SALE_PRICE_PENDING'
+  const notice = task.kind === 'ACCESSORY_NOTICE' || pricing
   const canComplete = (!isDispatch || notice) && status === 'pending' && task.assigneeId === user?.id
   const dueSoon = status === 'pending' && new Date(task.dueAt).getTime() - now < 3 * 3_600_000
   const assignedByOther = task.createdById !== task.assigneeId
@@ -184,6 +190,14 @@ export function TaskCard({
         </div>
       ) : null}
 
+      {pricing && task.purchaseId && onOpenPricing && status === 'pending' ? (
+        <div className="task-actions">
+          <button type="button" className="button" onClick={() => onOpenPricing(task.purchaseId!)}>
+            Fijar precios de venta
+          </button>
+        </div>
+      ) : null}
+
       {notice && task.accessoryVoucher && onOpenVoucher ? (
         <div className="task-actions">
           <button type="button" className="button button-secondary" onClick={() => onOpenVoucher(task.accessoryVoucher!.id)}>
@@ -207,7 +221,7 @@ export function TaskCard({
           ) : (
             <button type="button" className="button button-secondary" onClick={() => (notice ? void complete() : setConfirming(true))} disabled={pending}>
               <IconCheck />
-              {notice ? (pending ? 'Guardando…' : 'Marcar como visto') : 'Marcar completada'}
+              {notice ? (pending ? 'Guardando…' : pricing ? 'Mantener precios actuales' : 'Marcar como visto') : 'Marcar completada'}
             </button>
           )}
         </div>

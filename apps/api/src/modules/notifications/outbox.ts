@@ -46,6 +46,8 @@ export type NotificationKind =
   | 'return-received'
   | 'return-cancelled'
   | 'credit-note-needed'
+  // Accessory purchase: to the owner, to set its sale prices.
+  | 'sale-price-pending'
   // Sales without inventory: to the warehouse user who delivers them.
   | 'untracked-delivery'
   // ...and to the seller once it is delivered.

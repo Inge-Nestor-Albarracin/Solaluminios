@@ -39,6 +39,11 @@ export class CreateUserDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsEnum(UserRole)
   role?: UserRole;
+
+  // SALES only: «Ventas y accesorios».
+  @IsOptional()
+  @IsBoolean()
+  accessoryAccess?: boolean;
 }
 
 // Back to the ID number as password (forgotten password): the user must
@@ -81,6 +86,11 @@ export class UpdateUserLocationDto {
 export class UpdateUserRoleDto {
   @IsEnum(UserRole, { message: 'role debe ser ADMIN, WAREHOUSE, SALES, READ_ONLY, CHINA_OPERATOR, BILLING o ACCESSORIES' })
   role!: UserRole;
+
+  // SALES only: «Ventas y accesorios». Sent with the role (absent = false).
+  @IsOptional()
+  @IsBoolean()
+  accessoryAccess?: boolean;
 }
 
 export class LoginEventQueryDto {

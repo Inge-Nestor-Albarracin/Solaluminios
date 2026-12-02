@@ -13,7 +13,7 @@ import type { CreateUserDto, LoginEventQueryDto } from './dto/user.dto.js';
 const SAFE_SELECT = {
   id: true, name: true, username: true, email: true, role: true, active: true,
   defaultInventoryLocationId: true, mustChangePassword: true, passwordChangedAt: true,
-  costAccess: true, createdAt: true, updatedAt: true,
+  costAccess: true, accessoryAccess: true, createdAt: true, updatedAt: true,
 } as const;
 
 // A limited administrator (ADMIN without costAccess) manages every account
@@ -21,6 +21,12 @@ const SAFE_SELECT = {
 const ADMIN_ACCOUNTS_MESSAGE = 'Solo un administrador con acceso a costos gestiona las cuentas de administrador';
 
 type Client = Prisma.TransactionClient | PrismaService;
+
+// «Ventas y accesorios» is a seller with access to the accessories warehouse.
+function accessoryAccessFor(role: UserRole, accessoryAccess: boolean | undefined) {
+  if (accessoryAccess && role !== 'SALES') throw new BadRequestException('Solo un usuario de Ventas puede tener también Accesorios');
+  return accessoryAccess === true;
+}
 
 // Which unique field a P2002 error was about (user name or e-mail).
 function duplicateMessage(error: Prisma.PrismaClientKnownRequestError) {
@@ -54,6 +60,7 @@ export class UsersService {
   // hash, like any password); the user must replace it at the first login.
   async create(dto: CreateUserDto, actor: SafeUser) {
     if (dto.role === 'ADMIN' && !hasCostAccess(actor)) throw new ForbiddenException(ADMIN_ACCOUNTS_MESSAGE);
+    const accessoryAccess = accessoryAccessFor(dto.role ?? 'READ_ONLY', dto.accessoryAccess);
     const passwordHash = await hashPassword(dto.idNumber);
     try {
       return await this.prisma.user.create({
@@ -65,6 +72,7 @@ export class UsersService {
           mustChangePassword: true,
           passwordChangedAt: new Date(),
           role: dto.role ?? 'READ_ONLY',
+          accessoryAccess,
         },
         select: SAFE_SELECT,
       });
@@ -164,11 +172,12 @@ export class UsersService {
     return this.prisma.user.update({ where: { id }, data: { defaultInventoryLocationId: inventoryLocationId }, select: SAFE_SELECT });
   }
 
-  async setRole(id: string, role: UserRole, actor: SafeUser) {
+  async setRole(id: string, role: UserRole, actor: SafeUser, accessoryAccess?: boolean) {
     if (id === actor.id) {
       throw new BadRequestException('No puedes cambiar tu propio rol');
     }
     if (role === 'ADMIN' && !hasCostAccess(actor)) throw new ForbiddenException(ADMIN_ACCOUNTS_MESSAGE);
+    const withAccessories = accessoryAccessFor(role, accessoryAccess);
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.manageable(tx, id, actor);
@@ -176,7 +185,11 @@ export class UsersService {
           await this.assertAdminsRemain(tx, id, { admin: false, costAccess: false }, 'No se puede quitar el rol al último administrador activo');
         }
         // Access to costs belongs to administrators only (CHECK).
-        return tx.user.update({ where: { id }, data: { role, ...(role === 'ADMIN' ? {} : { costAccess: false }) }, select: SAFE_SELECT });
+        return tx.user.update({
+          where: { id },
+          data: { role, accessoryAccess: withAccessories, ...(role === 'ADMIN' ? {} : { costAccess: false }) },
+          select: SAFE_SELECT,
+        });
       });
     } catch (error: unknown) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {

@@ -42,12 +42,18 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [cancelReason, setCancelReason] = useState<string | null>(null)
-  const [dispatchForm, setDispatchForm] = useState<{ assigneeId: string; date: string; time: string; partial: boolean; quantities: Record<string, string> } | null>(null)
+  // `accessories`: a dispatch of the accessory lines (accessories warehouse,
+  // executed by Accesorios); otherwise the profiles (warehouse staff).
+  const [dispatchForm, setDispatchForm] = useState<{ assigneeId: string; date: string; time: string; partial: boolean; accessories: boolean; quantities: Record<string, string> } | null>(null)
   const dispatchKey = useRef<string | null>(null)
-  const data = order.data
+  const data = order.data
+  // Profiles (and lines sold without inventory) need the location they leave
+  // from; accessories always leave the accessories warehouse.
+  const needsLocation = (data?.lines ?? []).some((line) => !line.accessory)
+  const pendingAccessoriesAny = (data?.lines ?? []).some((line) => line.accessory)
   // Dispatches leave from the location where the order was reserved (or the
   // one chosen for a partial delivery of an unreserved order).
-  const dispatchLocation = data?.inventoryLocation?.id ?? location.inventoryLocationId
+  const dispatchLocation = dispatchForm?.accessories ? (data?.accessoryLocationId ?? '') : (data?.inventoryLocation?.id ?? location.inventoryLocationId)
   const assignees = useLoad<{ id: string; name: string }[]>(
     dispatchForm && dispatchLocation ? `/dispatches/eligible-assignees?inventoryLocationId=${enc(dispatchLocation)}` : null,
   )
@@ -78,18 +84,23 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
     run(async () => {
       const { data: result } = await request<{ confirmed: boolean; shortages: Shortage[] }>(`/sales-orders/${enc(id)}/confirm`, {
         method: 'POST',
-        body: { inventoryLocationId: location.inventoryLocationId },
+        // Accessories go from the accessories warehouse: an order of
+        // accessories only does not choose a location.
+        body: needsLocation ? { inventoryLocationId: location.inventoryLocationId } : {},
       })
       setShortages(result.confirmed ? null : result.shortages)
       order.reload()
     })
 
-  const openDispatchForm = (partial: boolean) => {
+  const openDispatchForm = (partial: boolean, accessories: boolean) => {
     if (!data) return
     dispatchKey.current = null
     const quantities: Record<string, string> = {}
-    for (const line of data.lines) if (line.unauthorisedQuantity > 0) quantities[line.id] = partial ? '' : String(line.unauthorisedQuantity)
-    setDispatchForm({ assigneeId: '', date: todayIso(), time: '17:00', partial, quantities })
+    for (const line of data.lines) {
+      if (line.unauthorisedQuantity > 0 && Boolean(line.accessory) === accessories) quantities[line.id] = partial ? '' : String(line.unauthorisedQuantity)
+    }
+    // Accesorios dispatches its own counter sales.
+    setDispatchForm({ assigneeId: user?.role === 'ACCESSORIES' ? user.id : '', date: todayIso(), time: '17:00', partial, accessories, quantities })
   }
 
   const createDispatch = () =>
@@ -107,7 +118,9 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             assigneeId: dispatchForm.assigneeId,
             dueAt: `${dispatchForm.date}T${dispatchForm.time}:00-05:00`,
             lines,
-            ...(dispatchForm.partial ? { partial: true, ...(data.inventoryLocation ? {} : { inventoryLocationId: location.inventoryLocationId }) } : {}),
+            ...(dispatchForm.partial
+              ? { partial: true, ...(dispatchForm.accessories || data.inventoryLocation ? {} : { inventoryLocationId: location.inventoryLocationId }) }
+              : {}),
           },
         })
         dispatchKey.current = null
@@ -131,9 +144,20 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
   if (!data) return null
 
   const canConfirm = data.status === 'DRAFT' || data.status === 'PENDING_SUPPLY'
-  const pendingToAuthorise = data.lines.some((line) => line.unauthorisedQuantity > 0)
-  const canDispatchFull = data.status === 'CONFIRMED' && pendingToAuthorise
-  const canDispatchPartial = (data.status === 'DRAFT' || data.status === 'PENDING_SUPPLY') && pendingToAuthorise
+  // Profiles and accessories are dispatched apart (each from its place).
+  const pendingProfiles = data.lines.some((line) => line.unauthorisedQuantity > 0 && !line.accessory)
+  const pendingAccessories = data.lines.some((line) => line.unauthorisedQuantity > 0 && line.accessory)
+  const confirmed = data.status === 'CONFIRMED'
+  const unreserved = data.status === 'DRAFT' || data.status === 'PENDING_SUPPLY'
+  const dispatchOptions = [
+    ...(confirmed && pendingProfiles ? [{ partial: false, accessories: false, label: pendingAccessories ? 'Crear despacho de perfiles' : 'Crear despacho' }] : []),
+    ...(confirmed && pendingAccessories ? [{ partial: false, accessories: true, label: pendingProfiles ? 'Crear despacho de accesorios' : 'Crear despacho' }] : []),
+    ...(unreserved && pendingProfiles ? [{ partial: true, accessories: false, label: pendingAccessories ? 'Entrega parcial de perfiles' : 'Autorizar entrega parcial' }] : []),
+    // A partial delivery of accessories needs their warehouse (set on the first confirmation).
+    ...(unreserved && pendingAccessories && data.accessoryLocationId
+      ? [{ partial: true, accessories: true, label: pendingProfiles ? 'Entrega parcial de accesorios' : 'Autorizar entrega parcial' }]
+      : []),
+  ]
 
   return (
     <>
@@ -189,7 +213,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
       {data.status === 'CANCELLED' ? <Notice kind="warning">Orden cancelada: {data.cancelReason}</Notice> : null}
 
       {/* Total, paid, balance and abonos (ADMIN and the seller; billing reads the order without them). */}
-      <OrderPaymentsPanel order={data} canRecord={user?.role === 'ADMIN' || user?.role === 'SALES'} onChanged={() => order.reload()} />
+      <OrderPaymentsPanel order={data} canRecord={user?.role === 'ADMIN' || user?.role === 'SALES' || user?.role === 'ACCESSORIES'} onChanged={() => order.reload()} />
 
       <section className="card">
         <h2 className="subtitle">Renglones</h2>
@@ -206,6 +230,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                   <td data-label="#">{line.lineNo}</td>
                   <td data-label="Material">
                     {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                    {line.accessory ? <span className="cell-sub"> Accesorio (unidades)</span> : null}
                     {line.manualPrice ? (
                       <span className="cell-sub" title={line.priceReason ?? undefined}>
                         {' '}Precio manual{line.manualApprovedBy ? ` autorizado por ${line.manualApprovedBy.name}` : ''}
@@ -259,9 +284,12 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
               ? ' Los renglones sin inventario no se reservan: a bodega de esa ubicación le llega la tarea de entregarlos.'
               : ''}
           </p>
-          <div className="form-grid">
-            <LocationSelectors value={location} onChange={setLocation} mode="form" depth="location" />
-          </div>
+          {pendingAccessoriesAny ? <p className="field-hint">Los accesorios se reservan en la bodega de accesorios.</p> : null}
+          {needsLocation ? (
+            <div className="form-grid">
+              <LocationSelectors value={location} onChange={setLocation} mode="form" depth="location" />
+            </div>
+          ) : null}
           {shortages ? (
             <Notice kind="warning">
               No hay material suficiente; no se reservó nada:
@@ -275,7 +303,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             </Notice>
           ) : null}
           <div className="actions">
-            <button type="button" className="button" disabled={busy || !location.inventoryLocationId} onClick={() => void confirm()}>
+            <button type="button" className="button" disabled={busy || (needsLocation && !location.inventoryLocationId)} onClick={() => void confirm()}>
               Confirmar orden
             </button>
           </div>
@@ -301,12 +329,18 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             </li>
           ))}
         </ul>
-        {!dispatchForm && (canDispatchFull || canDispatchPartial) ? (
+        {!dispatchForm && dispatchOptions.length > 0 ? (
           <div className="actions">
-            {canDispatchFull ? <button type="button" className="button" onClick={() => openDispatchForm(false)}>Crear despacho</button> : null}
-            <button type="button" className="button button-secondary" onClick={() => openDispatchForm(true)}>
-              Autorizar entrega parcial
-            </button>
+            {dispatchOptions.map((option) => (
+              <button
+                key={`${option.partial}-${option.accessories}`}
+                type="button"
+                className={option.partial ? 'button button-secondary' : 'button'}
+                onClick={() => openDispatchForm(option.partial, option.accessories)}
+              >
+                {option.label}
+              </button>
+            ))}
           </div>
         ) : null}
         {dispatchForm ? (
@@ -314,14 +348,18 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             {dispatchForm.partial ? (
               <Notice kind="info">Entrega parcial: se reserva solo lo que autorices aquí; el resto de la orden queda pendiente.</Notice>
             ) : null}
-            {dispatchForm.partial && !data.inventoryLocation ? (
+            {dispatchForm.partial && !dispatchForm.accessories && !data.inventoryLocation ? (
               <div className="form-grid">
                 <LocationSelectors value={location} onChange={setLocation} mode="form" depth="location" />
               </div>
             ) : null}
             <div className="form-grid">
-              {data.lines.filter((line) => line.unauthorisedQuantity > 0).map((line) => (
-                <Field key={line.id} label={`Renglón ${line.lineNo}: ${line.referenceCode} ${ORIGIN_LABEL[line.origin]}`} hint={`Hasta ${line.unauthorisedQuantity} perfiles`}>
+              {data.lines.filter((line) => line.unauthorisedQuantity > 0 && Boolean(line.accessory) === dispatchForm.accessories).map((line) => (
+                <Field
+                  key={line.id}
+                  label={`Renglón ${line.lineNo}: ${line.referenceCode} ${ORIGIN_LABEL[line.origin]}`}
+                  hint={`Hasta ${line.unauthorisedQuantity} ${line.accessory ? 'unidades' : 'perfiles'}`}
+                >
                   <input
                     type="number"
                     min={0}
@@ -331,14 +369,21 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                   />
                 </Field>
               ))}
-              <Field label="Responsable de bodega" hint="Usuarios de bodega asignados a la ubicación de salida.">
+              <Field
+                label={dispatchForm.accessories ? 'Responsable de accesorios' : 'Responsable de bodega'}
+                hint={dispatchForm.accessories ? 'Usuarios de Accesorios (o de Ventas y accesorios).' : 'Usuarios de bodega asignados a la ubicación de salida.'}
+              >
                 <select value={dispatchForm.assigneeId} onChange={(e) => setDispatchForm({ ...dispatchForm, assigneeId: e.target.value })}>
                   <option value="">Elige…</option>
                   {(assignees.data ?? []).map((user) => (
                     <option key={user.id} value={user.id}>{user.name}</option>
                   ))}
                 </select>
-                {assignees.data && assignees.data.length === 0 ? <span className="field-error">No hay usuarios de bodega con esa ubicación (Administración → Usuarios).</span> : null}
+                {assignees.data && assignees.data.length === 0 ? (
+                  <span className="field-error">
+                    {dispatchForm.accessories ? 'No hay usuarios de Accesorios activos (Administración → Usuarios).' : 'No hay usuarios de bodega con esa ubicación (Administración → Usuarios).'}
+                  </span>
+                ) : null}
               </Field>
               <Field label="Fecha límite">
                 <input type="date" value={dispatchForm.date} onChange={(e) => setDispatchForm({ ...dispatchForm, date: e.target.value })} />

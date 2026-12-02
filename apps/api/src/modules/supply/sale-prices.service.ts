@@ -96,6 +96,7 @@ export class SalePricesService {
         userId: user.id,
         data: { purchaseLineId: line.id, unitCost: line.unitCostCop.toString(), markupPercent: markupPercent.toString(), unitPrice: price.toFixed(2) },
       });
+      if (created.enabled) await completePriceTask(tx, line.purchaseId);
       return created.id;
     });
   }
@@ -108,6 +109,8 @@ export class SalePricesService {
       await this.disableEnabled(tx, price);
       await tx.salePrice.update({ where: { id }, data: { enabled: true, enabledAt: new Date(), disabledAt: null } });
       await audit(tx, { entity: 'SalePrice', entityId: id, action: 'ENABLED', userId: user.id });
+      const line = await tx.purchaseLine.findUniqueOrThrow({ where: { id: price.purchaseLineId }, select: { purchaseId: true } });
+      await completePriceTask(tx, line.purchaseId);
       return id;
     });
   }
@@ -146,4 +149,13 @@ export class SalePricesService {
       throw error;
     }
   }
+}
+
+// The pending-price task of an accessory purchase closes when every line of
+// the purchase has an enabled price created from it.
+async function completePriceTask(tx: Tx, purchaseId: string) {
+  const task = await tx.task.findUnique({ where: { purchaseId }, select: { id: true, completedAt: true } });
+  if (!task || task.completedAt) return;
+  const unpriced = await tx.purchaseLine.count({ where: { purchaseId, salePrices: { none: { enabled: true } } } });
+  if (unpriced === 0) await tx.task.update({ where: { id: task.id }, data: { completedAt: new Date() } });
 }

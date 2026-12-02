@@ -10,7 +10,9 @@ export interface RegisterBundleBody {
   finishId: string
   quantity: number
   inventoryLocationId: string
-  // Only for warehouses; retail stores have no rack.
+  // Only for warehouses; retail stores have no aisle. Lists saved before the
+  // aisles carry the rack instead (still accepted).
+  aisleId?: string
   rackId?: string
   registrationType: 'INITIAL_STOCK' | 'ENTRY'
   arrivalDatePrecision: 'EXACT' | 'MONTH' | 'UNKNOWN'

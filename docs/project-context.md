@@ -54,11 +54,11 @@ bodega y almacén.
 | --- | --- | --- |
 | `ADMIN` | Administrador | Todo: catálogo, usuarios, proveedores, compras, precios, lectores y ajustes; aprueba descuentos y precios manuales; exporta a Excel. **Sin `costAccess`** es administrador limitado: no ve compras, costos, precios de venta habilitados, lista de precios ni lotes; no autoriza precios manuales y no gestiona cuentas de administrador (`docs/administrador-limitado.md`). |
 | `WAREHOUSE` | Bodega | Registrar, consultar y operar paquetes; preparar despachos y solicitudes; recibir en el almacén. Tiene una ubicación asignada. |
-| `SALES` | Ventas | Cotizaciones y órdenes propias, despachos, solicitudes a bodega y consulta de inventario. No ve costos. Su ubicación asignada define la disponibilidad principal en la cotización. |
+| `SALES` | Ventas | Cotizaciones y órdenes propias, despachos, solicitudes a bodega y consulta de inventario. No ve costos. Su ubicación asignada define la disponibilidad principal en la cotización. Vende perfiles y accesorios en la misma orden. **Con `accessoryAccess`** es «Ventas y accesorios»: además opera la bodega de accesorios (`docs/accesorios-venta.md`). |
 | `BILLING` | Facturación | Solo Inicio, Facturación y Tareas. Ve las órdenes que requieren factura, descarga el PDF y registra el número de factura. |
 | `READ_ONLY` | Solo lectura | Consultas. |
 | `CHINA_OPERATOR` | Operador China | Solo prerregistro del proveedor chino (interfaz en inglés). |
-| `ACCESSORIES` | Accesorios | Bodega de accesorios (`docs/accesorios-fase-1.md`): canastas con chip, ingresos y salidas sin venta, con aviso al administrador (entrega 1, 24/11/2026). La venta de mostrador y los despachos de accesorios llegan en las entregas 2 y 3. Sin perfiles, costos ni usuarios. |
+| `ACCESSORIES` | Accesorios | Bodega de accesorios (`docs/accesorios-fase-1.md`, `docs/accesorios-venta.md`): canastas con chip; compras con los valores de la factura (la dueña fija el precio de venta); salidas sin venta; venta de mostrador con el cliente «Mostrador» y despachos de accesorios. Sin perfiles, márgenes ni usuarios. |
 
 - **Guard global de roles:** `CHINA_OPERATOR`, `BILLING` y `ACCESSORIES` solo
   llegan a las rutas que los nombran explícitamente. Los demás roles tienen GET en las rutas
@@ -155,10 +155,15 @@ El navegador nunca se conecta a la base.
   lotes, reservas y entregas.
 - **Concurrencia:** bloqueos de fila e `operationKey` idempotente en las
   operaciones que se pueden repetir desde el frontend.
-- **Migraciones:** 31 en total; la última es
-  `20261201150000_admin_cost_access`. Las del 24/11 al 01/12/2026 están
-  aplicadas en las bases locales; pueden faltar en producción (revisar con
+- **Migraciones:** 35 en total; la última es
+  `20261202130000_main_branch_and_aisles` (solo datos: sucursal principal
+  Solualuminios con bodega, pasillos 1 a 12 y almacén; Siberia con bodega; ver
+  `docs/pasillos-sin-burros.md`). Las del 24/11 al 02/12/2026 están aplicadas
+  en las bases locales; pueden faltar en producción (revisar con
   `prisma migrate status`):
+  - las de compra y venta de accesorios (`20261202100000_sales_accessory_access`,
+    `20261202110000_accessory_purchases` y `20261202120000_accessory_sales`,
+    ver `docs/accesorios-venta.md`);
   - la del administrador limitado (`20261201150000_admin_cost_access`, ver
     `docs/administrador-limitado.md`);
   - la de chips serializados (`20261201120000_epc_serial_codes`, ver

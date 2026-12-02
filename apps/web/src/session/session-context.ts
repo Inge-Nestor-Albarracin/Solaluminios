@@ -25,8 +25,12 @@ export function useSession(): SessionValue {
 // UI hints only: the API remains the authority on permissions.
 export const canOperate = (role: UserRole | undefined) => role === 'ADMIN' || role === 'WAREHOUSE'
 export const canAdjust = (role: UserRole | undefined) => role === 'ADMIN'
-export const canSell = (role: UserRole | undefined) => role === 'ADMIN' || role === 'SALES'
-export const canDispatch = (role: UserRole | undefined) => role === 'ADMIN' || role === 'SALES' || role === 'WAREHOUSE'
+// Accesorios sells too: its counter sales (accessories only).
+export const canSell = (role: UserRole | undefined) => role === 'ADMIN' || role === 'SALES' || role === 'ACCESSORIES'
+export const canDispatch = (role: UserRole | undefined) => role === 'ADMIN' || role === 'SALES' || role === 'WAREHOUSE' || role === 'ACCESSORIES'
+// Accessories warehouse: the ACCESSORIES role and «Ventas y accesorios».
+export const operatesAccessories = (user: Pick<SessionUser, 'role' | 'accessoryAccess'> | null | undefined) =>
+  user?.role === 'ACCESSORIES' || (user?.role === 'SALES' && user.accessoryAccess === true)
 // The owner: an administrator with access to costs and margins.
 export const hasCostAccess = (user: Pick<SessionUser, 'role' | 'costAccess'> | null | undefined) => user?.role === 'ADMIN' && user.costAccess === true
 
@@ -39,3 +43,8 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   BILLING: 'Facturación',
   ACCESSORIES: 'Accesorios',
 }
+
+// The role as people name it: a seller with access to accessories is
+// «Ventas y accesorios».
+export const roleLabel = (user: Pick<SessionUser, 'role' | 'accessoryAccess'>) =>
+  user.role === 'SALES' && user.accessoryAccess ? 'Ventas y accesorios' : ROLE_LABELS[user.role]

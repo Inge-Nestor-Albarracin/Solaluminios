@@ -11,7 +11,7 @@ import { useChafonReader } from '../lib/useChafonReader'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
-import { useSession } from '../session/session-context'
+import { operatesAccessories, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
 // Dispatch preparation with the handheld (phase 1). Every chip is validated
@@ -69,8 +69,9 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
   const queue = useRef<string[]>([])
   const draining = useRef(false)
   const data = detail.data
-  const executor = user?.role === 'ADMIN' || user?.role === 'WAREHOUSE'
-  const manager = user?.role === 'ADMIN' || user?.role === 'SALES'
+  // Accessory dispatches: Accesorios and «Ventas y accesorios» (the API checks it is theirs).
+  const executor = user?.role === 'ADMIN' || user?.role === 'WAREHOUSE' || operatesAccessories(user)
+  const manager = user?.role === 'ADMIN' || user?.role === 'SALES' || user?.role === 'ACCESSORIES'
   const open = data?.status === 'OPEN'
   const assignees = useLoad<{ id: string; name: string }[]>(
     manage?.kind === 'reassign' && data ? `/dispatches/eligible-assignees?inventoryLocationId=${enc(data.inventoryLocation.id)}` : null,
@@ -259,7 +260,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
                   {pick.loose ? <strong>Sueltos del almacén</strong> : <span className="mono">{pick.epc}</span>}
                   <small>
                     {pick.origin ? ORIGIN_LABEL[pick.origin] : '—'}{pick.supplier ? ` · ${pick.supplier}` : ''} · lote {pick.lot ?? '—'}
-                    {pick.aisle !== null ? ` · P${pick.aisle}/B${pick.rack}` : ''}
+                    {pick.aisle !== null ? ` · Pasillo ${pick.aisle}` : ''}
                     {pick.loose ? ` · paquete abierto ${pick.epc}` : ` · paquete de ${pick.bundleQuantity}`}
                   </small>
                   {open && executor ? (
@@ -290,7 +291,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
           ) : null}
           {open && line.suggested.length > 0 ? (
             <p className="field-hint">
-              Sugeridos: {line.suggested.map((s) => `${s.epc}${s.aisle !== null ? ` (P${s.aisle}/B${s.rack})` : ''} ${s.quantity}`).join(' · ')}
+              Sugeridos: {line.suggested.map((s) => `${s.epc}${s.aisle !== null ? ` (pasillo ${s.aisle})` : ''} ${s.quantity}`).join(' · ')}
             </p>
           ) : null}
         </section>

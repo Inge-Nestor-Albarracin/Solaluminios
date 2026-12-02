@@ -94,7 +94,7 @@ export function TaskForm({ people, onCreated }: { people: TaskPerson[] | null; o
             type="text"
             required
             maxLength={120}
-            placeholder="Ej. Contar perfiles del burro 7"
+            placeholder="Ej. Contar perfiles del pasillo 7"
             disabled={pending}
             value={title}
             onChange={(e) => setTitle(e.target.value)}

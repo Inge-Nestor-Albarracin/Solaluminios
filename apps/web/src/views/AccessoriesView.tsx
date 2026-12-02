@@ -50,11 +50,11 @@ export function AccessoriesView({ navigate }: { navigate: Navigate }) {
       <PageHeader
         eyebrow="Accesorios"
         title="Canastas"
-        description="Cada canasta tiene un chip, un accesorio y un color. Las compras se le suman con un ingreso y lo que sale sin venta se registra con una salida."
+        description="Cada canasta tiene un chip, un accesorio y un color. Las compras (factura del proveedor con sus valores) se le suman; lo que sale sin venta se registra con una salida."
         actions={
           <>
             <button type="button" className="button" onClick={() => navigate({ name: 'voucherNew', kind: 'ENTRY' })}>
-              Ingreso
+              Compra
             </button>
             <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'voucherNew', kind: 'EXIT' })}>
               Salida sin venta

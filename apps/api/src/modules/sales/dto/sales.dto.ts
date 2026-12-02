@@ -481,11 +481,22 @@ export class CustomerBillingDataDto {
 }
 
 export class ConfirmOrderDto {
-  // Location from which the order will be reserved and dispatched.
+  // Location from which the profiles (and lines sold without inventory) are
+  // reserved and dispatched. Accessories always go from the accessories
+  // warehouse, so an order of accessories only does not need it.
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
-  inventoryLocationId!: string;
+  inventoryLocationId?: string;
+
+  // Accessories warehouse of the accessory lines, only when there is more
+  // than one (by default: Accesorios' own, or the only active one).
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  accessoryLocationId?: string;
 }
 
 export class UpdateOrderLineDto {

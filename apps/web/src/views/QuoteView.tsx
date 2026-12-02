@@ -39,7 +39,7 @@ import { notifyRequestUpdatesChanged } from '../lib/requestUpdates'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
-import { hasCostAccess, useSession } from '../session/session-context'
+import { hasCostAccess, operatesAccessories, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
 interface LineDraft {
@@ -505,7 +505,7 @@ function LineEditor({
   const enc = encodeURIComponent
   const availability = useLoad<AvailabilityGroup[]>(referenceId && finishId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}` : null)
   // Sale price configured by administration (no cost or profit reaches sales).
-  const price = useLoad<{ available: boolean; stockTracked?: boolean; message?: string; unitPrice?: string }>(
+  const price = useLoad<{ available: boolean; stockTracked?: boolean; accessory?: boolean; message?: string; unitPrice?: string }>(
     referenceId && finishId
       ? `/sales/price?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}&origin=${line.origin}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
       : null,
@@ -514,6 +514,10 @@ function LineEditor({
   // Sold without inventory («venta sin inventario»): list price, no
   // availability (it is not counted); the warehouse marks the delivery.
   const untracked = Boolean(referenceId && finishId && price.data && price.data.stockTracked === false)
+  // An accessory: sold by units from the baskets of the accessories warehouse.
+  const accessory = Boolean(referenceId && finishId && price.data?.accessory)
+  const unit = accessory ? 'unid.' : 'perfil'
+  const units = accessory ? 'unidades' : 'perfiles'
   useEffect(() => onPrice(loadedPrice), [loadedPrice]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<LineDraft>) => onChange({ ...line, ...patch })
   const forOrigin = (availability.data ?? []).filter((g) => g.origin === line.origin && (!line.supplierId || g.supplier?.id === line.supplierId))
@@ -521,14 +525,16 @@ function LineEditor({
   // An order reserves in ONE location: the seller sees their own location
   // first and the rest apart, never one total that mixes them.
   const places = availableByLocation(forOrigin)
-  const here = myLocation ? (places.find((p) => p.id === myLocation.id)?.available ?? 0) : null
-  const elsewhere = places.filter((p) => p.id !== myLocation?.id && p.available > 0)
+  // Accessories leave the accessories warehouse, whatever the seller's location.
+  const myPlace = accessory ? null : myLocation
+  const here = myPlace ? (places.find((p) => p.id === myPlace.id)?.available ?? 0) : null
+  const elsewhere = places.filter((p) => p.id !== myPlace?.id && p.available > 0)
   const available = here ?? places.reduce((total, p) => total + p.available, 0)
   const unknown = availableByLocation(unknownGroups)
-    .filter((p) => !myLocation || p.id === myLocation.id)
+    .filter((p) => !myPlace || p.id === myPlace.id)
     .reduce((total, p) => total + p.available, 0)
   const wanted = Number(line.quantity)
-  const shortHere = myLocation && here !== null && Number.isInteger(wanted) && wanted > here ? wanted : null
+  const shortHere = myPlace && here !== null && Number.isInteger(wanted) && wanted > here ? wanted : null
   const elsewhereText = elsewhere.map((p) => `${p.name}: ${p.available.toLocaleString('es-CO')}`).join(' · ')
   // Kept from a saved quote (the API still accepts it); not chosen by sales.
   const requiredSupplier = line.supplierId ? suppliers.find((s) => s.id === line.supplierId)?.name ?? 'proveedor exigido' : null
@@ -541,14 +547,20 @@ function LineEditor({
       <legend className="quote-line-title">Renglón {index + 1}</legend>
       <div className="form-grid">
         {/* Typing filters the family list (only the family). */}
-        <CatalogSelectors mode="form" searchFamily value={line.catalog} onChange={(catalog) => set({ catalog })} />
+        <CatalogSelectors
+          mode="form"
+          searchFamily
+          accessories={user?.role === 'ACCESSORIES' ? 'only' : 'include'}
+          value={line.catalog}
+          onChange={(catalog) => set({ catalog })}
+        />
         <Field label="Origen requerido" hint="China y Nacional son restricciones distintas aunque coincidan referencia y color.">
           <select value={line.origin} onChange={(e) => set({ origin: e.target.value as MaterialOrigin, supplierId: '' })}>
             <option value="CHINA">China</option>
             <option value="NATIONAL">Nacional</option>
           </select>
         </Field>
-        <Field label="Perfiles">
+        <Field label={accessory ? 'Unidades' : 'Perfiles'}>
           <input type="number" inputMode="numeric" min={1} value={line.quantity} onChange={(e) => set({ quantity: e.target.value })} />
         </Field>
         <Field
@@ -559,7 +571,7 @@ function LineEditor({
               : 'Lo fija administración; si no hay, o el caso lo pide, usa precio manual.'
           }
         >
-          <input readOnly value={enabledPrice ? `${formatMoney(enabledPrice)} / perfil` : untracked ? 'Sin precio de lista' : 'Sin precio habilitado'} />
+          <input readOnly value={enabledPrice ? `${formatMoney(enabledPrice)} / ${unit}` : untracked ? 'Sin precio de lista' : 'Sin precio habilitado'} />
         </Field>
         <Field label="Descuento (%)" hint={discountBy && !discountError ? `Autorizado por ${discountBy}` : undefined}>
           <input inputMode="decimal" value={line.discountPercent} onChange={(e) => set({ discountPercent: e.target.value })} />
@@ -580,7 +592,7 @@ function LineEditor({
       {line.manual ? (
         <div className="manual-price">
           <div className="form-grid">
-            <Field label="Precio manual sin IVA (por perfil)">
+            <Field label={`Precio manual sin IVA (por ${accessory ? 'unidad' : 'perfil'})`}>
               <input inputMode="decimal" value={line.manualPrice} onChange={(e) => set({ manualPrice: e.target.value })} />
             </Field>
             <Field label="Costo de compra estimado (opcional)" hint="Por perfil; el administrador ve el margen.">
@@ -612,15 +624,15 @@ function LineEditor({
         {availability.data && !untracked ? (
           <span>
             Disponible {ORIGIN_LABEL[line.origin]}{line.supplierId ? ' de ese proveedor' : ''}
-            {myLocation ? ` en ${myLocation.name} (tu ubicación)` : ''}: <strong>{available.toLocaleString('es-CO')}</strong> perfiles
+            {myPlace ? ` en ${myPlace.name} (tu ubicación)` : accessory ? ' en las canastas' : ''}: <strong>{available.toLocaleString('es-CO')}</strong> {units}
             {unknown > 0 ? ` · ${unknown.toLocaleString('es-CO')} más de origen desconocido (no se usan sin clasificar)` : ''}
-            {!myLocation && elsewhere.length > 0 ? ` (${elsewhereText})` : ''}
+            {!myPlace && elsewhere.length > 0 ? ` (${elsewhereText})` : ''}
           </span>
         ) : null}
-        {availability.data && !untracked && myLocation && elsewhere.length > 0 ? <span>En otras ubicaciones: {elsewhereText}</span> : null}
-        {availability.data && !untracked && shortHere && myLocation ? (
+        {availability.data && !untracked && myPlace && elsewhere.length > 0 ? <span>En otras ubicaciones: {elsewhereText}</span> : null}
+        {availability.data && !untracked && shortHere && myPlace ? (
           <span className="stock-warning">
-            En {myLocation.name} no alcanza para {shortHere.toLocaleString('es-CO')} perfiles.{' '}
+            En {myPlace.name} no alcanza para {shortHere.toLocaleString('es-CO')} perfiles.{' '}
             {elsewhere.length > 0
               ? 'La orden se reserva en una sola ubicación: al confirmarla elige de dónde sale el material o pide un traslado.'
               : 'Si se confirma así, la orden queda pendiente de abastecimiento.'}
@@ -1155,6 +1167,24 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                 setDirty(true)
               }}
             />
+            {/* Counter sale of accessories: the generic customer (billing needs a real one). */}
+            {editable && (operatesAccessories(user) || isAdmin) ? (
+              <button
+                type="button"
+                className="text-button"
+                onClick={async () => {
+                  try {
+                    const { data } = await request<Pick<Customer, 'id' | 'name' | 'taxId'>>('/sales/counter-customer')
+                    setCustomer(data)
+                    setDirty(true)
+                  } catch (err) {
+                    setError(describeError(err))
+                  }
+                }}
+              >
+                Cliente de mostrador
+              </button>
+            ) : null}
           </Field>
           <Field label="Válida hasta">
             <input type="date" value={validUntil} disabled={!editable} onChange={(e) => { setValidUntil(e.target.value); setDirty(true) }} />

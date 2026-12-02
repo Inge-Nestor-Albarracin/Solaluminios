@@ -7,11 +7,11 @@ import {
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, isUniqueViolation, setLockTimeout, type Tx } from '../../shared/db.js';
-import { ZERO, dec, sum, unitCost } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { ACCESSORY_CATALOG_ONLY } from '../catalog/catalog-kind.js';
-import { computePurchase, computeTaxOnNetLine } from './costing.js';
+import { computePurchase } from './costing.js';
 import type { LinkLotsDto, PurchaseQueryDto, SavePurchaseDto } from './dto/supply.dto.js';
+import { purchaseRows } from './purchase-rows.js';
 
 const purchaseInclude = {
   supplier: { select: { id: true, code: true, name: true } },
@@ -105,35 +105,13 @@ export class PurchasesService {
             throw new BadRequestException(`El proveedor ${supplier.name} no está habilitado para material de origen ${line.origin}`);
           }
         }
-        dto.lines.forEach((line, index) => {
-          if (dec(line.discountPercent).greaterThan(100)) throw new BadRequestException(`Renglón ${index + 1}: el descuento no puede superar 100 %`);
-          if (dec(line.taxRatePercent).greaterThan(100)) throw new BadRequestException(`Renglón ${index + 1}: el IVA no puede superar 100 %`);
-        });
-        const costing = dto.lines.map((line) => computeTaxOnNetLine(dec(line.grossAmount), dec(line.discountPercent), dec(line.taxRatePercent), line.quantity));
-        const grossTotal = sum(dto.lines.map((line) => dec(line.grossAmount)));
-        const discountTotal = sum(costing.map((line) => line.discountAmount));
-        const netTotal = sum(costing.map((line) => line.netAmount));
-        const taxTotal = sum(costing.map((line) => line.taxAmount));
+        const { totals, rows } = purchaseRows(dto.lines, 'perfil');
         const header = {
           supplierId: dto.supplierId,
           documentNumber: dto.documentNumber,
           documentDate: new Date(`${dto.documentDate}T00:00:00.000Z`),
-          currency: 'COP',
-          exchangeRate: null,
-          exchangeRateDate: null,
-          exchangeRateSource: null,
-          globalDiscountType: 'NONE' as const,
-          globalDiscountValue: ZERO,
-          conditionalDiscountNote: null,
           notes: dto.notes || null,
-          grossTotal,
-          lineDiscountTotal: discountTotal,
-          globalDiscountTotal: ZERO,
-          // Without VAT, after the discount.
-          netTotal,
-          taxTotal,
-          chargesTotal: ZERO,
-          documentTotal: netTotal.plus(taxTotal),
+          ...totals,
         };
         let purchaseId = id;
         if (purchaseId) {
@@ -145,39 +123,7 @@ export class PurchasesService {
           purchaseId = (await tx.purchase.create({ data: { ...header, createdById: user.id }, select: { id: true } })).id;
         }
         for (const [index, line] of dto.lines.entries()) {
-          const computed = costing[index];
-          const discountPercent = dec(line.discountPercent);
-          const created = await tx.purchaseLine.create({
-            data: {
-              purchaseId,
-              lineNo: index + 1,
-              referenceId: line.referenceId,
-              finishId: line.finishId,
-              origin: line.origin,
-              unitName: 'perfil',
-              profilesPerUnit: dec(1),
-              quantity: dec(line.quantity),
-              // Gross value per profile, without VAT (informative).
-              unitPrice: unitCost(dec(line.grossAmount).dividedBy(line.quantity)),
-              lineDiscountType: discountPercent.isZero() ? 'NONE' : 'PERCENT',
-              lineDiscountValue: discountPercent,
-              taxRatePercent: dec(line.taxRatePercent),
-              // VAT is part of the cost (not treated as recoverable).
-              taxRecoverable: false,
-              grossIncludesTax: false,
-              taxOnNet: true,
-              grossAmount: dec(line.grossAmount),
-              lineDiscountAmount: computed.discountAmount,
-              globalDiscountAmount: ZERO,
-              netAmount: computed.netAmount,
-              taxAmount: computed.taxAmount,
-              chargesAmount: ZERO,
-              costAmount: computed.costAmount,
-              costAmountCop: computed.costAmount,
-              profiles: line.quantity,
-              unitCostCop: computed.unitCost,
-            },
-          });
+          const created = await tx.purchaseLine.create({ data: { purchaseId, ...rows[index] } });
           if (line.lotIds?.length) await this.linkLots(tx, created.id, line.lotIds, dto.supplierId);
         }
         return purchaseId;
@@ -199,6 +145,8 @@ export class PurchasesService {
       if (lot.referenceId !== line.referenceId || lot.finishId !== line.finishId || lot.origin !== line.origin) {
         throw new BadRequestException(`El lote ${lot.code} no es del material y origen del renglón ${line.lineNo}`);
       }
+      // A basket lot only states its origin: its costs are in each purchase entry.
+      if (lot.kind === 'ACCESSORY_BASKET') throw new BadRequestException(`El lote ${lot.code} es de una canasta de accesorios y no lleva costo`);
       if (lot.supplierId && lot.supplierId !== supplierId) {
         throw new BadRequestException(`El lote ${lot.code} es de otro proveedor`);
       }

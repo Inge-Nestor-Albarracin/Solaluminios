@@ -60,7 +60,7 @@ export function BulkTransferPanel({
   const store = isStore(location)
   const ready = placeReady(location)
   const atDestination = (bundle: Bundle) =>
-    bundle.inventoryLocationId === location.inventoryLocationId && (store || bundle.rackId === location.rackId)
+    bundle.inventoryLocationId === location.inventoryLocationId && (store || bundle.rack?.aisle.id === location.aisleId)
   const empty = bundles.filter((bundle) => bundle.quantity === 0)
   const already = ready ? bundles.filter((bundle) => bundle.quantity > 0 && atDestination(bundle)) : []
   const selected = bundles.filter((bundle) => bundle.quantity > 0 && !(ready && atDestination(bundle)))
@@ -162,7 +162,7 @@ export function BulkTransferPanel({
           disabled={pending}
           onChange={(value) => edit(() => setLocation(value))}
           onDescribe={setDescription}
-          labels={{ location: 'Bodega o almacén destino', rack: 'Burro destino' }}
+          labels={{ location: 'Bodega o almacén destino', aisle: 'Pasillo destino' }}
         />
         <Field label="Motivo o remisión (opcional)">
           <input type="text" maxLength={500} disabled={pending} value={reason} onChange={(e) => edit(() => setReason(e.target.value))} />

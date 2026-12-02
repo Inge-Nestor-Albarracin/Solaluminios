@@ -68,7 +68,7 @@ export class UsersController {
     @Body() dto: UpdateUserRoleDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.usersService.setRole(id, dto.role, actor(request));
+    return this.usersService.setRole(id, dto.role, actor(request), dto.accessoryAccess);
   }
 
   // Access to costs and margins of another administrator (the owner only).

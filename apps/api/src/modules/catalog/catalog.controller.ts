@@ -9,6 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Roles } from '../auth/auth.metadata.js';
 import { CatalogService } from './catalog.service.js';
 import { CreateReferenceDto } from './dto/create-reference.dto.js';
 import { UpdateReferenceDto } from './dto/update-reference.dto.js';
@@ -31,11 +32,15 @@ export class CatalogController {
     return this.catalog.createReference(dto);
   }
 
+  // Every role that reads the catalog, Accesorios included (its sales).
+  @Roles('ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'ACCESSORIES')
   @Get('references')
   listReferences(@Query() query: ListReferencesQueryDto) {
     return this.catalog.listReferences(query);
   }
 
+  // Every role that reads the catalog, Accesorios included (its sales).
+  @Roles('ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'ACCESSORIES')
   @Get('references/:id')
   getReference(@Param('id') id: string) {
     return this.catalog.getReference(id);
@@ -49,6 +54,8 @@ export class CatalogController {
     return this.catalog.updateReference(id, dto);
   }
 
+  // Every role that reads the catalog, Accesorios included (its sales).
+  @Roles('ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'ACCESSORIES')
   @Get('families')
   listFamilies(@Query() query: ListFamiliesQueryDto) {
     return this.catalog.listFamilies(query);
@@ -67,6 +74,8 @@ export class CatalogController {
     return this.catalog.updateFamily(id, dto);
   }
 
+  // Every role that reads the catalog, Accesorios included (its sales).
+  @Roles('ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'ACCESSORIES')
   @Get('finishes')
   listFinishes() {
     return this.catalog.listFinishes();

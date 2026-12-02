@@ -29,8 +29,10 @@ export function LocationSelectors({
   onDescribe?: (description: string) => void
 }) {
   const store = isStore(value)
+  // Racks (burros) are no longer chosen nor shown: the aisle is enough and
+  // the API places the bundle in the aisle's rack (docs/pasillos-sin-burros.md).
   const show = (level: Level) =>
-    LEVELS.indexOf(level) <= LEVELS.indexOf(depth) && !(store && (level === 'aisle' || level === 'rack'))
+    level !== 'rack' && LEVELS.indexOf(level) <= LEVELS.indexOf(depth) && !(store && level === 'aisle')
   const enc = encodeURIComponent
 
   const branches = useLoad<Branch[]>('/locations/branches')
@@ -120,7 +122,7 @@ export function LocationSelectors({
           </select>
           {locations.error ? <span className="field-error">{locations.error}</span> : null}
           {store && mode === 'form' && LEVELS.indexOf(depth) >= LEVELS.indexOf('aisle') ? (
-            <span className="field-hint">Almacén: sin pasillo ni burro. Los paquetes quedan abiertos y sus perfiles, sueltos.</span>
+            <span className="field-hint">Almacén: sin pasillos. Los paquetes quedan abiertos y sus perfiles, sueltos.</span>
           ) : null}
         </Field>
       ) : null}

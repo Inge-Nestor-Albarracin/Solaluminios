@@ -34,6 +34,8 @@ import {
 import { InventoryOperationsService } from './inventory-operations.service.js';
 import { InventoryQueriesService } from './inventory-queries.service.js';
 import { EpcSerialService } from './epc-serial.service.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { withAisleRack } from '../locations/aisle-rack.js';
 import { InventoryService } from './inventory.service.js';
 
 @Controller('inventory')
@@ -43,6 +45,7 @@ export class InventoryController {
     private readonly queries: InventoryQueriesService,
     private readonly operations: InventoryOperationsService,
     private readonly serial: EpcSerialService,
+    private readonly prisma: PrismaService,
   ) {}
 
   // What a serialized chip says (reference, color, origin, profiles per
@@ -55,11 +58,11 @@ export class InventoryController {
   // The responsible user always comes from the session, never from the body.
   @Roles('ADMIN', 'WAREHOUSE')
   @Post('bundles')
-  registerBundle(
+  async registerBundle(
     @Body() dto: RegisterBundleDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.inventory.registerBundle(dto, sessionUser(request));
+    return this.inventory.registerBundle(await withAisleRack(this.prisma, dto), sessionUser(request));
   }
 
   // Final save of the registration queue: all bundles or none. 201 when
@@ -73,7 +76,11 @@ export class InventoryController {
   ) {
     return withStatus(
       response,
-      await this.inventory.registerBundles(dto.bundles, dto.operationKey, sessionUser(request)),
+      await this.inventory.registerBundles(
+        await Promise.all(dto.bundles.map((bundle) => withAisleRack(this.prisma, bundle))),
+        dto.operationKey,
+        sessionUser(request),
+      ),
     );
   }
 
@@ -154,7 +161,7 @@ export class InventoryController {
   ) {
     return withStatus(
       response,
-      await this.operations.transferMany(dto, sessionUser(request)),
+      await this.operations.transferMany(await withAisleRack(this.prisma, dto), sessionUser(request)),
     );
   }
 
@@ -168,7 +175,7 @@ export class InventoryController {
   ) {
     return withStatus(
       response,
-      await this.operations.transfer(id, dto, sessionUser(request)),
+      await this.operations.transfer(id, await withAisleRack(this.prisma, dto), sessionUser(request)),
     );
   }
 

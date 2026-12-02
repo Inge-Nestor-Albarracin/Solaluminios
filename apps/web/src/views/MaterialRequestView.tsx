@@ -408,7 +408,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
                       <li key={s.bundleId}>
                         <span>
                           <span className="mono">{s.epc}</span>
-                          <small>{s.quantity} perf.{s.aisle !== null ? ` · Pasillo ${s.aisle} · Burro ${s.rack}` : ''}{s.loose ? ' · sueltos (paquete abierto)' : ' · cerrado'}</small>
+                          <small>{s.quantity} perf.{s.aisle !== null ? ` · Pasillo ${s.aisle}` : ''}{s.loose ? ' · sueltos (paquete abierto)' : ' · cerrado'}</small>
                         </span>
                         {s.loose ? (
                           <button type="button" className="button button-secondary" disabled={busy} onClick={() => void act<{ message: string }>('/picks', { bundleId: s.bundleId }, (r) => r.message)}>

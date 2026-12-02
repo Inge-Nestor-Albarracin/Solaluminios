@@ -2,11 +2,21 @@ import type { UserRole } from '../api/types'
 
 export const ROLES: UserRole[] = ['ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'CHINA_OPERATOR', 'BILLING', 'ACCESSORIES']
 
+// What the administrator picks: a role, or «Ventas y accesorios» (SALES with
+// accessoryAccess in the API).
+export type RoleChoice = UserRole | 'SALES_ACCESSORIES'
+export const ROLE_CHOICES: RoleChoice[] = ['ADMIN', 'WAREHOUSE', 'SALES', 'SALES_ACCESSORIES', 'READ_ONLY', 'CHINA_OPERATOR', 'BILLING', 'ACCESSORIES']
+export const choiceOf = (user: { role: UserRole; accessoryAccess: boolean }): RoleChoice =>
+  user.role === 'SALES' && user.accessoryAccess ? 'SALES_ACCESSORIES' : user.role
+export const roleBody = (choice: RoleChoice) =>
+  choice === 'SALES_ACCESSORIES' ? { role: 'SALES' as const, accessoryAccess: true } : { role: choice }
+
 // What each role can do today (same matrix as docs/roles-permissions-idor-audit.md).
-export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
+export const ROLE_DESCRIPTIONS: Record<RoleChoice, string> = {
   ADMIN: 'Todo lo operativo: catálogo, proveedores, ubicaciones, usuarios (menos administradores), ajustes, excepciones y descuentos. Compras, costos, precios de venta y precios manuales solo con «acceso a costos».',
   WAREHOUSE: 'Registrar y recibir paquetes, salidas y traslados; ejecutar los despachos de su ubicación.',
   SALES: 'Clientes, cotizaciones y órdenes propias; generar despachos de sus órdenes. Consulta de inventario.',
+  SALES_ACCESSORIES: 'Lo de Ventas y además lo de Accesorios: canastas, ingresos y compras de accesorios, y los despachos de accesorios.',
   READ_ONLY: 'Solo consulta de inventario, más sus propias tareas. Sin precios ni órdenes.',
   CHINA_OPERATOR: 'Solo prerregistra paquetes del proveedor chino configurado (interfaz en inglés). Sin inventario ni costos.',
   BILLING: 'Recibe las órdenes que requieren facturación, descarga su PDF y registra el número de factura. Sin inventario, cotizaciones ni costos.',
@@ -25,6 +35,8 @@ export interface AdminUser {
   mustChangePassword: boolean
   // ADMIN only: the owner's access to costs and margins.
   costAccess: boolean
+  // SALES only: «Ventas y accesorios».
+  accessoryAccess: boolean
   passwordChangedAt: string | null
   lastLoginAt: string | null
   createdAt: string

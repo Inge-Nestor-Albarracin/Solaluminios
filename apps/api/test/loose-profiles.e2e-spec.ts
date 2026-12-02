@@ -224,7 +224,7 @@ describe('Opened bundles and loose profiles (e2e)', () => {
     const dispatch = (await createDispatch(o, 25).expect(201)).body as { id: string };
     const [line] = (await detail(dispatch.id)).lines;
     expect(line.loose).toMatchObject({ assigned: 25, prepared: 0, toTake: 25, missing: 0 });
-    expect(line.loose.places).toEqual(['Pasillo 3 · Burro 4']);
+    expect(line.loose.places).toEqual(['Pasillo 3']);
     expect(line.suggested).toEqual([]);
     // Preparing or reserving is not delivering.
     expect((await bundle(s.l1.id)).quantity).toBe(30);

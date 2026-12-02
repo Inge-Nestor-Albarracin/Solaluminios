@@ -15,6 +15,8 @@ export interface SessionUser {
   // margins and authorises manual prices (the owner). Without it: limited
   // administrator (docs/administrador-limitado.md).
   costAccess: boolean
+  // SALES only: «Ventas y accesorios», also operates the accessories warehouse.
+  accessoryAccess: boolean
 }
 
 export interface LoginResponse {

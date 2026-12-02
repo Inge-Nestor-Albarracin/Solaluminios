@@ -45,8 +45,9 @@ describe('Accessories role (e2e)', () => {
 
     const changed = (await http().patch(`/users/${U.SALES}/role`).set(as('ADMIN')).send({ role: 'ACCESSORIES' }).expect(200)).body as { role: string };
     expect(changed.role).toBe('ACCESSORIES');
-    // The role applies from the next request: no more quotes for that user.
-    await http().get('/quotes').set(as('SALES')).expect(403);
+    // The role applies from the next request: no more profile inventory for
+    // that user (Accesorios sells accessories only, docs/accesorios-venta.md).
+    await http().get('/inventory/bundles').set(as('SALES')).expect(403);
     await http().patch(`/users/${U.SALES}/role`).set(as('ADMIN')).send({ role: 'SALES' }).expect(200);
     await http().get('/quotes').set(as('SALES')).expect(200);
 
@@ -67,30 +68,21 @@ describe('Accessories role (e2e)', () => {
     await http().post('/tasks').set(as('ACCESSORIES')).send({ title: `Otra ${S}`, dueAt: inHours(2), assigneeId: U.ADMIN }).expect(403);
   });
 
-  it('cannot read nor write profiles, inventory, sales, costs or users', async () => {
-    const forbiddenReads = [
-      '/inventory/bundles',
-      '/inventory/summary',
-      '/catalog/references',
-      '/catalog/families',
-      '/catalog/finishes',
-      '/locations/inventory-locations',
-      '/quotes',
-      '/sales-orders',
-      '/dispatches',
-      '/material-requests',
-      '/suppliers',
-      '/sale-prices',
-      '/lots',
-      '/users',
-    ];
+  it('cannot read nor write profile inventory, costs or users; reads the catalog and sells', async () => {
+    const forbiddenReads = ['/inventory/bundles', '/inventory/summary', '/material-requests', '/sale-prices', '/lots', '/purchases', '/users'];
     for (const path of forbiddenReads) {
       const response = await http().get(path).set(as('ACCESSORIES'));
       expect({ path, status: response.status }).toEqual({ path, status: 403 });
     }
     await http().post('/inventory/bundles').set(as('ACCESSORIES')).send({}).expect(403);
     await http().post('/inventory/bundles/lookup').set(as('ACCESSORIES')).send({ epcs: ['E2E'] }).expect(403);
-    await http().post('/quotes').set(as('ACCESSORIES')).send({}).expect(403);
     await http().post('/users').set(as('ACCESSORIES')).send({}).expect(403);
+    // Its counter sales (docs/accesorios-venta.md): catalog, customers, its own
+    // quotes, orders and dispatches.
+    for (const path of ['/catalog/references', '/catalog/families', '/catalog/finishes', '/locations/inventory-locations', '/suppliers', '/quotes', '/sales-orders', '/dispatches']) {
+      const response = await http().get(path).set(as('ACCESSORIES'));
+      expect({ path, status: response.status }).toEqual({ path, status: 200 });
+    }
+    await http().post('/quotes').set(as('ACCESSORIES')).send({}).expect(400);
   });
 });

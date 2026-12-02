@@ -78,20 +78,22 @@ export class LocationsService {
     const location = await this.requireInventoryLocation(dto.inventoryLocationId);
     if (location.type === 'RETAIL_STORE') {
       throw new BadRequestException(
-        `${location.name} es un almacén: los almacenes no manejan pasillos ni burros`,
+        `${location.name} es un almacén: los almacenes no manejan pasillos`,
       );
     }
     if (location.type === 'ACCESSORY_WAREHOUSE') {
       throw new BadRequestException(
-        `${location.name} es una bodega de accesorios: sus canastas no van por pasillo ni burro`,
+        `${location.name} es una bodega de accesorios: sus canastas no van por pasillo`,
       );
     }
+    // With its hidden rack 1: racks are no longer chosen (docs/pasillos-sin-burros.md).
     return this.createUnique(
       () => this.prisma.aisle.create({
         data: {
           inventoryLocationId: dto.inventoryLocationId,
           number: dto.number,
           floorNumber: dto.floorNumber ?? null,
+          racks: { create: { number: 1 } },
         },
       }),
       'Ya existe ese pasillo en la ubicación seleccionada',

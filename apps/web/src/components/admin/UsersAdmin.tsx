@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import type { Page, UserRole } from '../../api/types'
+import type { Page } from '../../api/types'
 import {
   LOGIN_EVENT_LABEL,
-  ROLES,
+  ROLE_CHOICES,
   ROLE_DESCRIPTIONS,
+  choiceOf,
+  roleBody,
+  type RoleChoice,
   USERNAME_PATTERN,
   matches,
   suggestUsername,
@@ -15,18 +18,19 @@ import { formatDateTime } from '../../lib/format'
 import { useLoad } from '../../lib/useLoad'
 import { useMutation } from '../../lib/useMutation'
 import { useUnsavedWork } from '../../pwa/workGuard'
-import { ROLE_LABELS, hasCostAccess, useSession } from '../../session/session-context'
+import { hasCostAccess, roleLabel, useSession } from '../../session/session-context'
 import { IconArrow } from '../icons'
 import { Empty, Field, Loading, Notice } from '../ui'
 
 type Pending =
-  | { id: string; kind: 'role'; role: UserRole }
+  | { id: string; kind: 'role'; role: RoleChoice }
   | { id: string; kind: 'active' }
   | { id: string; kind: 'reset'; idNumber: string }
   | { id: string; kind: 'username'; username: string }
   | { id: string; kind: 'costs' }
 
 const ID_NUMBER = /^\d{5,12}$/
+const choiceLabel = (choice: RoleChoice) => (choice === 'SALES_ACCESSORIES' ? 'Ventas y accesorios' : roleLabel({ role: choice, accessoryAccess: false }))
 const usernameProblem = (value: string) =>
   value.length < 3 || value.length > 50 || !USERNAME_PATTERN.test(value)
     ? 'minúsculas y números, separados por punto, guion o guion bajo (p. ej. pedro.alvarez), de 3 a 50 caracteres'
@@ -52,17 +56,17 @@ export function UsersAdmin() {
   const [eventsKey, setEventsKey] = useState(0)
   const rowAction = useMutation()
   const owner = hasCostAccess(me)
-  const roleOptions = owner ? ROLES : ROLES.filter((role) => role !== 'ADMIN')
+  const roleOptions = owner ? ROLE_CHOICES : ROLE_CHOICES.filter((role) => role !== 'ADMIN')
   useUnsavedWork(pending?.kind === 'reset' && pending.idNumber ? 'Restablecimiento de contraseña sin confirmar' : null)
 
-  const rows = (users.data ?? []).filter((u) => matches(`${u.name} ${u.username} ${u.email ?? ''} ${ROLE_LABELS[u.role]}`, search))
+  const rows = (users.data ?? []).filter((u) => matches(`${u.name} ${u.username} ${u.email ?? ''} ${roleLabel(u)}`, search))
 
   const confirm = async (user: AdminUser) => {
     if (!pending) return
     const path = `/users/${encodeURIComponent(user.id)}`
     const ok = await rowAction.run(() =>
       pending.kind === 'role'
-        ? request(`${path}/role`, { method: 'PATCH', body: { role: pending.role } })
+        ? request(`${path}/role`, { method: 'PATCH', body: roleBody(pending.role) })
         : pending.kind === 'active'
           ? request(`${path}/active`, { method: 'PATCH', body: { active: !user.active } })
           : pending.kind === 'reset'
@@ -74,7 +78,7 @@ export function UsersAdmin() {
     if (ok) {
       setMessage(
         pending.kind === 'role'
-          ? `${user.name} ahora tiene el rol ${ROLE_LABELS[pending.role]}. Aplica desde su próxima acción.`
+          ? `${user.name} ahora tiene el rol ${choiceLabel(pending.role)}. Aplica desde su próxima acción.`
           : pending.kind === 'active'
             ? `${user.name} ${user.active ? 'desactivado: su sesión deja de funcionar de inmediato' : 'activado'}.`
             : pending.kind === 'reset'
@@ -152,22 +156,22 @@ export function UsersAdmin() {
                       </td>
                       <td data-label="Rol">
                         {self || locked ? (
-                          ROLE_LABELS[user.role]
+                          roleLabel(user)
                         ) : (
                           <span className="inline-edit">
                             <select
                               aria-label={`Rol de ${user.name}`}
                               disabled={rowAction.pending}
-                              value={rowPending?.kind === 'role' ? rowPending.role : user.role}
+                              value={rowPending?.kind === 'role' ? rowPending.role : choiceOf(user)}
                               onChange={(e) => {
-                                const role = e.target.value as UserRole
+                                const role = e.target.value as RoleChoice
                                 setMessage(null)
-                                setPending(role === user.role ? null : { id: user.id, kind: 'role', role })
+                                setPending(role === choiceOf(user) ? null : { id: user.id, kind: 'role', role })
                               }}
                             >
                               {roleOptions.map((role) => (
                                 <option key={role} value={role}>
-                                  {ROLE_LABELS[role]}
+                                  {choiceLabel(role)}
                                 </option>
                               ))}
                             </select>
@@ -240,7 +244,7 @@ export function UsersAdmin() {
                                 ? '¿Quitar el acceso a costos? Deja de ver compras, costos, precios de venta y márgenes, y de autorizar precios manuales.'
                                 : '¿Dar acceso a costos? Verá compras, costos, precios de venta y márgenes, autorizará precios manuales y gestionará administradores.'
                             ) : rowPending.kind === 'role' ? (
-                              `¿Cambiar a ${ROLE_LABELS[rowPending.role]}? ${ROLE_DESCRIPTIONS[rowPending.role]}`
+                              `¿Cambiar a ${choiceLabel(rowPending.role)}? ${ROLE_DESCRIPTIONS[rowPending.role]}`
                             ) : user.active ? (
                               '¿Desactivar? No podrá ingresar y su sesión actual se corta.'
                             ) : (
@@ -319,7 +323,7 @@ export function UsersAdmin() {
       <aside className="admin-aside">
         <NewUserForm
           onCreated={(user) => {
-            setMessage(`Usuario ${user.name} creado con el rol ${ROLE_LABELS[user.role]}.`)
+            setMessage(`Usuario ${user.name} creado con el rol ${roleLabel(user)}.`)
             users.reload()
           }}
         />
@@ -331,13 +335,13 @@ export function UsersAdmin() {
 function NewUserForm({ onCreated }: { onCreated: (user: AdminUser) => void }) {
   const { request, user: me } = useSession()
   // Only an administrator with access to costs creates administrators.
-  const roleOptions = hasCostAccess(me) ? ROLES : ROLES.filter((r) => r !== 'ADMIN')
+  const roleOptions = hasCostAccess(me) ? ROLE_CHOICES : ROLE_CHOICES.filter((r) => r !== 'ADMIN')
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [usernameTouched, setUsernameTouched] = useState(false)
   const [idNumber, setIdNumber] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<UserRole>('WAREHOUSE')
+  const [role, setRole] = useState<RoleChoice>('WAREHOUSE')
   const [created, setCreated] = useState<{ name: string; username: string } | null>(null)
   const create = useMutation()
   useUnsavedWork(name.trim() || idNumber || email.trim() ? 'Formulario de usuario sin guardar' : null)
@@ -359,7 +363,7 @@ function NewUserForm({ onCreated }: { onCreated: (user: AdminUser) => void }) {
     const ok = await create.run(async () => {
       const { data } = await request<AdminUser>('/users', {
         method: 'POST',
-        body: { name: name.trim(), username: login, idNumber, ...(email.trim() ? { email: email.trim() } : {}), role },
+        body: { name: name.trim(), username: login, idNumber, ...(email.trim() ? { email: email.trim() } : {}), ...roleBody(role) },
       })
       result.user = data
     })
@@ -424,10 +428,10 @@ function NewUserForm({ onCreated }: { onCreated: (user: AdminUser) => void }) {
           <input type="email" maxLength={254} autoComplete="off" disabled={create.pending} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <Field label="Rol" hint={ROLE_DESCRIPTIONS[role]}>
-          <select value={role} disabled={create.pending} onChange={(e) => setRole(e.target.value as UserRole)}>
+          <select value={role} disabled={create.pending} onChange={(e) => setRole(e.target.value as RoleChoice)}>
             {roleOptions.map((r) => (
               <option key={r} value={r}>
-                {ROLE_LABELS[r]}
+                {choiceLabel(r)}
               </option>
             ))}
           </select>

@@ -1045,6 +1045,8 @@ describe('Sales returns hardening (e2e)', () => {
       const before = await myCounts();
       for (const who of ['READ_ONLY', 'ACCESSORIES', 'CHINA_OPERATOR']) {
         for (const [method, path, body] of routes) {
+          // Accesorios sells (counter sales): it may use a customer's credit.
+          if (who === 'ACCESSORIES' && path.endsWith('/credit')) continue;
           const res = await call(method, path, who, body);
           expect(res.status, `${who} ${method} ${path} → ${JSON.stringify(res.body)}`).toBe(403);
         }

@@ -4,6 +4,7 @@ import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import { AccessoriesService } from './accessories.service.js';
 import {
   BasketQueryDto,
+  CreateAccessoryPurchaseDto,
   CreateEntryDto,
   CreateExitDto,
   RegisterBasketDto,
@@ -45,6 +46,14 @@ export class AccessoriesController {
   @Post('baskets')
   registerBasket(@Body() dto: RegisterBasketDto, @Req() request: AuthenticatedRequest) {
     return this.accessories.registerBasket(dto, sessionUser(request));
+  }
+
+  // Accessory purchase with its values: units into the baskets, and a
+  // pending-price task for the owner (docs/accesorios-venta.md).
+  @Roles('ADMIN', 'ACCESSORIES')
+  @Post('purchases')
+  createPurchase(@Body() dto: CreateAccessoryPurchaseDto, @Req() request: AuthenticatedRequest) {
+    return this.accessories.createPurchase(dto, sessionUser(request));
   }
 
   @Roles('ADMIN', 'ACCESSORIES')

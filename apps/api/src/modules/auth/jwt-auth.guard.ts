@@ -42,7 +42,7 @@ export class JwtAuthGuard implements CanActivate {
       select: {
         id: true, name: true, username: true, email: true, role: true,
         active: true, defaultInventoryLocationId: true,
-        mustChangePassword: true, passwordChangedAt: true, costAccess: true,
+        mustChangePassword: true, passwordChangedAt: true, costAccess: true, accessoryAccess: true,
       },
     });
     if (!user?.active) throw new UnauthorizedException('La sesión ya no está habilitada');

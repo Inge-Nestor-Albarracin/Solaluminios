@@ -17,7 +17,7 @@ import { localBlockers, useUnsavedWork } from './pwa/workGuard'
 import { useRegistrationQueue } from './lib/registrationQueue'
 import type { TaskSummary } from './lib/tasks'
 import { useLoad } from './lib/useLoad'
-import { ROLE_LABELS, canDispatch, canOperate, canSell, useSession } from './session/session-context'
+import { canDispatch, canOperate, canSell, hasCostAccess, operatesAccessories, roleLabel, useSession } from './session/session-context'
 import { AdminView } from './views/AdminView'
 import { BulkReadView, type BulkChips } from './views/BulkReadView'
 import { ViewErrorBoundary } from './components/ViewErrorBoundary'
@@ -134,9 +134,10 @@ function Workspace() {
   // Billing role: its orders to invoice and its tasks, nothing else.
   const billing = user?.role === 'BILLING'
   // Accessories role: its baskets, vouchers and tasks only
-  // (docs/accesorios-fase-1.md). The administrator also opens those screens.
+  // (docs/accesorios-fase-1.md). The administrator and «Ventas y accesorios»
+  // also open those screens.
   const accessories = user?.role === 'ACCESSORIES'
-  const accessoryScreens = accessories || user?.role === 'ADMIN'
+  const accessoryScreens = user?.role === 'ADMIN' || operatesAccessories(user)
   // Pending registration list (not saved yet), shared by the register view,
   // the menu badge and the logout prompt.
   const queue = useRegistrationQueue(user?.id ?? 'anonymous')
@@ -172,7 +173,7 @@ function Workspace() {
   // Views this user may open from a URL, a shortcut or a notification.
   const allowed = (name: LaunchView) =>
     (!billing || name === 'home' || name === 'tasks') &&
-    (!accessories || name === 'home' || name === 'tasks' || name === 'accessories' || name === 'vouchers') &&
+    (!accessories || ['home', 'tasks', 'accessories', 'vouchers', 'sales', 'dispatches'].includes(name)) &&
     ((name !== 'accessories' && name !== 'vouchers') || accessoryScreens) &&
     (name !== 'register' || operator) &&
     (name !== 'receive' || operator) &&
@@ -236,6 +237,9 @@ function Workspace() {
         { name: 'accessories', label: 'Canastas', short: 'Canastas', icon: IconScan },
         { name: 'vouchers', label: 'Comprobantes', short: 'Comprobantes', icon: IconList },
         { name: 'tasks', label: 'Tareas', short: 'Tareas', icon: IconTasks },
+        // Counter sales of accessories and their dispatches.
+        { name: 'sales', label: 'Ventas de mostrador', short: 'Ventas', icon: IconChart, bottom: false },
+        { name: 'dispatches', label: 'Despachos', short: 'Despachos', icon: IconList, bottom: false },
       ]
     : billing
     ? [
@@ -259,7 +263,7 @@ function Workspace() {
       ? [{ name: 'requests' as const, label: 'Solicitudes a bodega', short: 'Solicitudes', icon: IconList, bottom: false as const }]
       : []),
     ...(operator ? [{ name: 'receive' as const, label: 'Recepción China', short: 'Recepción', icon: IconScan, bottom: false as const }] : []),
-    ...(user?.role === 'ADMIN' ? [{ name: 'accessories' as const, label: 'Accesorios', short: 'Accesorios', icon: IconScan, bottom: false as const }] : []),
+    ...(accessoryScreens && !accessories ? [{ name: 'accessories' as const, label: 'Accesorios', short: 'Accesorios', icon: IconScan, bottom: false as const }] : []),
     // UI hint only: the API enforces ADMIN on every admin endpoint.
     ...(user?.role === 'ADMIN' ? [{ name: 'admin' as const, label: 'Administración', short: 'Admin', icon: IconSettings }] : []),
   ]
@@ -336,7 +340,7 @@ function Workspace() {
           <span className="avatar" aria-hidden="true">{initials(user?.name ?? '')}</span>
           <span className="sidebar-user-text">
             <strong>{user?.name}</strong>
-            <small>{user ? `${user.username} · ${ROLE_LABELS[user.role]}` : ''}</small>
+            <small>{user ? `${user.username} · ${roleLabel(user)}` : ''}</small>
           </span>
           <button type="button" className="icon-button" aria-label="Cambiar mi contraseña" title="Cambiar mi contraseña" onClick={() => navigate({ name: 'password' })}>
             <IconKey />
@@ -359,7 +363,7 @@ function Workspace() {
         <div className="topbar-user">
           <span className="topbar-user-text">
             <strong>{user?.name}</strong>
-            <small>{user ? ROLE_LABELS[user.role] : ''}</small>
+            <small>{user ? roleLabel(user) : ''}</small>
           </span>
           <span className="avatar" aria-hidden="true">{initials(user?.name ?? '')}</span>
           <button type="button" className="icon-button" aria-label="Cambiar mi contraseña" title="Cambiar mi contraseña" onClick={() => navigate({ name: 'password' })}>
@@ -419,6 +423,7 @@ function Workspace() {
             onOpenRequest={(id) => navigate({ name: 'request', id })}
             onOpenOrder={(id) => navigate({ name: 'order', id })}
             onOpenVoucher={accessoryScreens ? (id) => navigate({ name: 'voucher', id }) : undefined}
+            onOpenPricing={hasCostAccess(user) ? (purchaseId) => navigate({ name: 'admin', section: 'pricing', purchaseId }) : undefined}
             onOpenReturn={(id) => navigate({ name: 'return', id })}
           />
         ) : null}
@@ -443,7 +448,9 @@ function Workspace() {
         {view.name === 'returnNew' && canSell(user?.role) ? <ReturnFormView key={view.orderId} orderId={view.orderId} navigate={navigate} /> : null}
         {view.name === 'dispatches' ? <DispatchesView navigate={navigate} /> : null}
         {view.name === 'dispatch' ? <DispatchView key={view.id} id={view.id} navigate={navigate} onChanged={reloadTaskSummary} /> : null}
-        {view.name === 'admin' && user?.role === 'ADMIN' ? <AdminView /> : null}
+        {view.name === 'admin' && user?.role === 'ADMIN' ? (
+          <AdminView key={`${view.section ?? ''}:${view.purchaseId ?? ''}`} initialSection={view.section} purchaseId={view.purchaseId} />
+        ) : null}
         {view.name === 'password' ? <ChangePasswordView /> : null}
         {view.name === 'bundle' ? <BundleDetailView key={view.id} id={view.id} navigate={navigate} /> : null}
         </ViewErrorBoundary>

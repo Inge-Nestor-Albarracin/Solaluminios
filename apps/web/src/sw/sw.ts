@@ -80,6 +80,7 @@ const MESSAGES: Record<string, { body: string; view: View }> = {
   'return-cancelled': { body: 'Se canceló una devolución que tenías pendiente.', view: 'tasks' },
   'credit-note-needed': { body: 'Una orden facturada tuvo una devolución: registra la nota crédito.', view: 'tasks' },
   'untracked-delivery': { body: 'Hay una venta sin inventario por entregar: márcala como entregada.', view: 'tasks' },
+  'sale-price-pending': { body: 'Llegó una compra de accesorios: fija su precio de venta. Mírala en Tareas.', view: 'tasks' },
   'untracked-delivered': { body: 'Bodega entregó el material vendido sin inventario de tu orden.', view: 'sales' },
 }
 const FALLBACK = { body: 'Tienes un aviso nuevo en Solualuminios.', view: 'home' as View }
