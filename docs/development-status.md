@@ -4466,6 +4466,26 @@ aparece Siberia. No se guardó ningún paquete.
 - definir los pasillos de Siberia;
 - no hay commit.
 
+## Códigos de chip en producción (02/12/2026)
+
+**Pedido:** los códigos de chip solo estaban en desarrollo (cargados a mano);
+el usuario pidió que lleguen al servidor con el despliegue.
+
+**Migración `20261202140000_epc_codes_data`** (solo datos; 36 migraciones):
+- colores NP = C1, BM = C2, BP = C3, CR = C4 y CH = C5;
+- referencias S351, S369, S391, S463 y 3771;
+- B1 = China, que ya existía;
+- solo asigna un código si el color o la referencia existe, no tiene código
+  y el código no lo usa otro.
+
+Las referencias T y U de la segunda hoja quedan fuera hasta que se
+confirmen.
+
+**Pruebas:**
+- aplicada en `solaluminios_dev` (sin cambios: ya estaban), en
+  `solaluminios_ensayo_manual` y en la base de pruebas;
+- `epc-serial.e2e-spec.ts` 4/4.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

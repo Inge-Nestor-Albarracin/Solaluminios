@@ -94,11 +94,17 @@ con su prueba de las lecturas reales.
 
 ## Pendiente
 
-- **En producción**, después de desplegar, cargar en Códigos de chip:
-  - los colores: C1 = NP, C2 = BM, C3 = BP, C4 = CR y C5 = CH;
-  - las referencias: 3771 = `F03771`, S351 = `00E351`, S369 = `00E369`,
+- **Códigos cargados por migración** (`20261202140000_epc_codes_data`, solo
+  datos):
+  - colores: C1 = NP, C2 = BM, C3 = BP, C4 = CR y C5 = CH;
+  - referencias: 3771 = `F03771`, S351 = `00E351`, S369 = `00E369`,
     S391 = `00E391` y S463 = `00E463`;
-  - con cada página nueva, probar sus chips y completar lo que falte.
+  - solo asigna un código si el color o la referencia existe, no tiene código
+    y nadie más lo usa.
+- **Falta confirmar** las referencias T y U de la segunda hoja (T094 =
+  `00D094`, T82 = `000D82`, U068 = `00C068`…). Se cargan a mano en
+  Códigos de chip cuando se confirmen.
+- **Con cada página nueva:** probar sus chips y completar lo que falte.
 - **Reimprimir** los chips mal grabados de la primera página:
   - `00E369C1B10020111D560006` y `001101C5B10080112260E5CA`: dañados;
   - `001102C20000401122600021`: origen `00` en vez de `B1`.

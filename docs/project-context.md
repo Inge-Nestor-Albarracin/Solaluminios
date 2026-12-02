@@ -155,8 +155,9 @@ El navegador nunca se conecta a la base.
   lotes, reservas y entregas.
 - **Concurrencia:** bloqueos de fila e `operationKey` idempotente en las
   operaciones que se pueden repetir desde el frontend.
-- **Migraciones:** 35 en total; la última es
-  `20261202130000_main_branch_and_aisles` (solo datos: sucursal principal
+- **Migraciones:** 36 en total; la última es
+  `20261202140000_epc_codes_data` (solo datos: códigos de chip de colores y
+  referencias). La anterior, `20261202130000_main_branch_and_aisles` (solo datos: sucursal principal
   Solualuminios con bodega, pasillos 1 a 12 y almacén; Siberia con bodega; ver
   `docs/pasillos-sin-burros.md`). Las del 24/11 al 02/12/2026 están aplicadas
   en las bases locales; pueden faltar en producción (revisar con
