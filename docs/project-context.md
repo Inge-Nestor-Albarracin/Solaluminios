@@ -155,7 +155,9 @@ El navegador nunca se conecta a la base.
   lotes, reservas y entregas.
 - **Concurrencia:** bloqueos de fila e `operationKey` idempotente en las
   operaciones que se pueden repetir desde el frontend.
-- **Migraciones:** 37 en total; la última es
+- **Migraciones:** 38 en total; la última es
+  `20261202160000_epc_codes_t_u` (solo datos: códigos de chip de las
+  referencias T y U, que el chip escribe con D y C). Antes,
   `20261202150000_principal_accessory_warehouse` (solo datos: la bodega de
   accesorios queda en la sucursal Solualuminios). Antes,
   `20261202140000_epc_codes_data` (solo datos: códigos de chip de colores y

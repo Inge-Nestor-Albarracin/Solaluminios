@@ -4506,6 +4506,36 @@ migraciones):
   revertida: la bodega pasó de «7 de agosto» a Solualuminios, y la base
   quedó como estaba.
 
+## Chips: la T se escribe D y la U se escribe C (02/12/2026)
+
+**Pedido:** «los chips no llegan en la nomenclatura hasta la T»: el
+hexadecimal termina en F, y por eso se usa la D para la T. Debe quedar en
+producción.
+
+**Lector** (`inventory/epc-serial.ts`, `substitutedReferenceCode`):
+- Si la referencia no tiene código propio ni existe con el código sin
+  ceros, lee la D como T y la C como U: `00D094` es T094, `000D82` es T82
+  y `00C068` es U068.
+- La U → C la anotó el planificador en la hoja («U cambia por C»).
+- Sirve también para las referencias T y U que se creen después.
+
+**Migración `20261202160000_epc_codes_t_u`** (solo datos; 38 migraciones):
+- carga el código propio de las referencias T y U que ya existen, con relleno
+  de ceros hasta 6 caracteres;
+- no pisa códigos y no repite un código que ya tenga otra referencia;
+- en desarrollo asignó 27 (21 T y 6 U).
+
+**Web:** la pantalla Códigos de chip explica la regla.
+
+**Pruebas:**
+- unitaria `epc-serial.spec.ts` (D→T y C→U);
+- e2e `epc-serial.e2e-spec.ts`: una referencia T nueva, sin código, se
+  reconoce por la D del chip;
+- la migración se aplicó en `solaluminios_dev`, `solaluminios_ensayo_manual`
+  y la base de pruebas;
+- API: `oxlint` (los 2 avisos que ya había), **94/94** unitarias y **313/313**
+  e2e (41 archivos).
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

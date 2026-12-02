@@ -120,6 +120,15 @@ describe('Serialized EPC (e2e)', () => {
     const unknown = await decode(chip('00FFFF', 1, 'FF', 'FF'));
     expect(unknown).toMatchObject({ reference: null, finish: null, origin: null });
     expect(unknown.problems).toHaveLength(3);
+    // Hexadecimal has no T nor U: D is read as T and C as U, for a reference
+    // without its own chip code (created after the migration that loads them).
+    const digits = String(10000 + (randomBytes(2).readUInt16BE() % 90000));
+    const lettered = await prisma.reference.create({ data: { code: `T${digits}`, description: 'Perfil T de prueba' } });
+    try {
+      expect((await decode(chip(`D${digits}`, 1))).reference).toMatchObject({ id: lettered.id, code: `T${digits}` });
+    } finally {
+      await prisma.reference.delete({ where: { id: lettered.id } });
+    }
     // Factory chips and badly written ones: not serialized.
     expect(await decode('E2806894000050361D5659CA')).toBeNull();
     expect(await decode('001101C5B10080112260E5CA')).toBeNull();

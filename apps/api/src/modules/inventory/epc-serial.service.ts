@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import type { MaterialOrigin } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { Tx } from '../../shared/db.js';
-import { parseSerialEpc, plainReferenceCode, type SerialEpc } from './epc-serial.js';
+import { parseSerialEpc, plainReferenceCode, substitutedReferenceCode, type SerialEpc } from './epc-serial.js';
 
 export interface DecodedEpc {
   epc: string;
@@ -32,16 +32,26 @@ export class EpcSerialService {
     const select = { id: true, code: true, description: true, familyId: true, active: true, epcCode: true } as const;
     const [byEpcCode, byPlainCode, finishes, origins] = await Promise.all([
       client.reference.findMany({ where: { epcCode: { in: referenceCodes } }, select }),
-      client.reference.findMany({ where: { code: { in: referenceCodes.map(plainReferenceCode).filter(Boolean) } }, select }),
+      client.reference.findMany({
+        where: {
+          code: {
+            in: referenceCodes.flatMap((code) => [plainReferenceCode(code), substitutedReferenceCode(code)]).filter((code): code is string => Boolean(code)),
+          },
+        },
+        select,
+      }),
       client.finish.findMany({ where: { epcCode: { in: [...new Set(parsed.map((p) => p.serial.colorCode))] } }, select: { id: true, code: true, description: true, active: true, epcCode: true } }),
       client.epcOriginCode.findMany({ where: { code: { in: [...new Set(parsed.map((p) => p.serial.originCode))] } } }),
     ]);
     return parsed.map(({ epc, serial }) => {
       // Its own chip code first; otherwise the code without leading zeros,
-      // unless that reference has another chip code (then it is not it).
+      // and then with D/C read as T/U; never a reference that has another
+      // chip code (then it is not it).
       const own = byEpcCode.find((r) => r.epcCode === serial.referenceCode);
       const plain = byPlainCode.find((r) => r.code === plainReferenceCode(serial.referenceCode) && !r.epcCode);
-      const found = own ?? plain ?? null;
+      const substituted = substitutedReferenceCode(serial.referenceCode);
+      const lettered = substituted ? byPlainCode.find((r) => r.code === substituted && !r.epcCode) : undefined;
+      const found = own ?? plain ?? lettered ?? null;
       const finish = finishes.find((f) => f.epcCode === serial.colorCode) ?? null;
       const origin = origins.find((o) => o.code === serial.originCode)?.origin ?? null;
       const problems = [

@@ -1,4 +1,4 @@
-import { parseSerialEpc, plainReferenceCode } from './epc-serial.js';
+import { parseSerialEpc, plainReferenceCode, substitutedReferenceCode } from './epc-serial.js';
 
 // Real readings of the first remarked chips (01/12/2026).
 describe('serialized EPC', () => {
@@ -33,5 +33,16 @@ describe('serialized EPC', () => {
     expect(plainReferenceCode('001101')).toBe('1101');
     expect(plainReferenceCode('000F06')).toBe('F06');
     expect(plainReferenceCode('F03771')).toBe('F03771');
+  });
+
+  it('reads D as T and C as U (hexadecimal has no T nor U)', () => {
+    expect(substitutedReferenceCode('00D094')).toBe('T094');
+    expect(substitutedReferenceCode('000D82')).toBe('T82');
+    expect(substitutedReferenceCode('00C068')).toBe('U068');
+    // Only a letter followed by digits.
+    expect(substitutedReferenceCode('00A009')).toBeNull();
+    expect(substitutedReferenceCode('001101')).toBeNull();
+    expect(substitutedReferenceCode('00DA01')).toBeNull();
+    expect(parseSerialEpc('00D094C1B100803122600006')).toMatchObject({ referenceCode: '00D094', colorCode: 'C1', quantity: 8 });
   });
 });

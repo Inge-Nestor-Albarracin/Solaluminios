@@ -35,6 +35,8 @@ Solo caben 0-9 y A-F, por eso hay dos casos:
 | F06 | `000F06` | No |
 | SLU1101, SLU1102… (son la 1101, 1102… del catálogo) | `001101`… | No |
 | S351, S369, S391, S463 | `00E351`, `00E369`, `00E391`, `00E463` (la S pasa a E) | **Sí** |
+| T094, T82, T101… (la T pasa a D) | `00D094`, `000D82`, `00D101` | No: el lector lee la D como T |
+| U068, U074, U089… (la U pasa a C) | `00C068`, `00C074`, `00C089` | No: el lector lee la C como U |
 | 3771 | `F03771` | **Sí** |
 
 ### Códigos de color y origen del packing list
@@ -101,9 +103,13 @@ con su prueba de las lecturas reales.
     S391 = `00E391` y S463 = `00E463`;
   - solo asigna un código si el color o la referencia existe, no tiene código
     y nadie más lo usa.
-- **Falta confirmar** las referencias T y U de la segunda hoja (T094 =
-  `00D094`, T82 = `000D82`, U068 = `00C068`…). Se cargan a mano en
-  Códigos de chip cuando se confirmen.
+- **T y U (confirmado por el usuario, 02/12/2026):** el hexadecimal no
+  llega a la T, así que el remarcado escribe la T como D y la U como C.
+  - El lector lo aplica solo a cualquier referencia sin código propio:
+    `00D094` es T094, salvo que exista una referencia D094 o que T094 tenga
+    otro código.
+  - La migración `20261202160000_epc_codes_t_u` carga además el código
+    propio de las T y las U que ya existen. En desarrollo fueron 27.
 - **Con cada página nueva:** probar sus chips y completar lo que falte.
 - **Reimprimir** los chips mal grabados de la primera página:
   - `00E369C1B10020111D560006` y `001101C5B10080112260E5CA`: dañados;

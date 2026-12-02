@@ -40,3 +40,14 @@ export function parseSerialEpc(value: string): SerialEpc | null {
 // The reference code a chip names when the reference has no code of its own:
 // the EPC code without its leading zeros (00A009 → A009, 001101 → 1101).
 export const plainReferenceCode = (referenceCode: string) => referenceCode.replace(/^0+/, '');
+
+// Hexadecimal stops at F: the remarking writes T as D and U as C (user,
+// 02/12/2026; the planner's sheet: «U cambia por C»). 00D094 is T094, 000D82
+// is T82 and 00C068 is U068, unless a reference with that code exists
+// (D094, C068) or has its own chip code.
+const LETTER_FOR = { D: 'T', C: 'U' } as const;
+export function substitutedReferenceCode(referenceCode: string): string | null {
+  const plain = plainReferenceCode(referenceCode);
+  const letter = LETTER_FOR[plain.charAt(0) as keyof typeof LETTER_FOR];
+  return letter && /^[0-9]+$/.test(plain.slice(1)) ? `${letter}${plain.slice(1)}` : null;
+}

@@ -241,7 +241,8 @@ export function EpcCodesAdmin() {
         <h2 className="subtitle">Referencias con código propio</h2>
         <p className="field-hint">
           Solo para las referencias cuyo código no se lee quitando los ceros de la izquierda: letras que no caben en el chip (S351 → 00E351) o prefijos
-          (3771 → F03771). A009 (00A009), F06 (000F06) o 1101 (001101) no necesitan código propio.
+          (3771 → F03771). A009 (00A009), F06 (000F06) o 1101 (001101) no necesitan código propio, y tampoco las T y las U: el chip las escribe con D y C
+          (T094 → 00D094, U068 → 00C068) y se leen solas.
         </p>
         {withCode.length > 0 ? (
           <ul className="stack">
