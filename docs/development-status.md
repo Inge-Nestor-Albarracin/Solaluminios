@@ -4486,6 +4486,26 @@ confirmen.
   `solaluminios_ensayo_manual` y en la base de pruebas;
 - `epc-serial.e2e-spec.ts` 4/4.
 
+## Bodega de accesorios en la sucursal principal (02/12/2026)
+
+**Pedido:** que la bodega de accesorios esté en la sucursal principal, por
+migración. El usuario ya está creando usuarios de prueba en el servidor.
+
+**Migración `20261202150000_principal_accessory_warehouse`** (solo datos; 37
+migraciones):
+- **Si la principal ya la tiene:** no cambia nada.
+- **Si hay una sola en otra sucursal:** la mueve a Solualuminios. Si el
+  código ya existe ahí, le agrega `-ACC`.
+- **Si no hay ninguna:** crea «Bodega de accesorios».
+
+**Pruebas:**
+- aplicada en `solaluminios_dev` (sin cambios, ya estaba en Solualuminios),
+  en `solaluminios_ensayo_manual` y en la base de pruebas;
+- `aisles-without-racks` 2/2;
+- el caso de mover se probó en desarrollo dentro de una transacción
+  revertida: la bodega pasó de «7 de agosto» a Solualuminios, y la base
+  quedó como estaba.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

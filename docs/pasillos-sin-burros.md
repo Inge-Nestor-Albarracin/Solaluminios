@@ -39,6 +39,19 @@ existe.
    (`BODEGA-SIBERIA`). No lleva pasillos. Se agregan en Administración (por
    el API, `POST /locations/aisles`) cuando se definan.
 
+## Bodega de accesorios en la principal (`20261202150000_principal_accessory_warehouse`)
+
+La bodega de accesorios queda en la sucursal Solualuminios (pedido del
+usuario, 02/12/2026). La migración solo carga datos:
+- si la principal ya tiene una bodega de accesorios, no cambia nada;
+- si en la base hay exactamente una bodega de accesorios en otra sucursal,
+  la pasa a Solualuminios; sus canastas, comprobantes y ventas siguen
+  apuntando a ella;
+- si no hay ninguna, crea «Bodega de accesorios» (`BODEGA-ACCESORIOS`).
+
+Se probó el caso de mover una bodega de otra sucursal en una transacción
+que se revirtió.
+
 ## Pasillos sin burros
 
 En la base cada paquete sigue guardado en un burro. Así el historial, los
