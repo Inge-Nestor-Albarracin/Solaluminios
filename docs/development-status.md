@@ -4575,6 +4575,23 @@ Plan y detalle en `docs/registro-masivo-serializado.md`.
 - 2 quedaron aparte con su motivo;
 - los paquetes y el lote de prueba se borraron.
 
+## Recepción China oculta (03/12/2026)
+
+**Pedido:** quitar la pantalla de Recepción China, que por el momento no se usa.
+
+**Cambios (solo web):**
+- `lib/features.ts`: `CHINA_RECEPTION = false`.
+- `App.tsx`: sin la entrada del menú; la vista `receive` ya no se abre por
+  URL, acceso directo ni notificación.
+- `HomeView.tsx`: sin el mosaico «Recepción China».
+- El código de la pantalla y la API `/inbound` se conservan. Para volver a
+  mostrarla basta poner `CHINA_RECEPTION = true`.
+
+**Pruebas:**
+- web: `tsc`, `oxlint`, pruebas y `build`;
+- navegador (cuenta temporal de bodega, ya borrada): ni el menú ni el inicio
+  muestran Recepción China.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

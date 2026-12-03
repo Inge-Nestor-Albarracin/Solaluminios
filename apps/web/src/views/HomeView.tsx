@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { IconChevron } from '../components/icons'
+import { CHINA_RECEPTION } from '../lib/features'
 import { DevicePanel } from '../pwa/DevicePanel'
 import type { Navigate, View } from './navigation'
 
@@ -166,7 +167,7 @@ export function HomeView({
       taskTile,
       ...(dispatcher ? [{ name: 'dispatches' as const, title: 'Despachos', subtitle: 'Preparar y confirmar salidas', icon: TILE_ICONS.dispatches }] : []),
       ...(seller || operator ? [{ name: 'requests' as const, title: 'Solicitudes', subtitle: 'Materiales a bodega y almacén', icon: TILE_ICONS.requests }] : []),
-      ...(operator ? [{ name: 'receive' as const, title: 'Recepción China', subtitle: 'Paquetes prerregistrados', icon: TILE_ICONS.receive }] : []),
+      ...(operator && CHINA_RECEPTION ? [{ name: 'receive' as const, title: 'Recepción China', subtitle: 'Paquetes prerregistrados', icon: TILE_ICONS.receive }] : []),
       ...(seller ? [{ name: 'sales' as const, title: 'Ventas', subtitle: 'Cotizaciones y órdenes', icon: TILE_ICONS.sales }] : []),
       ...(admin ? [{ name: 'accessories' as const, title: 'Accesorios', subtitle: 'Canastas y comprobantes', icon: TILE_ICONS.accessories }] : []),
       ...(admin ? [{ name: 'admin' as const, title: 'Administración', subtitle: 'Catálogo y usuarios', icon: TILE_ICONS.admin }] : []),

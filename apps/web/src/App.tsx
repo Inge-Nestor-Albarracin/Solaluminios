@@ -8,6 +8,7 @@ import { DispatchView } from './views/DispatchView'
 import { OrderView } from './views/OrderView'
 import { QuoteView } from './views/QuoteView'
 import { ReceiveView } from './views/ReceiveView'
+import { CHINA_RECEPTION } from './lib/features'
 import { SalesView } from './views/SalesView'
 import { LogoutDialog } from './components/LogoutDialog'
 import { onOpenView, takeLaunchView, type LaunchView } from './pwa/launchView'
@@ -176,7 +177,7 @@ function Workspace() {
     (!accessories || ['home', 'tasks', 'accessories', 'vouchers', 'sales', 'dispatches'].includes(name)) &&
     ((name !== 'accessories' && name !== 'vouchers') || accessoryScreens) &&
     (name !== 'register' || operator) &&
-    (name !== 'receive' || operator) &&
+    (name !== 'receive' || (operator && CHINA_RECEPTION)) &&
     (name !== 'sales' || canSell(user?.role)) &&
     (name !== 'dispatches' || canDispatch(user?.role)) &&
     (name !== 'admin' || user?.role === 'ADMIN')
@@ -262,7 +263,7 @@ function Workspace() {
     ...(user && ['ADMIN', 'SALES', 'WAREHOUSE'].includes(user.role)
       ? [{ name: 'requests' as const, label: 'Solicitudes a bodega', short: 'Solicitudes', icon: IconList, bottom: false as const }]
       : []),
-    ...(operator ? [{ name: 'receive' as const, label: 'Recepción China', short: 'Recepción', icon: IconScan, bottom: false as const }] : []),
+    ...(operator && CHINA_RECEPTION ? [{ name: 'receive' as const, label: 'Recepción China', short: 'Recepción', icon: IconScan, bottom: false as const }] : []),
     ...(accessoryScreens && !accessories ? [{ name: 'accessories' as const, label: 'Accesorios', short: 'Accesorios', icon: IconScan, bottom: false as const }] : []),
     // UI hint only: the API enforces ADMIN on every admin endpoint.
     ...(user?.role === 'ADMIN' ? [{ name: 'admin' as const, label: 'Administración', short: 'Admin', icon: IconSettings }] : []),
@@ -440,7 +441,7 @@ function Workspace() {
         ) : null}
         {view.name === 'requests' ? <MaterialRequestsView navigate={navigate} /> : null}
         {view.name === 'request' ? <MaterialRequestView key={view.id ?? 'new'} id={view.id} navigate={navigate} /> : null}
-        {view.name === 'receive' && operator ? <ReceiveView navigate={navigate} /> : null}
+        {view.name === 'receive' && operator && CHINA_RECEPTION ? <ReceiveView navigate={navigate} /> : null}
         {view.name === 'sales' && canSell(user?.role) ? <SalesView key={view.tab ?? 'quotes'} navigate={navigate} initialTab={view.tab} /> : null}
         {view.name === 'quote' ? <QuoteView key={view.id ?? 'new'} id={view.id} navigate={navigate} /> : null}
         {view.name === 'order' ? <OrderView key={view.id} id={view.id} navigate={navigate} onChanged={reloadTaskSummary} /> : null}
