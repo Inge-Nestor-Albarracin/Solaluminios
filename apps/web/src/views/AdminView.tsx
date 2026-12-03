@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EpcCodesAdmin } from '../components/admin/EpcCodesAdmin'
 import { FamiliesAdmin } from '../components/admin/FamiliesAdmin'
 import { ListPricesAdmin } from '../components/admin/ListPricesAdmin'
@@ -38,6 +38,11 @@ export function AdminView({ initialSection, purchaseId }: { initialSection?: 'pr
   const sections = SECTIONS.filter((item) => costs || !COST_SECTIONS.includes(item.id))
   const [chosen, setSection] = useState<Section>(initialSection ?? 'families')
   const section = costs || !COST_SECTIONS.includes(chosen) ? chosen : 'families'
+  // Phones show the tabs in one swipeable line: keep the open one in sight.
+  const tabs = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [section])
 
   return (
     <>
@@ -50,7 +55,7 @@ export function AdminView({ initialSection, purchaseId }: { initialSection?: 'pr
             : 'Catálogo, proveedores, códigos de chip, lectores fijos y quién accede a la aplicación. Compras, costos y precios de venta son de la administración con acceso a costos.'
         }
       />
-      <div className="tabs admin-tabs" role="tablist">
+      <div ref={tabs} className="tabs tabs-scroll admin-tabs" role="tablist">
         {sections.map((item) => (
           <button
             key={item.id}

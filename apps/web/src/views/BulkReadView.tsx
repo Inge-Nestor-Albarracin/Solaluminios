@@ -367,6 +367,26 @@ export function BulkReadView({
   }, [found])
 
   const connected = reader.status === 'connected'
+  const reading = reader.reading || reader.trigger
+  // Where the person is: 1 pistola, 2 leer, 3 qué hacer con lo leído.
+  const steps = [
+    {
+      title: 'Prepara la pistola',
+      hint: connected ? 'Conectada' : reader.status === 'unsupported' ? 'Usa el modo teclado' : 'Conéctala y elige la distancia',
+      done: connected || list.length > 0,
+    },
+    {
+      title: 'Lee los paquetes',
+      hint: reading ? 'Leyendo…' : list.length > 0 ? `${list.length} ${list.length === 1 ? 'chip leído' : 'chips leídos'}` : 'Aprieta el gatillo cerca',
+      done: list.length > 0 && !reading,
+    },
+    {
+      title: operator ? 'Elige qué hacer' : 'Revisa lo leído',
+      hint: operator ? 'Trasladar o registrar' : 'Referencia y ubicación',
+      done: false,
+    },
+  ]
+  const current = steps.findIndex((step) => !step.done)
 
   return (
     <>
@@ -375,10 +395,22 @@ export function BulkReadView({
         title="Lectura masiva"
         description={
           operator
-            ? 'Lee muchos paquetes a la vez con la pistola Chafon y ve la referencia de cada chip. Leer no cambia el inventario; después puedes trasladar los paquetes leídos o registrar en un pasillo los chips serializados nuevos.'
-            : 'Lee muchos paquetes a la vez con la pistola Chafon y ve la referencia de cada chip. Solo consulta: no registra ni cambia el inventario.'
+            ? 'Lee muchos paquetes a la vez y mira qué es cada uno. Leer no cambia el inventario: después decides si trasladas los paquetes o registras los chips nuevos en un pasillo.'
+            : 'Lee muchos paquetes a la vez y mira qué es cada uno. Solo consulta: no registra ni cambia el inventario.'
         }
       />
+
+      <ol className="bulk-steps" aria-label="Pasos">
+        {steps.map((step, index) => (
+          <li key={step.title} className={step.done ? 'done' : index === current ? 'current' : undefined} aria-current={index === current ? 'step' : undefined}>
+            <span className="bulk-step-number" aria-hidden="true">{step.done ? '✓' : index + 1}</span>
+            <span>
+              <strong>{step.title}</strong>
+              <small>{step.hint}</small>
+            </span>
+          </li>
+        ))}
+      </ol>
 
       <div className="bulk-layout">
         <section className="card bulk-reader" aria-label="Lector">
@@ -460,10 +492,14 @@ export function BulkReadView({
           {connected ? (
             <ReadRange
               power={reader.power}
-              locked={reader.reading || reader.trigger}
+              locked={reading}
               onChange={(value) => void reader.setPower(value)}
               onRetry={() => void reader.reloadPower()}
             />
+          ) : reader.status !== 'unsupported' ? (
+            <p className="bulk-reader-tip">
+              Al conectarla eliges la <strong>distancia de lectura</strong>: corta para leer solo los paquetes cercanos, larga para leer todo el pasillo.
+            </p>
           ) : null}
 
           {/* Collapsed when Bluetooth is available, to keep the results close
@@ -532,7 +568,7 @@ export function BulkReadView({
         <>
           {groups.length > 0 ? (
             <section className="bulk-groups" aria-label="Resumen por referencia">
-              <h2 className="subtitle">Por referencia</h2>
+              <h2 className="subtitle">Lo que leíste, por referencia</h2>
               <ul>
                 {groups.map((group) => (
                   <li key={`${group.reference}|${group.finish}`}>
@@ -550,17 +586,29 @@ export function BulkReadView({
             </section>
           ) : null}
 
-          {operator && found.length > 0 ? <BulkTransferPanel bundles={found.map((chip) => chip.bundle!)} onMoved={moved} /> : null}
-          {/* Serialized chips not registered yet: register them in one aisle. */}
-          {operator ? (
-            <SerialBatchPanel
-              chips={unregistered}
-              locked={reader.reading || reader.trigger}
-              navigate={navigate}
-              onSaved={registered}
-            />
+          {operator && (found.length > 0 || unregistered.length > 0) ? (
+            <section className="bulk-actions" aria-label="Qué hacer con lo leído">
+              <h2 className="subtitle">¿Qué quieres hacer con lo leído?</h2>
+              <p className="bulk-actions-hint">
+                {found.length > 0 ? (
+                  <>
+                    <strong>Trasladar</strong> mueve los paquetes que ya están en el inventario.{' '}
+                  </>
+                ) : null}
+                {unregistered.length > 0 ? (
+                  <>
+                    <strong>Registrar tanda en pasillo</strong> guarda los chips serializados nuevos.
+                  </>
+                ) : null}{' '}
+                Si no necesitas ninguno, la lectura no cambia nada.
+              </p>
+              {found.length > 0 ? <BulkTransferPanel bundles={found.map((chip) => chip.bundle!)} onMoved={moved} /> : null}
+              {/* Serialized chips not registered yet: register them in one aisle. */}
+              <SerialBatchPanel chips={unregistered} locked={reading} navigate={navigate} onSaved={registered} />
+            </section>
           ) : null}
 
+          <h2 className="subtitle">Chip por chip</h2>
           <div className="tabs bulk-filter" role="tablist" aria-label="Filtrar lecturas">
             {(
               [

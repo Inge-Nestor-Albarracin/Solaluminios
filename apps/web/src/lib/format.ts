@@ -28,6 +28,16 @@ export function todayIso(): string {
   }).format(new Date())
 }
 
+// «Ana María Pérez» → «AM»: a person's avatar.
+export function initialsOf(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('')
+}
+
 export function formatDateTime(value: string): string {
   return new Date(value).toLocaleString('es-CO', {
     timeZone: BUSINESS_TIME_ZONE,

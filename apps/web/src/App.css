@@ -17,10 +17,13 @@
   height: 100svh;
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  padding: 30px 16px 18px;
-  /* The decorative pills overflow on purpose; only the nav scrolls. */
+  gap: 16px;
+  padding: 24px 16px 16px;
+  /* The decorative pills overflow on purpose; only the nav scrolls. `clip`
+     (not `hidden`): the sidebar itself can never be scrolled, so clicking a
+     low menu item does not push the logo out of sight. */
   overflow: hidden;
+  overflow: clip;
   isolation: isolate;
   color: var(--navy-text);
   background: linear-gradient(180deg, var(--brand-navy) 0%, #0f2a78 100%);
@@ -94,9 +97,15 @@
 .nav-side {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-height: 0;
   overflow-y: auto;
+  /* Light thumb on the navy sidebar. */
+  scrollbar-color: #ffffff3d transparent;
+}
+
+.nav-side::-webkit-scrollbar-thumb {
+  background-color: #ffffff3d;
 }
 
 .nav-side-item {
@@ -104,7 +113,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 46px;
+  min-height: 42px;
   padding: 0 14px;
   border: 0;
   border-radius: var(--radius-pill);
@@ -137,7 +146,7 @@
   content: '';
   position: absolute;
   left: -2px;
-  top: 13px;
+  top: 11px;
   width: 6px;
   height: 20px;
   border-radius: var(--radius-pill);
@@ -149,17 +158,73 @@
 }
 
 .sidebar-user {
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
+  padding: 14px 4px 0;
+  border-top: 1px solid #ffffff1f;
+}
+
+.sidebar-user-id {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: auto;
-  padding: 14px 6px 0;
-  border-top: 1px solid #ffffff1f;
+  min-width: 0;
 }
 
 .sidebar-user-text {
   flex: 1;
   min-width: 0;
+}
+
+/* Long user names («analistainventarios») are cut, never under the buttons. */
+.sidebar-user-text small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sidebar-user-text .sidebar-user-role {
+  color: var(--brand-aqua);
+  font-weight: 700;
+}
+
+.sidebar-user-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sidebar-user-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #ffffff24;
+  border-radius: var(--radius-pill);
+  background: #ffffff0d;
+  color: var(--navy-text);
+  font: 700 12.5px/1 var(--sans);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.sidebar-user-action svg {
+  width: 16px;
+  height: 16px;
+  color: var(--brand-aqua);
+}
+
+.sidebar-user-action:hover {
+  border-color: #00ffd766;
+  background: #ffffff1c;
+}
+
+.sidebar-user-action:focus-visible {
+  outline: 2px solid var(--brand-aqua);
+  outline-offset: 2px;
 }
 
 .sidebar-user-text strong,
@@ -1406,11 +1471,36 @@ tr.subrow td:first-child {
   font: 700 21px/1.2 var(--display);
 }
 
+/* Tabs wrap onto a second line instead of scrolling sideways (no bar to
+   drag on a computer). Long rows (.tabs-scroll) become one swipeable line
+   on phones, see below. */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 18px;
-  overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+  .tabs-scroll {
+    flex-wrap: nowrap;
+    margin-inline: -16px;
+    padding: 2px 16px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 16px;
+    scrollbar-width: none;
+    /* Soft edges tell that there is more to swipe. */
+    mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  .tabs-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabs-scroll .tab {
+    scroll-snap-align: start;
+  }
 }
 
 .tab {
@@ -4576,13 +4666,29 @@ button.doc-row:focus-visible {
 }
 
 /* Batch of serialized chips placed in one aisle (bulk read). */
-.choice-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+.serial-batch-step {
+  margin: 18px 0 10px;
+  color: var(--ink);
+  font: 800 13px/1.2 var(--sans);
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
 }
+
+/* Two big choices (Inventario inicial / Entrada nueva), like the read
+   distance buttons. */
+.choice-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 560px;
+}
+
+.choice-options .range-option {
+  min-height: 60px;
+}
+
 .serial-batch-groups {
-  margin-top: 0.75rem;
+  margin-top: 0;
 }
 .serial-batch-problems {
   margin-top: 0.75rem;
@@ -4590,4 +4696,322 @@ button.doc-row:focus-visible {
 .serial-batch-problems summary {
   cursor: pointer;
   font-weight: 600;
+}
+
+/* ==========================================================================
+   Users (Administración → Usuarios): one card per person, every fact
+   visible without sideways scrolling.
+   ========================================================================== */
+
+.user-cards {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+
+.user-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px 14px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  /* Brand accent bar: aqua → cyan for active accounts. */
+  background:
+    linear-gradient(180deg, var(--brand-aqua), var(--brand-cyan)) left / 4px 100% no-repeat,
+    var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.user-card.inactive {
+  background:
+    linear-gradient(180deg, var(--line-strong), var(--line-strong)) left / 4px 100% no-repeat,
+    var(--surface-alt);
+}
+
+.user-card.inactive .user-card-who,
+.user-card.inactive .user-card-avatar {
+  opacity: 0.7;
+}
+
+.user-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.user-card-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--brand-gradient-tile);
+  color: var(--brand-aqua);
+  font: 800 14px/1 var(--sans);
+}
+
+.user-card-who {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.user-card-who strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--ink);
+  font: 700 16px/1.3 var(--display);
+}
+
+.user-card-who small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.user-card-state {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Role, location (the longest: «Sucursal · Bodega»), last login. */
+.user-card-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr) minmax(0, 0.9fr);
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.user-card.inactive .user-card-fields {
+  background: var(--surface);
+}
+
+.user-card-field {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.user-card-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.user-card-value {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.user-card-field .badge {
+  justify-self: start;
+}
+
+/* Same look as the form fields (manual: grey field, blue chevron). */
+.user-card select,
+.user-card .inline-edit select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 36px 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  appearance: none;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231184e6' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px;
+  color: var(--ink);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.user-card select:hover:not(:disabled) {
+  border-color: var(--brand-blue);
+}
+
+.user-card select:focus-visible {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.user-card select:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.user-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  font-size: 14px;
+}
+
+.user-card-actions .row-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.user-card-actions .row-confirm {
+  max-width: none;
+  font-size: 14px;
+}
+
+.user-card-actions .row-confirm input {
+  width: 160px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+
+@container (max-width: 620px) {
+  .user-card-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .user-card-state {
+    justify-content: flex-start;
+  }
+}
+
+/* ==========================================================================
+   Bulk read guide: 1 prepare the handheld, 2 read, 3 choose what to do.
+   Navy number pills (manual), aqua when done.
+   ========================================================================== */
+
+.bulk-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.bulk-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.bulk-steps li > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.bulk-steps strong {
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.25;
+}
+
+.bulk-steps small {
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bulk-step-number {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font: 800 15px/1 var(--sans);
+}
+
+.bulk-steps li.current {
+  border-color: var(--brand-blue);
+  box-shadow: inset 0 0 0 1px var(--brand-blue), var(--shadow);
+}
+
+.bulk-steps li.current .bulk-step-number {
+  background: var(--brand-navy);
+  color: var(--brand-aqua);
+}
+
+.bulk-steps li.done .bulk-step-number {
+  background: var(--brand-gradient-accent);
+  color: var(--brand-navy);
+}
+
+.bulk-reader-tip {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--info-bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.bulk-actions > .subtitle {
+  margin-top: 8px;
+}
+
+.bulk-actions-hint {
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.bulk-actions-hint strong {
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .bulk-steps {
+    gap: 6px;
+  }
+
+  .bulk-steps li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .bulk-steps strong {
+    font-size: 13px;
+  }
+
+  /* Phones: number and title only, to keep the reader close. */
+  .bulk-steps small {
+    display: none;
+  }
+
+  .bulk-step-number {
+    width: 28px;
+    height: 28px;
+    font-size: 13px;
+  }
 }

@@ -8,7 +8,7 @@ import { useUnsavedWork } from '../pwa/workGuard'
 import { useSession } from '../session/session-context'
 import type { Navigate } from '../views/navigation'
 import { LocationSelectors } from './LocationSelectors'
-import { Field, Notice } from './ui'
+import { Notice } from './ui'
 
 // Chips sent per save (API limit): larger batches go in parts, each with its key.
 const PART = 200
@@ -151,19 +151,29 @@ export function SerialBatchPanel({
         Para los chips serializados sin registrar: cada chip ya dice referencia, color, origen, perfiles y mes de llegada. Elige el pasillo y el tipo una vez
         y guarda. Los que ya están registrados no se tocan.
       </p>
+      <h3 className="serial-batch-step">¿Dónde quedan?</h3>
       <div className="form-grid">
         <LocationSelectors mode="form" value={location} disabled={busy} onChange={setLocation} onDescribe={setDescription} labels={{ location: 'Bodega o almacén', aisle: 'Pasillo' }} />
-        <Field label="Tipo de registro">
-          <span className="choice-row">
-            {TYPES.map((option) => (
-              <label key={option.id} className="check" title={option.hint}>
-                <input type="radio" name="serial-batch-type" disabled={busy} checked={type === option.id} onChange={() => setType(option.id)} /> {option.label}
-              </label>
-            ))}
-          </span>
-        </Field>
+      </div>
+      <h3 className="serial-batch-step" id="serial-batch-type">¿Qué es?</h3>
+      <div className="choice-options" role="radiogroup" aria-labelledby="serial-batch-type">
+        {TYPES.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={type === option.id}
+            className={`range-option${type === option.id ? ' selected' : ''}`}
+            disabled={busy}
+            onClick={() => setType(option.id)}
+          >
+            <strong>{option.label}</strong>
+            <small>{option.hint}</small>
+          </button>
+        ))}
       </div>
 
+      {groups.length > 0 ? <h3 className="serial-batch-step">Listos para registrar</h3> : null}
       {groups.length > 0 ? (
         <ul className="doc-list serial-batch-groups">
           {groups.map((group) => (

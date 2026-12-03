@@ -4575,6 +4575,53 @@ Plan y detalle en `docs/registro-masivo-serializado.md`.
 - 2 quedaron aparte con su motivo;
 - los paquetes y el lote de prueba se borraron.
 
+## Interfaz: barras, usuarios, menú lateral y lectura masiva (03/12/2026)
+
+**Pedido:** las barras de desplazamiento se veían antiguas y costaba
+deslizarlas; en Usuarios la información no se veía; la llave del menú lateral
+quedaba encima del texto; hacer la lectura masiva más intuitiva, con el
+manual de marca.
+
+**Cambios (solo web, sin API ni permisos):**
+- **Barras:** delgadas, redondeadas y en tonos de marca (`index.css`); claras
+  sobre el azul marino del menú lateral.
+- **Pestañas** (`.tabs`): pasan a una segunda línea en vez de deslizarse. Las
+  de Administración (`.tabs-scroll`) en celular son una sola línea que se
+  desliza con el dedo, con bordes difuminados, y la pestaña abierta queda a la
+  vista.
+- **Usuarios** (`UsersAdmin.tsx`): la tabla pasa a tarjetas, una por persona:
+  - cabecera con iniciales, nombre, usuario, correo y estado;
+  - rol, ubicación y último ingreso;
+  - acciones al pie.
+  
+  Las tarjetas angostas (menos de 620 px) quedan en una columna. Los selects
+  tienen el estilo de los campos de la marca. Lógica y permisos sin cambios.
+- **Menú lateral:**
+  - nombre, usuario y rol en líneas propias, cortados con «…» si son largos;
+  - debajo, los botones «Contraseña» y «Salir»;
+  - la llave se redibujó;
+  - el menú es un poco más compacto: los 12 accesos de administración caben
+    en 860 px de alto;
+  - `overflow: clip` evita que el menú se desplace solo y esconda el logo
+    (pasaba antes al pulsar un acceso de abajo).
+- **Lectura masiva:**
+  - guía de 3 pasos: prepara la pistola, lee, elige qué hacer;
+  - aviso de que al conectar se elige la distancia de lectura;
+  - secciones «Lo que leíste, por referencia», «¿Qué quieres hacer con lo
+    leído?» (trasladar o registrar tanda) y «Chip por chip»;
+  - en la tanda: «¿Dónde quedan?», «¿Qué es?» con dos botones grandes en
+    lugar de los radios, que se veían rotos, y «Listos para registrar».
+- `initialsOf` pasa a `lib/format.ts`; la usan el menú y las tarjetas.
+
+**Pruebas:**
+- web: `tsc`, `oxlint`, pruebas y `build`;
+- navegador a 1520, 1280 y 375 px con una cuenta temporal de administrador,
+  ya borrada:
+  - Usuarios: tarjetas con toda la información; «Cambiar usuario» se abrió y
+    se canceló sin guardar;
+  - menú lateral y pestañas;
+  - Lectura masiva con 10 chips en modo teclado, sin guardar nada.
+
 ## Recepción China oculta (03/12/2026)
 
 **Pedido:** quitar la pantalla de Recepción China, que por el momento no se usa.

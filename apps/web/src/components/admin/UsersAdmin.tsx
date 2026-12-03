@@ -14,7 +14,7 @@ import {
   type LoginEvent,
   type LoginEventType,
 } from '../../lib/admin'
-import { formatDateTime } from '../../lib/format'
+import { formatDateTime, initialsOf } from '../../lib/format'
 import { useLoad } from '../../lib/useLoad'
 import { useMutation } from '../../lib/useMutation'
 import { useUnsavedWork } from '../../pwa/workGuard'
@@ -125,38 +125,38 @@ export function UsersAdmin() {
         {users.data && rows.length === 0 ? <Empty title="Sin usuarios">Ningún usuario coincide con la búsqueda.</Empty> : null}
 
         {rows.length > 0 ? (
-          <div className="table-wrap stack">
-            <table>
-              <thead>
-                <tr>
-                  <th>Usuario</th>
-                  <th>Rol</th>
-                  <th>Ubicación</th>
-                  <th>Estado</th>
-                  <th>
-                    <span className="sr-only">Acciones</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+          // One card per user: every fact visible at any width (no sideways
+          // scrolling), actions at the foot of the card.
+          <ul className="user-cards">
                 {rows.map((user) => {
                   const self = user.id === me?.id
                   // Administrator accounts: the owner only.
                   const locked = !owner && user.role === 'ADMIN'
                   const rowPending = pending?.id === user.id ? pending : null
                   return (
-                    <tr key={user.id}>
-                      <td className="card-title" data-label="Usuario">
-                        <span className="cell-main">
-                          {user.name}
-                          {self ? <span className="badge">Tú</span> : null}
+                    <li key={user.id} className={user.active ? 'user-card' : 'user-card inactive'}>
+                      <div className="user-card-head">
+                        <span className="user-card-avatar" aria-hidden="true">
+                          {initialsOf(user.name)}
                         </span>
-                        <span className="cell-sub mono">{user.username}</span>
-                        {user.email ? <span className="cell-sub">{user.email}</span> : null}
-                      </td>
-                      <td data-label="Rol">
+                        <span className="user-card-who">
+                          <strong>
+                            {user.name}
+                            {self ? <span className="badge">Tú</span> : null}
+                          </strong>
+                          <small className="mono">{user.username}</small>
+                          {user.email ? <small>{user.email}</small> : null}
+                        </span>
+                        <span className="user-card-state">
+                          <span className={user.active ? 'badge' : 'badge badge-muted'}>{user.active ? 'Activo' : 'Inactivo'}</span>
+                          {user.mustChangePassword ? <span className="badge badge-warning">Con clave inicial</span> : null}
+                        </span>
+                      </div>
+                      <div className="user-card-fields">
+                      <div className="user-card-field">
+                        <span className="user-card-label">Rol</span>
                         {self || locked ? (
-                          roleLabel(user)
+                          <span className="user-card-value">{roleLabel(user)}</span>
                         ) : (
                           <span className="inline-edit">
                             <select
@@ -180,8 +180,9 @@ export function UsersAdmin() {
                         {user.role === 'ADMIN' ? (
                           <span className={user.costAccess ? 'badge' : 'badge badge-muted'}>{user.costAccess ? 'Con acceso a costos' : 'Sin acceso a costos'}</span>
                         ) : null}
-                      </td>
-                      <td data-label="Ubicación">
+                      </div>
+                      <div className="user-card-field">
+                        <span className="user-card-label">Ubicación</span>
                         <select
                           aria-label={`Ubicación de ${user.name}`}
                           disabled={rowAction.pending || locked}
@@ -205,13 +206,13 @@ export function UsersAdmin() {
                             </option>
                           ))}
                         </select>
-                      </td>
-                      <td data-label="Estado">
-                        <span className={user.active ? 'badge' : 'badge badge-muted'}>{user.active ? 'Activo' : 'Inactivo'}</span>
-                        {user.mustChangePassword ? <span className="badge badge-warning">Con clave inicial</span> : null}
-                        <span className="cell-sub">{user.lastLoginAt ? `Último ingreso ${formatDateTime(user.lastLoginAt)}` : 'Sin ingresos registrados'}</span>
-                      </td>
-                      <td className="no-label row-actions" data-label="Acciones">
+                      </div>
+                      <div className="user-card-field">
+                        <span className="user-card-label">Último ingreso</span>
+                        <span className="user-card-value">{user.lastLoginAt ? formatDateTime(user.lastLoginAt) : 'Sin ingresos registrados'}</span>
+                      </div>
+                      </div>
+                      <div className="user-card-actions">
                         {rowPending ? (
                           <span className="row-confirm">
                             {rowPending.kind === 'reset' ? (
@@ -308,13 +309,11 @@ export function UsersAdmin() {
                             </button>
                           </span>
                         )}
-                      </td>
-                    </tr>
+                      </div>
+                    </li>
                   )
                 })}
-              </tbody>
-            </table>
-          </div>
+          </ul>
         ) : null}
 
         <LoginEventsPanel key={eventsKey} users={users.data ?? []} />

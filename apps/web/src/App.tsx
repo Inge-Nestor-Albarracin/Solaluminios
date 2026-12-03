@@ -15,6 +15,7 @@ import { onOpenView, takeLaunchView, type LaunchView } from './pwa/launchView'
 import { PwaBanners } from './pwa/PwaBanners'
 import { releasePushOnLogout, setPushLinked, syncPushOnLogin } from './pwa/push'
 import { localBlockers, useUnsavedWork } from './pwa/workGuard'
+import { initialsOf } from './lib/format'
 import { useRegistrationQueue } from './lib/registrationQueue'
 import type { TaskSummary } from './lib/tasks'
 import { useLoad } from './lib/useLoad'
@@ -74,14 +75,6 @@ interface NavTab {
   bottom?: false
 }
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('')
-}
 
 // Supplier operator in China: one screen (English), no internal menus.
 function ChinaWorkspace() {
@@ -337,18 +330,27 @@ function Workspace() {
           <strong>Solualuminios</strong>
         </div>
         <nav className="nav-side">{navButtons('side')}</nav>
+        {/* Who is signed in (name, user name, role: one line each, cut with
+            «…» when long) and two labelled actions below. */}
         <div className="sidebar-user">
-          <span className="avatar" aria-hidden="true">{initials(user?.name ?? '')}</span>
-          <span className="sidebar-user-text">
-            <strong>{user?.name}</strong>
-            <small>{user ? `${user.username} · ${roleLabel(user)}` : ''}</small>
-          </span>
-          <button type="button" className="icon-button" aria-label="Cambiar mi contraseña" title="Cambiar mi contraseña" onClick={() => navigate({ name: 'password' })}>
-            <IconKey />
-          </button>
-          <button type="button" className="icon-button" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={requestLogout}>
-            <IconLogout />
-          </button>
+          <div className="sidebar-user-id" title={user ? `${user.name} · ${user.username} · ${roleLabel(user)}` : undefined}>
+            <span className="avatar" aria-hidden="true">{initialsOf(user?.name ?? '')}</span>
+            <span className="sidebar-user-text">
+              <strong>{user?.name}</strong>
+              <small>{user?.username}</small>
+              <small className="sidebar-user-role">{user ? roleLabel(user) : ''}</small>
+            </span>
+          </div>
+          <div className="sidebar-user-actions">
+            <button type="button" className="sidebar-user-action" onClick={() => navigate({ name: 'password' })}>
+              <IconKey />
+              Contraseña
+            </button>
+            <button type="button" className="sidebar-user-action" onClick={requestLogout}>
+              <IconLogout />
+              Salir
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -366,7 +368,7 @@ function Workspace() {
             <strong>{user?.name}</strong>
             <small>{user ? roleLabel(user) : ''}</small>
           </span>
-          <span className="avatar" aria-hidden="true">{initials(user?.name ?? '')}</span>
+          <span className="avatar" aria-hidden="true">{initialsOf(user?.name ?? '')}</span>
           <button type="button" className="icon-button" aria-label="Cambiar mi contraseña" title="Cambiar mi contraseña" onClick={() => navigate({ name: 'password' })}>
             <IconKey />
           </button>
