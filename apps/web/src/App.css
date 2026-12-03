@@ -4574,3 +4574,20 @@ button.doc-row:focus-visible {
   display: grid;
   gap: 0.15rem;
 }
+
+/* Batch of serialized chips placed in one aisle (bulk read). */
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.serial-batch-groups {
+  margin-top: 0.75rem;
+}
+.serial-batch-problems {
+  margin-top: 0.75rem;
+}
+.serial-batch-problems summary {
+  cursor: pointer;
+  font-weight: 600;
+}

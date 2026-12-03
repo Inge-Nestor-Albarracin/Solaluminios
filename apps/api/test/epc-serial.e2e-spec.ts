@@ -109,7 +109,7 @@ describe('Serialized EPC (e2e)', () => {
   it('decodes a chip: own code first, otherwise the code without leading zeros; reports what is missing', async () => {
     const plain = await decode(chip(`00${plainCode}`, 3));
     expect(plain).toMatchObject({
-      serial: { referenceCode: `00${plainCode}`, colorCode: colorChip, originCode: originChip, quantity: 6, printedOn: '2026-12-01', consecutive: 3 },
+      serial: { referenceCode: `00${plainCode}`, colorCode: colorChip, originCode: originChip, quantity: 6, arrival: { month: 11, half: 2, year: 2026 }, consecutive: 3 },
       reference: { id: ids.plain, code: plainCode },
       finish: { id: ids.finish },
       origin: 'CHINA',

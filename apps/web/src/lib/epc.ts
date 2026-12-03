@@ -1,7 +1,7 @@
 import type { MaterialOrigin } from './commerce'
 
 // Serialized chips remarked from the packing list (24 hexadecimal
-// characters): REF(6) COLOR(2) ORIGIN(2) QTY(3) DATE DDMMYY(6) CONSEC(5).
+// characters): REF(6) COLOR(2) ORIGIN(2) QTY(3) ARRIVAL 0+MONTH+FORTNIGHT+YEAR(6) CONSEC(5).
 // The API translates the codes with the tables of Administración → Códigos
 // de chip; factory chips are not serialized (decoded: null).
 export interface DecodedEpc {
@@ -11,7 +11,8 @@ export interface DecodedEpc {
     colorCode: string
     originCode: string
     quantity: number
-    printedOn: string
+    // Arrival of the container (month, fortnight, year), not a print date.
+    arrival: { month: number; half: 1 | 2; year: number }
     consecutive: number
   }
   reference: { id: string; code: string; description: string | null; familyId: string | null; active: boolean } | null
@@ -24,9 +25,11 @@ export const SERIAL_EPC_LENGTH = 24
 
 const ORIGIN_TEXT: Record<string, string> = { CHINA: 'China', NATIONAL: 'Nacional' }
 
-const printed = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+export const chipArrival = (arrival: DecodedEpc['serial']['arrival']) =>
+  `llegada ${arrival.half === 1 ? '1.ª' : '2.ª'} quincena de ${MONTHS[arrival.month - 1]} ${arrival.year}`
 
-// «S351 · Negro pintura · China · 2 perfiles por paquete · impreso 01/12/2026 · n.º 3»
+// «S351 · Negro pintura · China · 2 perfiles por paquete · llegada 2.ª quincena de nov 2026 · n.º 3»
 // (codes the tables do not know are shown as they come in the chip).
 export function describeChip(decoded: DecodedEpc): string {
   const { serial } = decoded
@@ -35,7 +38,7 @@ export function describeChip(decoded: DecodedEpc): string {
     decoded.finish ? (decoded.finish.description ?? decoded.finish.code) : `color ${serial.colorCode}`,
     decoded.origin ? ORIGIN_TEXT[decoded.origin] : `origen ${serial.originCode}`,
     `${serial.quantity} ${serial.quantity === 1 ? 'perfil' : 'perfiles'} por paquete`,
-    `impreso ${printed(serial.printedOn)}`,
+    chipArrival(serial.arrival),
     `n.º ${serial.consecutive}`,
   ].join(' · ')
 }

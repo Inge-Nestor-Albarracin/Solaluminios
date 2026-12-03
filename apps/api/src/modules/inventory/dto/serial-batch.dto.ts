@@ -1,0 +1,40 @@
+import { Transform } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { BUNDLE_REGISTRATION_TYPES, EPC_PATTERN, normalizeEpc } from './register-bundle.dto.js';
+
+// Most serialized chips saved together (one transaction). Larger batches are
+// sent in parts by the screen, each with its own key.
+export const MAX_SERIAL_BATCH = 200;
+
+const trimOrUndefined = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
+
+// A batch of serialized chips read with the handheld, placed in one aisle
+// (docs/registro-masivo-serializado.md). Everything else comes from each chip.
+export class SerialBatchDto {
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @IsUUID('all', { message: 'operationKey debe ser un UUID generado por el cliente' })
+  operationKey!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Elige la bodega o el almacén' })
+  @MaxLength(50)
+  inventoryLocationId!: string;
+
+  // The aisle (warehouses); a retail store has none.
+  @Transform(trimOrUndefined)
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  aisleId?: string;
+
+  @IsIn(BUNDLE_REGISTRATION_TYPES, { message: 'registrationType debe ser INITIAL_STOCK o ENTRY' })
+  registrationType!: (typeof BUNDLE_REGISTRATION_TYPES)[number];
+
+  @Transform(({ value }: { value: unknown }) => (Array.isArray(value) ? value.map((epc) => normalizeEpc(epc)) : value))
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Lee al menos un chip' })
+  @ArrayMaxSize(MAX_SERIAL_BATCH, { message: `Máximo ${MAX_SERIAL_BATCH} chips por guardado` })
+  @IsString({ each: true })
+  @Matches(EPC_PATTERN, { each: true, message: 'Un chip solo puede contener letras y números, sin espacios' })
+  epcs!: string[];
+}

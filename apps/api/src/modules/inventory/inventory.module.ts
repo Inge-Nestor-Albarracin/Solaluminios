@@ -5,11 +5,12 @@ import { InventoryController } from './inventory.controller.js';
 import { InventoryOperationsService } from './inventory-operations.service.js';
 import { InventoryQueriesService } from './inventory-queries.service.js';
 import { InventoryService } from './inventory.service.js';
+import { SerialBatchService } from './serial-batch.service.js';
 import { EpcSerialService } from './epc-serial.service.js';
 
 @Module({
   imports: [DatabaseModule, SupplyModule],
   controllers: [InventoryController],
-  providers: [InventoryService, InventoryQueriesService, InventoryOperationsService, EpcSerialService],
+  providers: [InventoryService, InventoryQueriesService, InventoryOperationsService, EpcSerialService, SerialBatchService],
 })
 export class InventoryModule {}

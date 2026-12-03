@@ -19,6 +19,7 @@ import {
   normalizeEpc,
   type RegisterBundleDto,
 } from './dto/register-bundle.dto.js';
+import { MAX_SERIAL_BATCH } from './dto/serial-batch.dto.js';
 import {
   bundleDetailInclude,
   bundleListInclude,
@@ -169,7 +170,7 @@ export class InventoryService {
     const movements = await this.prisma.inventoryMovement.findMany({
       where: {
         operationKey: {
-          in: Array.from({ length: MAX_BATCH_SIZE }, (_, index) =>
+          in: Array.from({ length: Math.max(MAX_BATCH_SIZE, MAX_SERIAL_BATCH) }, (_, index) =>
             batchMovementKey(operationKey, index),
           ),
         },

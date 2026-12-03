@@ -4536,6 +4536,45 @@ producción.
 - API: `oxlint` (los 2 avisos que ya había), **94/94** unitarias y **313/313**
   e2e (41 archivos).
 
+## Registro masivo de chips serializados por pasillo (03/12/2026)
+
+**Pedido:** con los chips serializados, leer en corto con la pistola, elegir
+el pasillo (y con él la bodega y la sucursal) y registrar todo, sin uno a uno.
+Con la misma «Distancia de lectura» de la lectura masiva.
+
+**Decisiones del usuario:**
+- el tipo de registro se elige una vez por tanda;
+- la llegada es la del chip: el campo es `0` + mes + quincena + año, y se
+  guarda solo el mes y el año;
+- los chips ya registrados solo se informan;
+- se guardan los chips buenos y los demás quedan aparte.
+
+Plan y detalle en `docs/registro-masivo-serializado.md`.
+
+**Cambios:**
+- **Lector** (`epc-serial.ts`): `arrival {month, half, year}` en lugar de
+  `printedOn`. `012126` (diciembre, 1.ª quincena) ya no se rechaza.
+- **API:** `POST /inventory/bundles/serialized-batch` y
+  `SerialBatchService`; la búsqueda de reintentos del lote cubre 200.
+- **Web:**
+  - Lectura masiva → «Registrar tanda en pasillo»;
+  - `chipArrival` en `lib/epc.ts`;
+  - Registrar paquete llena la llegada desde el chip.
+- **Base de datos:** sin migración.
+
+**Pruebas:**
+- unitarias del campo de fecha;
+- `serialized-batch.e2e-spec.ts` (2 casos);
+- API: `oxlint` (los 2 avisos que ya había), **94/94** unitarias y **315/315**
+  e2e (42 archivos);
+- web: `tsc`, `oxlint`, pruebas y `build`.
+
+**Navegador** (cuenta temporal de bodega, ya borrada):
+- se leyeron 5 chips en modo teclado;
+- 3 T094 quedaron registrados en el Pasillo 3 de Bodega Solualuminios;
+- 2 quedaron aparte con su motivo;
+- los paquetes y el lote de prueba se borraron.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

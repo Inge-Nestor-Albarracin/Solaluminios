@@ -83,7 +83,9 @@ export function RegisterBundleView({
   const [catalogLabels, setCatalogLabels] = useState<CatalogLabels>({ family: '', reference: '', finish: '' })
   const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
   const [locationLabel, setLocationLabel] = useState('')
-  const [arrival, setArrival] = useState<ArrivalValue>(EMPTY_ARRIVAL)
+  const [arrival, setArrival] = useState<ArrivalValue>(() =>
+    firstChip ? { precision: 'MONTH', date: '', year: String(firstChip.serial.arrival.year), month: String(firstChip.serial.arrival.month) } : EMPTY_ARRIVAL,
+  )
   const [quantity, setQuantity] = useState(() => (firstChip ? String(firstChip.serial.quantity) : ''))
   // Chip and quantity of an unusually large bundle the user already
   // confirmed once (a typo such as 999999 instead of 99 must be noticed).
@@ -145,6 +147,12 @@ export function RegisterBundleView({
         setSupplierId('')
       }
       setQuantity((current) => current || String(found.serial.quantity))
+      // The container's month and year (the fortnight is not kept).
+      setArrival((current) =>
+        current.precision === 'UNKNOWN'
+          ? { precision: 'MONTH', date: '', year: String(found.serial.arrival.year), month: String(found.serial.arrival.month) }
+          : current,
+      )
     } catch {
       // Without the translation the chip is registered by hand, as before.
       setChipRead(null)

@@ -13,14 +13,18 @@ software no escribe chips: los lee e interpreta.
 ## Formato (confirmado con las lecturas del 01/12/2026)
 
 ```
-00E351 | C1    | B1     | 002 | 011226        | 00003
-REF    | COLOR | ORIGEN | QTY | FECHA DDMMAA  | CONSECUTIVO
-  6    |   2   |   2    |  3  |      6        |      5        = 24 caracteres hexadecimales
+00E351 | C1    | B1     | 002 | 0 11 2 26                   | 00003
+REF    | COLOR | ORIGEN | QTY | 0 + MES + QUINCENA + AÑO    | CONSECUTIVO
+  6    |   2   |   2    |  3  |      6                      |      5        = 24 caracteres hexadecimales
 ```
 
 Es un EPC estándar de 96 bits.
 
 - **QTY:** perfiles por paquete, de la columna PAQ*UNID del packing list.
+- **Fecha (corregido el 03/12/2026):** no es la fecha de impresión. Es la
+  llegada del contenedor: `0` + mes + quincena (1 o 2) + año. `011226` es
+  la 2.ª quincena de noviembre de 2026. Al registrar se guarda solo el mes y
+  el año.
 - **Consecutivo:** empieza en 1 por referencia y color de cada impresión.
 
 Sigue igual en todas las páginas del packing list (dato del usuario).

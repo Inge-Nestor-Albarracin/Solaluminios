@@ -12,6 +12,7 @@ import { ApiError, describeError } from '../api/client'
 import type { Bundle } from '../api/types'
 import { describeChip, type DecodedEpc } from '../lib/epc'
 import { BulkTransferPanel } from '../components/BulkTransferPanel'
+import { SerialBatchPanel } from '../components/SerialBatchPanel'
 import { IconScan } from '../components/icons'
 import { Empty, Field, Kpi, Notice, PageHeader } from '../components/ui'
 import type { TagRead } from '../lib/chafon'
@@ -323,6 +324,17 @@ export function BulkReadView({
       return next
     })
 
+  // After registering a batch: the chips now show their bundle.
+  const registered = (bundles: Bundle[]) =>
+    setChips((previous) => {
+      const next = new Map(previous)
+      for (const bundle of bundles) {
+        const chip = next.get(bundle.epc)
+        if (chip) next.set(bundle.epc, { ...chip, state: 'found', bundle, decoded: undefined })
+      }
+      return next
+    })
+
   const clear = () => {
     buffer.current = []
     setChips(new Map())
@@ -337,6 +349,8 @@ export function BulkReadView({
   const missing = list.filter((chip) => chip.state === 'missing' || chip.state === 'invalid')
   const profiles = found.reduce((sum, chip) => sum + (chip.bundle?.quantity ?? 0), 0)
   const visible = filter === 'found' ? found : filter === 'missing' ? missing : list
+  // Serialized chips not registered yet (for the batch panel).
+  const unregistered = useMemo(() => list.filter((chip) => chip.state === 'missing').map((chip) => ({ epc: chip.epc, decoded: chip.decoded })), [list])
 
   // Grouped by reference + finish: the quick answer to "what did I read?".
   const groups = useMemo(() => {
@@ -361,7 +375,7 @@ export function BulkReadView({
         title="Lectura masiva"
         description={
           operator
-            ? 'Lee muchos paquetes a la vez con la pistola Chafon y ve la referencia de cada chip. Leer no cambia el inventario; después puedes trasladar los paquetes leídos a otra bodega o almacén.'
+            ? 'Lee muchos paquetes a la vez con la pistola Chafon y ve la referencia de cada chip. Leer no cambia el inventario; después puedes trasladar los paquetes leídos o registrar en un pasillo los chips serializados nuevos.'
             : 'Lee muchos paquetes a la vez con la pistola Chafon y ve la referencia de cada chip. Solo consulta: no registra ni cambia el inventario.'
         }
       />
@@ -537,6 +551,15 @@ export function BulkReadView({
           ) : null}
 
           {operator && found.length > 0 ? <BulkTransferPanel bundles={found.map((chip) => chip.bundle!)} onMoved={moved} /> : null}
+          {/* Serialized chips not registered yet: register them in one aisle. */}
+          {operator ? (
+            <SerialBatchPanel
+              chips={unregistered}
+              locked={reader.reading || reader.trigger}
+              navigate={navigate}
+              onSaved={registered}
+            />
+          ) : null}
 
           <div className="tabs bulk-filter" role="tablist" aria-label="Filtrar lecturas">
             {(

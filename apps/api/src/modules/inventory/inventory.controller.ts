@@ -37,6 +37,8 @@ import { EpcSerialService } from './epc-serial.service.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { withAisleRack } from '../locations/aisle-rack.js';
 import { InventoryService } from './inventory.service.js';
+import { SerialBatchService } from './serial-batch.service.js';
+import { SerialBatchDto } from './dto/serial-batch.dto.js';
 
 @Controller('inventory')
 export class InventoryController {
@@ -46,6 +48,7 @@ export class InventoryController {
     private readonly operations: InventoryOperationsService,
     private readonly serial: EpcSerialService,
     private readonly prisma: PrismaService,
+    private readonly serialBatch: SerialBatchService,
   ) {}
 
   // What a serialized chip says (reference, color, origin, profiles per
@@ -67,6 +70,19 @@ export class InventoryController {
 
   // Final save of the registration queue: all bundles or none. 201 when
   // saved now, 200 when a retry with the same key replays the saved result.
+  // A batch of serialized chips read with the handheld, placed in one aisle:
+  // the complete ones are registered together; the rest come back with their
+  // reason (docs/registro-masivo-serializado.md). 201 saved now, 200 replay.
+  @Roles('ADMIN', 'WAREHOUSE')
+  @Post('bundles/serialized-batch')
+  async registerSerialized(
+    @Body() dto: SerialBatchDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return withStatus(response, await this.serialBatch.register(dto, sessionUser(request)));
+  }
+
   @Roles('ADMIN', 'WAREHOUSE')
   @Post('bundles/batch')
   async registerBundles(
