@@ -4639,6 +4639,72 @@ manual de marca.
 - navegador (cuenta temporal de bodega, ya borrada): ni el menú ni el inicio
   muestran Recepción China.
 
+## Manual de Lectura masiva (03/12/2026)
+
+**Pedido:** un manual de la nueva lectura masiva, con pantallazos.
+
+**Archivos:**
+- `docs/manual/manual-lectura-masiva.html` y `Manual-Lectura-Masiva.pdf`
+  (16 páginas, A4, misma plantilla de los manuales de Bodega y Ventas). Cubre:
+  - los tres pasos;
+  - distancia de lectura y modo teclado;
+  - contadores, resumen por referencia y chip por chip;
+  - registrar tanda en pasillo, con la estructura del chip serializado y los
+    motivos de rechazo;
+  - traslado masivo, celular y preguntas frecuentes.
+- `docs/manual/img/lectura-01…13-*.jpg`: 11 pantallazos de computador
+  (1280×800, escala 1,5) y 2 de celular (390×844, escala 2).
+- `docs/manual/README.md`: el manual en la tabla.
+- `herramientas/seed-manual.mjs`: el administrador de demostración se crea con
+  `costAccess`, que ahora piden las compras y los precios.
+
+**Cómo se hizo:**
+- Base local `solaluminios_ensayo_manual` recreada con
+  `herramientas/README.md`, con datos ficticios. Además:
+  - códigos de chip de los colores (C1–C5) cargados por el API, porque la
+    migración de datos corre antes de que el seed cree los colores;
+  - usuarios `andres.rojas` y `paola.herrera`.
+- Lecturas simuladas en modo teclado, 17 chips:
+  - 5 paquetes registrados;
+  - 6 chips 387 Blanco pintura y 4 T094 Negro pintura, serializados de China;
+  - 1 chip de fábrica;
+  - 1 chip con color C9 sin código.
+- Se guardó la tanda (10 paquetes en Bodega 116 · Pasillo 1) y se hizo un
+  traslado de 13 paquetes al Pasillo 2.
+- Al terminar se borraron la base de demostración y `seed-manual.json`, y se
+  detuvieron el API, la web y Edge.
+
+**Pendiente:**
+- pantallazos con la pistola real: conectada, el selector «Distancia de
+  lectura» y una lectura en curso. En el manual están marcados como pendientes.
+- Detalle visual visto en los pantallazos: la tarjeta «Registrar tanda en
+  pasillo» tiene un espacio vacío arriba (margen superior del título
+  `h2.subtitle` dentro de la tarjeta). No se cambió.
+
+## Chip de la SLU82 (04/12/2026)
+
+**Problema:** los chips `000082C1B100801122600001` (SLU82 negro) y
+`000082C2B100801122600004` (SLU82 silver) no se reconocían. Los colores sí
+(C1 = NP, C2 = BM). La referencia no: el lector quita los ceros y busca la
+referencia «82», pero en el catálogo es **SLU82**. Las otras SLU (1101, 1102…)
+están en el catálogo sin «SLU», por eso no fallaban.
+
+**Cambio:**
+- migración de datos `20261204100000_epc_code_slu82`: código de chip `000082`
+  para SLU82, solo si no tiene código y nadie usa `000082`; no sobrescribe
+  nada;
+- `docs/chips-serializados.md`: la fila de SLU82.
+
+**Pruebas (desarrollo):**
+- `prisma migrate deploy` en `solaluminios_dev`: aplicada;
+- `EpcSerialService.decodeMany` sobre la base de desarrollo, solo lectura:
+  - los dos chips dan SLU82, Negro pintura / Blanco mate, China, 8 perfiles,
+    2.ª quincena de noviembre de 2026, sin problemas;
+- SLU82 es un perfil (familia TUBULARES-ALETA), así que entra en la tanda.
+
+**Producción:** entra con el siguiente despliegue (`prisma migrate deploy`).
+Mientras tanto se puede asignar a mano en Administración → Códigos de chip.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

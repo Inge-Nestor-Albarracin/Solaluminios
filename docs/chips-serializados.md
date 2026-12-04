@@ -38,6 +38,7 @@ Solo caben 0-9 y A-F, por eso hay dos casos:
 | A009, A011, A015, A059, A061 | `00A009`… | No: se quitan los ceros a la izquierda |
 | F06 | `000F06` | No |
 | SLU1101, SLU1102… (son la 1101, 1102… del catálogo) | `001101`… | No |
+| SLU82 (en el catálogo se llama SLU82, no 82) | `000082` | **Sí** (migración `20261204100000_epc_code_slu82`) |
 | S351, S369, S391, S463 | `00E351`, `00E369`, `00E391`, `00E463` (la S pasa a E) | **Sí** |
 | T094, T82, T101… (la T pasa a D) | `00D094`, `000D82`, `00D101` | No: el lector lee la D como T |
 | U068, U074, U089… (la U pasa a C) | `00C068`, `00C074`, `00C089` | No: el lector lee la C como U |
