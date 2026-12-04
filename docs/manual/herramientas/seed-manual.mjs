@@ -59,7 +59,8 @@ if (mode === 'base') {
   ]) {
     const password = randomBytes(12).toString('base64url');
     const user = await prisma.user.create({
-      data: { name, email: `${key}@demo.local`, role, defaultInventoryLocationId: loc, passwordHash: await hashPassword(password) },
+      // The demo administrator loads purchases and prices: it needs cost access.
+      data: { name, email: `${key}@demo.local`, role, costAccess: role === 'ADMIN', defaultInventoryLocationId: loc, passwordHash: await hashPassword(password) },
     });
     s.users[key] = { id: user.id, email: user.email, password };
   }

@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Ventas | `manual-ventas.html` | `Manual-Ventas.pdf` |
 | Bodega | `manual-bodega.html` | `Manual-Bodega.pdf` |
+| Lectura masiva | `manual-lectura-masiva.html` | `Manual-Lectura-Masiva.pdf` |
 | Administración | pendiente | |
 
 - `assets/manual.css`: estilos de impresión compartidos.

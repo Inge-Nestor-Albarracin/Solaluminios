@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Manual de usuario · Lectura masiva · Solualuminios</title>
+<link rel="stylesheet" href="assets/manual.css">
+<style>
+  @page { size: A4; margin: 16mm 16mm 18mm; @bottom-left { content: 'Manual de usuario · Lectura masiva'; font: 8pt 'Nunito Sans', sans-serif; color: #5b6684; } @bottom-right { content: 'Página ' counter(page) ' de ' counter(pages); font: 8pt 'Nunito Sans', sans-serif; color: #5b6684; } }
+  @page :first { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+  .chip-parts td, .chip-parts th { text-align: center; }
+  .chip-parts code { font-size: 10.5pt; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <img class="logo" src="assets/logo-negativo.svg" alt="WeTracking · Soluciones Integrales">
+  <p class="kicker">Manual de usuario</p>
+  <h1>Lectura masiva</h1>
+  <p class="subtitle">Solualuminios · Inventario de perfiles. Leer muchos paquetes a la vez, registrar una tanda de chips serializados en un pasillo y trasladar lo leído.</p>
+  <div class="meta">
+    <strong>Versión 1</strong> · Diciembre de 2026<br>
+    Para los roles <strong>Bodega</strong> y <strong>Administración</strong> (y Ventas, solo para consultar)<br>
+    Las personas, ubicaciones y paquetes de los pantallazos son de ejemplo.
+  </div>
+</section>
+
+<nav class="toc">
+  <h1>Contenido</h1>
+  <ol>
+    <li><a href="#c1">Antes de empezar</a>
+      <ol><li>Para qué sirve</li><li>Quién puede usarla</li><li>Dónde está</li></ol></li>
+    <li><a href="#c2">Los tres pasos</a>
+      <ol><li>Prepara la pistola</li><li>Lee los paquetes</li><li>Elige qué hacer</li></ol></li>
+    <li><a href="#c3">Entender lo leído</a>
+      <ol><li>Los contadores</li><li>Lo que leíste, por referencia</li><li>Chip por chip</li></ol></li>
+    <li><a href="#c4">Registrar tanda en pasillo</a>
+      <ol><li>Qué es un chip serializado</li><li>Registrar la tanda</li><li>Chips que no se registran solos</li></ol></li>
+    <li><a href="#c5">Trasladar los paquetes leídos</a></li>
+    <li><a href="#c6">En el celular</a></li>
+    <li><a href="#c7">Preguntas frecuentes</a></li>
+  </ol>
+</nav>
+
+<!-- 1 ------------------------------------------------------------------- -->
+<h1 class="chapter" id="c1"><span class="num">1</span>Antes de empezar</h1>
+
+<h2>1.1 Para qué sirve</h2>
+<p><span class="ui">Lectura masiva</span> lee con la pistola RFID muchos paquetes de una vez y te dice qué es cada uno: referencia, color, perfiles y ubicación. <strong>Leer no cambia el inventario.</strong> Después decides qué hacer con lo leído:</p>
+<ul>
+  <li><strong>Trasladar</strong> los paquetes que ya están en el inventario a otra bodega, pasillo o almacén.</li>
+  <li><strong>Registrar tanda en pasillo</strong>: guardar de una vez los chips serializados nuevos, sin registrarlos uno por uno.</li>
+  <li><strong>Nada</strong>: si solo querías saber qué hay en un pasillo, cierra la pantalla. No queda ningún cambio.</li>
+</ul>
+
+<h2>1.2 Quién puede usarla</h2>
+<table>
+  <tr><th>Rol</th><th>Qué puede hacer</th></tr>
+  <tr><td><strong>Bodega</strong> y <strong>Administración</strong></td><td>Leer, trasladar los paquetes leídos y registrar tandas de chips serializados.</td></tr>
+  <tr><td><strong>Ventas</strong></td><td>Solo leer y consultar. No registra ni cambia el inventario.</td></tr>
+</table>
+
+<h2>1.3 Dónde está</h2>
+<p>En el computador, en el menú de la izquierda: <span class="ui">Lectura masiva</span>. En el celular se abre desde <span class="ui">Inicio</span> (capítulo 6).</p>
+<p>Arriba de la pantalla verás <strong>tres pasos</strong>. El paso en el que estás tiene borde azul y número oscuro; los que ya hiciste muestran un ✓.</p>
+<figure><img src="img/lectura-01-inicio.jpg" alt=""><figcaption>Lectura masiva al abrirla: el paso 1 «Prepara la pistola» está activo.</figcaption></figure>
+
+<!-- 2 ------------------------------------------------------------------- -->
+<h1 class="chapter" id="c2"><span class="num">2</span>Los tres pasos</h1>
+
+<h2>2.1 Paso 1: Prepara la pistola</h2>
+<p>La pistola Chafon (H100, H102 o H103) se conecta por <strong>Bluetooth</strong>, en modo transparente.</p>
+<ol class="steps">
+  <li>Enciende la pistola y presiona <span class="ui">Conectar lector Bluetooth</span>.</li>
+  <li>El navegador muestra la lista de equipos: elige la pistola y confirma.</li>
+  <li>Cuando conecta, el punto del lector se enciende y aparece el nombre de la pistola. La próxima vez basta con <span class="ui">Reconectar</span>.</li>
+  <li>Elige la <strong>Distancia de lectura</strong>:
+    <ul>
+      <li><strong>Corta</strong> (solo lo cercano): para leer un solo paquete o una tanda sin captar los vecinos. Es la recomendada para <strong>registrar tandas</strong>.</li>
+      <li><strong>Media</strong>: uso general.</li>
+      <li><strong>Larga</strong> (máximo alcance): para leer todo un pasillo.</li>
+    </ul>
+    Con <strong>Ajuste fino</strong> puedes elegir un valor intermedio y aplicarlo. La distancia queda guardada en la pistola.</li>
+</ol>
+<div class="box tip"><span class="title">Menos distancia, menos errores</span><p>Con distancia larga la pistola también lee los paquetes del pasillo vecino. Si vas a registrar o trasladar solo lo que tienes enfrente, usa <strong>Corta</strong>.</p></div>
+<div class="pending"><strong>Pantallazos pendientes (lector real)</strong>La pistola conectada, con el selector «Distancia de lectura» (Corta, Media, Larga y Ajuste fino) y una lectura en curso.</div>
+
+<h3>Sin Bluetooth: modo teclado o código manual</h3>
+<p>Si la pistola está en <strong>modo teclado (HID)</strong>, o el navegador no tiene Bluetooth, abre <span class="ui">Modo teclado o código manual</span> y deja el cursor en <strong>Código del chip</strong>: cada chip leído se agrega solo. También puedes <strong>pegar varios códigos</strong> a la vez (separados por espacios, comas o saltos de línea).</p>
+<figure class="short"><img src="img/lectura-02-modo-teclado.jpg" alt=""><figcaption>El lector, con el modo teclado abierto.</figcaption></figure>
+<div class="box note"><span class="title">Navegador</span><p>El Bluetooth funciona en <strong>Chrome</strong> (Android o computador). En otros navegadores, usa el modo teclado.</p></div>
+
+<h2>2.2 Paso 2: Lee los paquetes</h2>
+<ol class="steps">
+  <li>Aprieta el gatillo de la pistola cerca de los paquetes, o presiona <span class="ui">Iniciar lectura</span>.</li>
+  <li>Pasa la pistola despacio por la tanda. Cada chip aparece <strong>una sola vez</strong>, aunque la pistola lo lea muchas veces.</li>
+  <li>Suelta el gatillo o presiona <span class="ui">Detener lectura</span> cuando termines.</li>
+</ol>
+<p>Mientras lees, el sistema consulta cada chip y lo clasifica en <strong>registrado</strong> (ya es un paquete del inventario) o <strong>no registrado</strong>.</p>
+
+<h2>2.3 Paso 3: Elige qué hacer</h2>
+<p>Con lo leído en pantalla, el paso 3 queda activo. Baja hasta <strong>¿Qué quieres hacer con lo leído?</strong>:</p>
+<ul>
+  <li><strong>Trasladar los paquetes leídos</strong> aparece si hay paquetes registrados (capítulo 5).</li>
+  <li><strong>Registrar tanda en pasillo</strong> aparece si hay chips no registrados (capítulo 4).</li>
+</ul>
+<figure class="short"><img src="img/lectura-05-que-hacer.jpg" alt=""><figcaption>Las dos acciones: trasladar los 5 paquetes registrados o registrar los chips serializados nuevos.</figcaption></figure>
+
+<!-- 3 ------------------------------------------------------------------- -->
+<h1 class="chapter" id="c3"><span class="num">3</span>Entender lo leído</h1>
+
+<h2>3.1 Los contadores</h2>
+<ul>
+  <li><strong>Chips leídos</strong>: cuántos chips distintos leyó la pistola (sin repetir).</li>
+  <li><strong>Registrados</strong>: cuántos son paquetes del inventario, con el total de perfiles.</li>
+  <li><strong>No registrados</strong>: chips que todavía no tienen paquete.</li>
+</ul>
+<figure><img src="img/lectura-03-leidos.jpg" alt=""><figcaption>17 chips leídos: 5 paquetes registrados (138 perfiles) y 12 chips sin paquete. Los pasos 1 y 2 ya tienen ✓.</figcaption></figure>
+
+<h2>3.2 Lo que leíste, por referencia</h2>
+<p>Es la respuesta rápida a «¿qué hay aquí?»: los paquetes registrados agrupados por <strong>referencia y color</strong>, con cuántos paquetes y cuántos perfiles hay de cada uno.</p>
+<figure><img src="img/lectura-04-resumen.jpg" alt=""><figcaption>Resumen de los paquetes registrados, por referencia y color.</figcaption></figure>
+
+<h2>3.3 Chip por chip</h2>
+<p>Al final está la lista de todos los chips, del más reciente al más antiguo. Cada renglón muestra:</p>
+<ul>
+  <li><strong>Registrado:</strong> el código del chip (tócalo para abrir el paquete), la referencia, el color, la ubicación y los perfiles.</li>
+  <li><strong>No registrado:</strong> la etiqueta <span class="badge info">No registrado</span>. Si el chip es serializado, también dice lo que trae grabado (referencia, color, origen, perfiles y llegada). El botón <span class="ui">Registrar</span> lo lleva a Registrar paquete.</li>
+  <li>Cuántas veces lo vio la pistola (<strong>1×</strong>, <strong>5×</strong>…).</li>
+</ul>
+<figure><img src="img/lectura-08-chip-por-chip.jpg" alt=""><figcaption>La lista de chips. El renglón gris es un chip no registrado.</figcaption></figure>
+<p>Usa los filtros <span class="ui">Todos</span>, <span class="ui">Registrados</span> y <span class="ui">No registrados</span> para ver solo una parte.</p>
+<ul>
+  <li><span class="ui">Quitar</span> saca un chip de la lista. Sirve si leíste un paquete vecino por error, para que no entre en el traslado ni en la tanda.</li>
+  <li><span class="ui">Limpiar lista</span> borra todas las lecturas de la pantalla (pide confirmación). No cambia el inventario.</li>
+</ul>
+<figure class="short"><img src="img/lectura-09-no-registrados.jpg" alt=""><figcaption>Filtro «No registrados»: los dos chips que no se pudieron registrar solos.</figcaption></figure>
+<div class="box note"><span class="title">Las lecturas se conservan</span><p>Si abres un paquete desde la lista y vuelves, la lectura sigue ahí. Se borra con <span class="ui">Limpiar lista</span> o al cerrar sesión.</p></div>
+
+<!-- 4 ------------------------------------------------------------------- -->
+<h1 class="chapter" id="c4"><span class="num">4</span>Registrar tanda en pasillo</h1>
+<p>Sirve para registrar de una vez los <strong>chips serializados</strong> que aún no están en el inventario: lees la tanda, eliges el pasillo y el tipo una sola vez, y guardas. <strong>Los paquetes ya registrados no se tocan</strong>: no se mueven ni suman stock.</p>
+
+<h2>4.1 Qué es un chip serializado</h2>
+<p>Es un chip remarcado desde la lista de empaque. Su código de 24 caracteres ya dice qué es el paquete:</p>
+<table class="chip-parts">
+  <tr><th>Referencia</th><th>Color</th><th>Origen</th><th>Perfiles</th><th>Llegada</th><th>Consecutivo</th></tr>
+  <tr><td><code>000387</code></td><td><code>C3</code></td><td><code>B1</code></td><td><code>024</code></td><td><code>011226</code></td><td><code>00001</code></td></tr>
+  <tr><td>387</td><td>Blanco pintura</td><td>China</td><td>24 por paquete</td><td>0 + mes 11 + quincena 2 + año 26</td><td>n.º 1</td></tr>
+</table>
+<ul>
+  <li>La <strong>llegada</strong> es la del contenedor (mes y quincena), no la fecha de impresión. <code>011226</code> es la 2.ª quincena de noviembre de 2026. En el paquete se guardan <strong>el mes y el año</strong>; la quincena no se guarda.</li>
+  <li>En la referencia, la <strong>T</strong> se escribe <strong>D</strong> y la <strong>U</strong> se escribe <strong>C</strong>: <code>00D094</code> es la T094.</li>
+  <li>Los códigos de color, origen y referencia se traducen con las tablas de <strong>Administración → Códigos de chip</strong>.</li>
+</ul>
+<p>Un chip <strong>de fábrica</strong> (sin esta forma) no dice qué es: se registra a mano.</p>
+
+<h2>4.2 Registrar la tanda</h2>
+<ol class="steps">
+  <li>Pon la <strong>distancia de lectura en Corta</strong> y lee solo los paquetes de la tanda.</li>
+  <li>En <strong>Registrar tanda en pasillo</strong>, en <strong>¿Dónde quedan?</strong>, elige la <strong>sucursal</strong>, la <strong>bodega</strong> y el <strong>pasillo</strong>. En un almacén no hay pasillo.</li>
+  <li>En <strong>¿Qué es?</strong>, elige <span class="ui">Inventario inicial</span> (lo que ya estaba en bodega) o <span class="ui">Entrada nueva</span> (material que acaba de llegar). Se elige una vez para toda la tanda.</li>
+  <li>Revisa <strong>Listos para registrar</strong>: paquetes y perfiles por referencia y color, con su llegada.</li>
+  <li>Detén la lectura y presiona <span class="ui">Registrar N paquetes (N perfiles)</span>.</li>
+</ol>
+<figure class="short"><img src="img/lectura-06-tanda-lista.jpg" alt=""><figcaption>Tanda lista: Bodega 116, pasillo 1, inventario inicial. Se registrarán 10 paquetes (176 perfiles); 2 chips quedan aparte.</figcaption></figure>
+<div class="box warn"><span class="title">Si el botón está gris</span><p>Debajo dice qué falta: «elige la bodega y el pasillo», «elige si es inventario inicial o entrada nueva» o «detén la lectura».</p></div>
+<p>Al guardar aparece cuántos paquetes se registraron y dónde. Esos chips pasan a <strong>Registrados</strong> en la lista y los contadores se actualizan.</p>
+<figure class="short"><img src="img/lectura-07-tanda-guardada.jpg" alt=""><figcaption>Tanda guardada: 10 paquetes en Sede principal · Bodega 116 · Pasillo 1.</figcaption></figure>
+<div class="box tip"><span class="title">Tandas grandes</span><p>Puedes leer hasta 3.000 chips. La pantalla guarda de a 200 sin que tengas que hacer nada. Si se corta la conexión, presiona de nuevo el botón: lo que ya se guardó no se duplica.</p></div>
+
+<h2>4.3 Chips que no se registran solos</h2>
+<p>Debajo del botón, en <strong>«N chips no se registran solos»</strong>, quedan los chips que no se pueden registrar en la tanda. Cada uno muestra su motivo y el botón <span class="ui">Registrar a mano</span>, que abre Registrar paquete con el chip ya leído. <strong>Los buenos se guardan igual</strong>; estos quedan para después.</p>
+<table>
+  <tr><th>Motivo</th><th>Qué hacer</th></tr>
+  <tr><td>No es un chip serializado (de fábrica o mal grabado)</td><td>Regístralo a mano.</td></tr>
+  <tr><td>La referencia, el color o el origen del chip no está en la tabla de códigos de chip</td><td>Avisa al administrador para que agregue el código en Códigos de chip, o regístralo a mano.</td></tr>
+  <tr><td>Material nacional</td><td>Regístralo a mano para elegir el proveedor.</td></tr>
+  <tr><td>La referencia o el color está inactivo en el catálogo</td><td>Avisa al administrador.</td></tr>
+  <tr><td>Es un accesorio</td><td>Va en su canasta de la bodega de accesorios, no en un pasillo de perfiles.</td></tr>
+  <tr><td>La llegada del chip es futura</td><td>Regístralo cuando el material llegue.</td></tr>
+  <tr><td>Tiene prerregistro de China pendiente</td><td>Avisa al administrador.</td></tr>
+</table>
+
+<!-- 5 ------------------------------------------------------------------- -->
+<h1 class="chapter" id="c5"><span class="num">5</span>Trasladar los paquetes leídos</h1>
+<p>Con <span class="ui">Trasladar paquetes</span> mueves de una vez todos los paquetes <strong>registrados</strong> de la lista a otra bodega, pasillo o almacén.</p>
+<ol class="steps">
+  <li>Si leíste un paquete vecino por error, quítalo de la lista con <span class="ui">Quitar</span>.</li>
+  <li>Presiona <span class="ui">Trasladar paquetes</span>.</li>
+  <li>Elige la <strong>sucursal</strong>, la <strong>bodega o almacén destino</strong> y el <strong>pasillo destino</strong>. Si quieres, escribe el <strong>motivo o la remisión</strong>.</li>
+  <li>Revisa el total. Los paquetes que ya están en el destino no se incluyen.</li>
+  <li>Presiona <span class="ui">Revisar traslado</span> y luego <span class="ui">Confirmar traslado</span>.</li>
+</ol>
+<figure class="short"><img src="img/lectura-10-traslado.jpg" alt=""><figcaption>Revisión del traslado: 13 paquetes (254 perfiles) al pasillo 2; 2 ya estaban ahí.</figcaption></figure>
+<div class="box warn"><span class="title">Todo o nada</span><p>Si un paquete no se puede mover, no se mueve ninguno. Corrige o quita ese paquete y vuelve a intentarlo.</p></div>
+<figure class="short"><img src="img/lectura-11-traslado-hecho.jpg" alt=""><figcaption>Traslado hecho. La lista muestra la nueva ubicación de cada paquete.</figcaption></figure>
+<div class="box tip"><span class="title">A un almacén</span><p>Si trasladas a un <strong>almacén</strong>, los paquetes quedan abiertos y sus perfiles quedan sueltos para la venta.</p></div>
+
+<!-- 6 ------------------------------------------------------------------- -->
+<h1 class="chapter" id="c6"><span class="num">6</span>En el celular</h1>
+<p>En el celular, abre <span class="ui">Inicio</span> y toca <span class="ui">Lectura masiva</span>. La pantalla es la misma, en una columna: arriba los tres pasos y el lector, abajo lo leído. Para conectar la pistola por Bluetooth usa <strong>Chrome</strong> en Android.</p>
+<div class="duo">
+  <figure class="phone"><img src="img/lectura-12-celular.jpg" alt=""><figcaption>Los tres pasos y el lector en el celular.</figcaption></figure>
+  <figure class="phone"><img src="img/lectura-13-celular-lista.jpg" alt=""><figcaption>Chip por chip en el celular.</figcaption></figure>
+</div>
+<div class="box note"><span class="title">No recargues mientras lees</span><p>Recargar la página corta la conexión Bluetooth y cierra la sesión. Si la app pide actualizarse mientras la pistola está conectada, termina la lectura primero.</p></div>
+
+<!-- 7 ------------------------------------------------------------------- -->
+<h1 class="chapter" id="c7"><span class="num">7</span>Preguntas frecuentes</h1>
+<dl class="faq">
+  <dt>¿Leer cambia el inventario?</dt>
+  <dd>No. Solo cambian el inventario <strong>Registrar</strong> (la tanda) y <strong>Confirmar traslado</strong>.</dd>
+  <dt>La pistola leyó paquetes del pasillo de al lado.</dt>
+  <dd>Baja la distancia a <strong>Corta</strong> y quita esos chips de la lista con «Quitar».</dd>
+  <dt>Un chip que ya estaba registrado apareció en la tanda.</dt>
+  <dd>No pasa nada: los registrados no se mueven ni suman stock. Si cambió de lugar, haz un traslado.</dd>
+  <dt>¿Inventario inicial o entrada nueva?</dt>
+  <dd>Inventario inicial: el material ya estaba en bodega. Entrada nueva: acaba de llegar.</dd>
+  <dt>El paquete quedó con llegada «noviembre de 2026», sin día.</dt>
+  <dd>Es correcto: el chip solo trae el mes y la quincena del contenedor, y se guardan el mes y el año.</dd>
+  <dt>Un chip dice «faltan códigos de chip».</dt>
+  <dd>Su color, referencia u origen no está en la tabla de Códigos de chip. Avisa al administrador o regístralo a mano.</dd>
+  <dt>No aparece el botón «Conectar lector Bluetooth».</dt>
+  <dd>El navegador no tiene Bluetooth. Usa Chrome, o el modo teclado.</dd>
+  <dt>Soy de Ventas y no veo «¿Qué quieres hacer con lo leído?».</dt>
+  <dd>Tu rol solo consulta. Pide a Bodega que haga el traslado o el registro.</dd>
+</dl>
+
+</body>
+</html>
