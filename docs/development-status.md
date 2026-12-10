@@ -4844,7 +4844,13 @@ Diseño y reglas en `docs/packing-list.md`.
 - **API:** `build`, `oxlint` sin avisos nuevos y **102/102** unitarias
   (8 nuevas en `packing-list.spec.ts`);
 - **e2e:** `test/packing-lists.e2e-spec.ts` con 3 casos (comparación,
-  reemplazo, archivos malos, roles y quitar), que pasaron solos;
+  reemplazo, archivos malos, roles y quitar).
+  - **Suite completa:** **318/318** (43 archivos) con `pnpm test:e2e
+    --maxWorkers=2`.
+  - **Con el paralelismo por defecto:** dos corridas fallaron por *timeouts*
+    de conexión a PostgreSQL (503 y «Connection terminated»), con el API y
+    la web de prueba abiertos y también sin ellos. Los mismos archivos
+    pasan solos. Es carga del equipo, no del código.
 - **Web:** `tsc`, `oxlint`, pruebas y `build`.
 
 **Límites:**
