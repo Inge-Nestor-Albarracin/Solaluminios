@@ -5,10 +5,10 @@ import type { View } from '../views/navigation'
 // API still apply after login.
 export type LaunchView = Exclude<
   View['name'],
-  'bundle' | 'quote' | 'order' | 'dispatch' | 'request' | 'requests' | 'billing' | 'basket' | 'basketNew' | 'voucher' | 'voucherNew' | 'return' | 'returnNew' | 'password'
+  'bundle' | 'quote' | 'order' | 'dispatch' | 'request' | 'requests' | 'billing' | 'basket' | 'basketNew' | 'voucher' | 'voucherNew' | 'return' | 'returnNew' | 'password' | 'packingList'
 >
 
-const ALLOWED = new Set<LaunchView>(['home', 'register', 'lookup', 'bulk', 'bundles', 'summary', 'tasks', 'admin', 'receive', 'sales', 'dispatches', 'accessories', 'vouchers'])
+const ALLOWED = new Set<LaunchView>(['home', 'register', 'lookup', 'bulk', 'packingLists', 'bundles', 'summary', 'tasks', 'admin', 'receive', 'sales', 'dispatches', 'accessories', 'vouchers'])
 
 export function parseView(value: unknown): LaunchView | null {
   return typeof value === 'string' && ALLOWED.has(value as LaunchView) ? (value as LaunchView) : null
@@ -44,6 +44,39 @@ export function takeLaunchView(): LaunchView | null {
   const view = pending
   pending = null
   return view
+}
+
+// Last section opened in this tab, per user (sessionStorage), so a reload
+// stays where the person was instead of going back to Inicio. Details
+// (a bundle, a quote…) are not launch views: the section that holds them is
+// kept. Another user in the same tab never inherits it.
+const LAST_VIEW_KEY = 'solaluminios.view.v1'
+
+export function rememberView(userId: string, name: string) {
+  const view = parseView(name)
+  if (!view || !userId) return
+  try {
+    window.sessionStorage.setItem(LAST_VIEW_KEY, JSON.stringify({ userId, view }))
+  } catch {
+    // Without storage a reload simply opens Inicio.
+  }
+}
+
+export function lastView(userId: string): LaunchView | null {
+  try {
+    const data = JSON.parse(window.sessionStorage.getItem(LAST_VIEW_KEY) ?? 'null') as { userId?: unknown; view?: unknown } | null
+    return data?.userId === userId ? parseView(data.view) : null
+  } catch {
+    return null
+  }
+}
+
+export function forgetView() {
+  try {
+    window.sessionStorage.removeItem(LAST_VIEW_KEY)
+  } catch {
+    // Nothing stored.
+  }
 }
 
 export function onOpenView(listener: (view: LaunchView) => void): () => void {

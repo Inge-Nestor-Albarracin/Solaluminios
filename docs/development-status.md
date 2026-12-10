@@ -4705,6 +4705,155 @@ están en el catálogo sin «SLU», por eso no fallaban.
 **Producción:** entra con el siguiente despliegue (`prisma migrate deploy`).
 Mientras tanto se puede asignar a mano en Administración → Códigos de chip.
 
+## Recargar la página ya no cierra la sesión (07/12/2026)
+
+**Pedido:** que recargar no saque de la sesión, porque molestaba a los
+clientes, y revisar posibles fallas alrededor de esto.
+
+**Cambios (solo web; API, JWT y permisos sin cambios):**
+- `session/storage.ts` (nuevo): la sesión (token, usuario y vencimiento) se
+  guarda en el **`sessionStorage` de la pestaña**.
+  - Recargar o actualizar la app la conserva.
+  - Cerrar la pestaña o la app, «Salir», un 401 o la hora del token la
+    terminan.
+  - No se restaura una sesión vencida, a punto de vencer (menos de 15 s) o
+    dañada; la vencida avisa «Tu sesión venció».
+  - Si el navegador no deja guardar, funciona como antes (en memoria).
+- `SessionProvider.tsx`:
+  - restaura la sesión antes del primer render, sin parpadeo del ingreso;
+  - pregunta a `/auth/me` quién es el usuario y actualiza rol, acceso a
+    costos, ubicación y cambio de clave pendiente;
+  - un 401 (usuario desactivado, clave cambiada, token inválido) lleva al
+    ingreso con aviso; sin conexión se conserva la sesión.
+- `pwa/launchView.ts` y `App.tsx`: al recargar se vuelve a la **misma
+  sección** (por usuario y pestaña); «Salir» la olvida.
+- `LoginView.tsx`: «Si recargas la página sigues dentro. Al cerrar la pestaña
+  o la aplicación, o después de una hora, tendrás que ingresar de nuevo.»
+- Manuales de Bodega, Ventas y Lectura masiva (HTML y PDF), su README y
+  `project-context.md`: el texto sobre recargar.
+
+**Pruebas:**
+- web: `tsc`, `oxlint`, `pnpm test` (chafon 7/7, numbers 33/33, nuevo
+  `session.test.mts` 7/7) y `build`;
+- navegador (cuenta temporal `prueba.bodega` en desarrollo, ya borrada):
+  1. recargar en Lectura masiva sigue dentro y en Lectura masiva;
+  2. rol cambiado a mano en el almacenamiento: `/auth/me` lo corrige a Bodega;
+  3. token dañado: vuelve al ingreso con aviso y borra lo guardado;
+  4. sesión vencida: vuelve al ingreso con «Tu sesión venció»;
+  5. «Salir» y recargar: queda en el ingreso, sin nada guardado.
+
+**Revisado y no cambiado (para decidir):**
+- **La hora del token:** a la hora se sale aunque se esté trabajando. No hay
+  refresh token; cambiarlo toca el API.
+- **Recargar sigue perdiendo** la lectura masiva en pantalla y la conexión
+  Bluetooth. La lista por guardar de Registrar sí se conserva. F5 no avisa;
+  solo la actualización de la app avisa.
+- **Rol cambiado por un administrador** mientras la persona trabaja: tras
+  recargar, durante un instante la pantalla usa el rol anterior hasta que
+  responde `/auth/me`. El API bloquea igual; puede verse un 403 suelto.
+- **Pestaña duplicada:** copia la sesión. «Salir» en una no cierra la otra:
+  el token sigue válido hasta su hora, como antes, porque el API no revoca
+  tokens al salir.
+- **Navegadores que restauran pestañas al reabrirse** pueden restaurar la
+  sesión si no ha pasado la hora.
+
+## Pruebas de teclados en celular (07/12/2026)
+
+**Pedido:** probar y analizar cómo se comportan los teclados en los celulares.
+
+**Resultado:** `docs/teclados-celular.md`. Solo análisis, sin cambios de
+código.
+
+**Cómo se probó:**
+- inventario de 150 campos;
+- Edge emulando Android (390×844, toque) con teclas reales por DevTools,
+  incluida la pistola HID (chip + Enter);
+- teclado abierto simulado con 500 px de alto;
+- cuentas temporales `prueba.bodega` y `prueba.admin` en desarrollo, ya
+  borradas. Ningún paquete se guardó: se verificó en la base.
+
+**Principales hallazgos:**
+- 97 de 99 campos con letra de menos de 16 px: zoom al tocarlos en iPhone;
+- con el teclado abierto, la barra superior, el aviso «sin guardar» y la
+  barra de abajo dejan poco espacio;
+- Android oculta el teclado en pantalla cuando la pistola está en modo HID;
+- `autoFocus` abre el teclado al entrar a Consultar chip y a otras
+  pantallas;
+- ningún campo tiene `enterKeyHint`.
+
+Los flujos con la pistola HID (Consultar, Registrar y Lectura masiva)
+funcionan bien. No se probó en un celular real.
+
+## Packing list del contenedor contra los chips leídos (10/12/2026)
+
+**Pedido:** subir el Excel del packing list al llegar el contenedor, leer los
+chips los días siguientes y comparar lo que hay con lo que debería haber.
+Diseño y reglas en `docs/packing-list.md`.
+
+**Decisión de diseño:**
+- **Cómo se une con los paquetes:** por la quincena de llegada grabada en el
+  chip (`0` + mes + quincena + año). No hace falta enlazar cada paquete a mano.
+- **Una quincena, un packing list:** subir otro pide reemplazarlo.
+- **No suma inventario:** solo guarda lo esperado. El documento de contexto lo
+  tenía como fase 2 («cargamentos esperados»); el usuario lo pidió
+  explícitamente.
+
+**Migración `20261210100000_packing_lists`** (aditiva, 41 migraciones):
+- tablas `packing_lists` y `packing_list_lines`, con CHECK de la llegada;
+- aplicada en `solaluminios_dev` y en la base de pruebas e2e.
+- **En producción:** `prisma migrate deploy` al desplegar.
+
+**API** (módulo `packing-lists`, ADMIN y WAREHOUSE; quitar solo ADMIN):
+- `GET /packing-lists`, `POST /packing-lists` (multipart con el .xlsx),
+  `GET /packing-lists/:id` y `POST /packing-lists/:id/remove`;
+- lector del Excel por títulos de columna (`packing-list-excel.ts`) y
+  comparación pura (`packing-list-compare.ts`).
+
+**Web:**
+- **Inventario → «Packing list»:** menú lateral y mosaico de Inicio, para
+  administrador y bodega;
+- **Subir:** Excel, nombre y llegada (muestra cómo se ve en el chip);
+- **Detalle:** totales, pestañas Faltan / Sobran / Completos / Todo, tamaños
+  `16×6 + 1×5` y n.º de chip que faltan;
+- **Cliente API:** `apiRequest` acepta `FormData` (sin `Content-Type` JSON).
+
+**Con el Excel real** (`PACKING CONTENEDOR NOVIEMBRE 2.xlsx`):
+- 160 filas, sin avisos: todas las cantidades totales cuadran;
+- todas las referencias y colores se reconocen, incluidos SLU391 → 391,
+  S391, SLU82, 3771, T y U, y P.Negra;
+- esperado: 1.289 paquetes y 14.571 perfiles.
+
+**Prueba en navegador** (5174 contra 3101, base de desarrollo):
+- **Datos de prueba:** cuenta temporal `prueba.bodega` y 46 chips de prueba de
+  `011226` registrados por lectura masiva (3771 NP completo, 20 de 23 SLU1101
+  Silver, 4 de 6 S391 NP, A009 Silver con un paquete de 33 en vez de 34 y un
+  3771 Crudo que no está en el packing list).
+- **Resultado:** 46 registrados, 1.245 faltan y 2 sobran.
+  - 3771 NP completo;
+  - S391: faltan 1×8 + 1×5, «Chips n.º 5, 6»;
+  - 1101: faltan 3×8, «Chips n.º 21, 22, 23»;
+  - A009 BM: «Otros tamaños»;
+  - 3771 CR: «No está en el packing».
+- **Reemplazo:** subir de nuevo la misma quincena pidió confirmación y
+  reemplazó.
+- **Limpieza** por EPC exacto y en una transacción: 46 movimientos, 46
+  paquetes, 5 lotes creados por la cuenta temporal, el packing list y la
+  cuenta. Verificado: 0 paquetes `011226` y 0 packing lists.
+
+**Pruebas:**
+- **API:** `build`, `oxlint` sin avisos nuevos y **102/102** unitarias
+  (8 nuevas en `packing-list.spec.ts`);
+- **e2e:** `test/packing-lists.e2e-spec.ts` con 3 casos (comparación,
+  reemplazo, archivos malos, roles y quitar), que pasaron solos;
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**Límites:**
+- los chips registrados a mano (de fábrica o dañados) no cuentan, porque no
+  dicen su quincena;
+- dos contenedores en la misma quincena se suben como un solo Excel;
+- los n.º de chip que faltan solo se muestran si los consecutivos leídos están
+  entre 1 y el total esperado.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

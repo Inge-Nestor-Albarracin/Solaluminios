@@ -78,7 +78,8 @@ bash $H/m.sh quit
 - **En celular:** `viewport` con `{"width":390,"height":844,"scale":2,"mobile":true}`.
 - **Columnas fijas o paneles laterales:** captura la ventana completa en vez de
   un elemento.
-- **Navegación:** al recargar o ir a otra dirección la app cierra la sesión.
+- **Navegación:** al recargar (o `goto` a la misma app) se conservan la
+  sesión y la sección de la pestaña, hasta que venza la hora del token.
   Navega con el menú (`m.nav`).
 
 Copia los pantallazos elegidos de `out/` a `docs/manual/img/` y genera el PDF

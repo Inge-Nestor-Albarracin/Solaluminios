@@ -46,6 +46,7 @@ bodega y almacén.
 | **Notificaciones** | App instalable (PWA) con Web Push: tareas, despachos, solicitudes, aprobaciones, facturación. |
 | **Exportación** | Excel de ventas para comisiones, solo administrador: hojas Órdenes, Renglones y Resumen, con las canceladas en rojo. |
 | **Lectores fijos** | Sesiones de lector de portal y simulador. Fase 1: no hay lectura continua ni movimientos automáticos. |
+| **Packing list** | Bodega sube el Excel del contenedor con su quincena de llegada; después de leer los chips ve qué falta y qué sobra por referencia, color y tamaño de paquete. No suma inventario (`docs/packing-list.md`). |
 | **China** | Prerregistro de paquetes por el operador en China y recepción en bodega. **Por decisión del usuario no se documenta en los manuales**, porque su uso no es seguro. |
 
 ## 3. Roles
@@ -127,7 +128,8 @@ El navegador nunca se conecta a la base.
   - `sales` (clientes, cotizaciones, órdenes, reservas, facturación,
     exportación);
   - `dispatch`, `material-requests`, `tasks`;
-  - `notifications` (outbox), `push`, `readers`.
+  - `notifications` (outbox), `push`, `readers`;
+  - `packing-lists` (packing list del contenedor contra los chips registrados).
 - **Base de datos:** acceso único por `PrismaService` en
   `src/infrastructure/database`.
 - **Prisma:**
@@ -144,7 +146,8 @@ El navegador nunca se conecta a la base.
     clave inicial y se cambia obligatoriamente en el primer ingreso; registro
     de ingresos (`docs/usuarios-y-contrasenas.md`);
   - sin registro público ni recuperación de contraseña;
-  - al recargar la página se vuelve a ingresar.
+  - la sesión se guarda en `sessionStorage` de la pestaña: recargar no la
+    cierra; cerrar la pestaña o la app, salir o la hora del token sí.
 - **Modelo:** 43 modelos en `apps/api/prisma/schema.prisma`, entre ellos
   Branch, InventoryLocation (tabla `warehouses`), Aisle (columna
   `warehouseId`), Rack, ProductFamily, Reference, Finish, Bundle,

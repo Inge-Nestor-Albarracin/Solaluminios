@@ -4,7 +4,7 @@ import { CHINA_RECEPTION } from '../lib/features'
 import { DevicePanel } from '../pwa/DevicePanel'
 import type { Navigate, View } from './navigation'
 
-type Section = Exclude<View['name'], 'bundle' | 'home' | 'quote' | 'order' | 'dispatch' | 'request' | 'basket' | 'basketNew' | 'voucher' | 'voucherNew' | 'return' | 'returnNew' | 'password'>
+type Section = Exclude<View['name'], 'bundle' | 'home' | 'quote' | 'order' | 'dispatch' | 'request' | 'basket' | 'basketNew' | 'voucher' | 'voucherNew' | 'return' | 'returnNew' | 'password' | 'packingList'>
 
 interface Tile {
   name: Section
@@ -37,6 +37,13 @@ const TILE_ICONS: Record<Section, (stroke: string) => ReactNode> = {
       <path d="M10 33h4" />
       <path d="M22 16a10 10 0 0 1 0 16M27 12a16 16 0 0 1 0 24" />
       <path d="M33 14h9M33 20h9M35 26h7M33 32h9" />
+    </g>
+  ),
+  packingLists: (s) => (
+    <g stroke={s}>
+      <path d="M12 6h17l9 9v27H12Z" />
+      <path d="M29 6v9h9" />
+      <path d="m18 24 3 3 5-6M18 34l3 3 5-6M30 25h4M30 35h4" />
     </g>
   ),
   bundles: (s) => (
@@ -162,6 +169,7 @@ export function HomeView({
         : []),
       { name: 'lookup', title: 'Consultar', subtitle: 'Leer chip', icon: TILE_ICONS.lookup },
       { name: 'bulk', title: 'Lectura masiva', subtitle: 'Muchos chips a la vez', icon: TILE_ICONS.bulk },
+      ...(operator ? [{ name: 'packingLists' as const, title: 'Packing list', subtitle: 'Qué falta del contenedor', icon: TILE_ICONS.packingLists }] : []),
       { name: 'bundles', title: 'Paquetes', subtitle: 'Listado y filtros', icon: TILE_ICONS.bundles },
       { name: 'summary', title: 'Resumen', subtitle: 'Existencias', icon: TILE_ICONS.summary },
       taskTile,

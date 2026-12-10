@@ -1,0 +1,94 @@
+# Packing list del contenedor (10/12/2026)
+
+## Para qué
+
+Pedido del usuario: subir el Excel del packing list cuando llega un
+contenedor, leer los chips los días siguientes y comparar **lo que hay** con
+**lo que debería haber**.
+
+Subir el packing list **no suma inventario**. Es solo la lista de lo esperado.
+El inventario sigue entrando por Lectura masiva o Registrar paquete.
+
+## Cómo se usa
+
+1. **Inventario → Packing list** (administrador y bodega).
+2. **Elegir el Excel, el nombre y la llegada.**
+   - La llegada es mes + quincena + año.
+   - Debe ser la misma que se grabó en los chips: la pantalla muestra cómo se
+     ve en el chip, por ejemplo `011226` = 2.ª quincena de noviembre de 2026.
+3. **Leer los chips** con Lectura masiva, como siempre.
+4. **Abrir el packing list y pulsar «Actualizar».** Se ve:
+   - **Totales:** paquetes y perfiles esperados, registrados, que faltan y que
+     sobran.
+   - **Pestañas:** Faltan, Sobran, Completos y Todo.
+   - **Por referencia y color:** lo del Excel (`16×6 + 1×5`), lo registrado, lo
+     que falta y lo que sobra.
+   - **N.º de chip que faltan:** si ya se leyó algo de esa referencia y color,
+     dice qué consecutivos no han aparecido (`Chips n.º 21, 22, 23`).
+   - **Filas que no se pueden comparar:** referencia o color que no está en el
+     catálogo. Cuentan como faltantes.
+
+## El Excel
+
+Igual a `PACKING CONTENEDOR NOVIEMBRE 2.xlsx` (162 filas, 160 renglones):
+
+| Columna | Qué es |
+| --- | --- |
+| REF | Referencia como la escribe China (SLU1101, S351, T094, 3771…) |
+| DESCRIPCIÓN | Color (P.Black, Silver, P.White, Crudo, Champagne, P.Negra) |
+| CANT TOTAL | Perfiles en total (solo para revisar) |
+| PAQ*UNID (una o varias) | `paquetes*perfiles`: `16*6` = 16 paquetes de 6 perfiles |
+
+- **Columnas:** se buscan por el título, no por la posición.
+- **Filas que se saltan:** las vacías y la de «TOTAL».
+- **Se rechaza el archivo**, con la fila y el motivo, si una celda PAQ*UNID no
+  tiene la forma `n*m` o si falta la referencia o el color.
+- **Aviso:** si CANT TOTAL no cuadra con los paquetes, se compara con los
+  paquetes.
+
+## Reglas de la comparación
+
+- **Referencia:**
+  - primero el código tal cual (S351, SLU82, 3771, T094);
+  - si no existe, sin «SLU» (SLU1101 → 1101, SLU391 → 391 ENGANCHE 744).
+- **Color:** P.Black/P.Negra = C1, Silver = C2, P.White = C3, Crudo = C4,
+  Champagne = C5. Se busca el color del catálogo con ese código de chip
+  (`finishes.epcCode`). También se acepta el código o nombre del catálogo (NP,
+  Negro pintura).
+- **Se resuelve cada vez que se abre:** si se corrige el catálogo, no hay que
+  volver a subir el Excel.
+- **Qué cuenta como registrado:**
+  - los paquetes cuyo chip serializado trae la quincena del packing list
+    (caracteres 14 a 19 del chip);
+  - se agrupan por la referencia y el color del paquete, y por los perfiles
+    del chip (QTY).
+  - Los chips de fábrica o mal grabados, registrados a mano, no dicen de qué
+    contenedor son y **no aparecen**.
+- **Tamaños:** `3×30 + 1×34` contra `3×30 + 1×33` falta 1×34 y sobra 1×33
+  («Otros tamaños»).
+- **Una quincena, un packing list.**
+  - Subir otro para la misma quincena pregunta si se reemplaza.
+  - Si llegan dos contenedores en la misma quincena, se juntan en un solo
+    Excel, porque los chips no los distinguen.
+- **Quitar:** solo el administrador. Borra la lista esperada; los paquetes no
+  cambian.
+
+## API
+
+| Ruta | Rol | Qué hace |
+| --- | --- | --- |
+| `GET /packing-lists` | ADMIN, WAREHOUSE | Lista con paquetes esperados y registrados |
+| `POST /packing-lists` | ADMIN, WAREHOUSE | Multipart: `file` (.xlsx, máx. 5 MB), `arrivalYear`, `arrivalMonth`, `arrivalHalf`, `name` opcional, `replace=true` para reemplazar. 409 si la quincena ya tiene uno |
+| `GET /packing-lists/:id` | ADMIN, WAREHOUSE | Comparación: `totals`, `groups`, `unresolved` |
+| `POST /packing-lists/:id/remove` | ADMIN | Quita el packing list |
+
+## Datos
+
+- **Migración `20261210100000_packing_lists`**, aditiva:
+  - tablas `packing_lists` (única por año, mes y quincena) y
+    `packing_list_lines` (texto de cada fila y `packs` en JSON);
+  - CHECK de mes, quincena y año, y de que `packs` sea un arreglo.
+- **Código:**
+  - `apps/api/src/modules/packing-lists/` (lector del Excel, comparación,
+    servicio y controlador);
+  - `apps/web/src/views/PackingListView.tsx`.

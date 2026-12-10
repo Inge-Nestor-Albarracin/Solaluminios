@@ -104,7 +104,9 @@ export async function apiRequest<T>(
   options: RequestOptions = {},
 ): Promise<{ status: number; data: T }> {
   const headers: Record<string, string> = {}
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  // A FormData body (file upload) sets its own multipart Content-Type.
+  const form = typeof FormData !== 'undefined' && options.body instanceof FormData
+  if (options.body !== undefined && !form) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
   const method = options.method ?? 'GET'
 
@@ -126,7 +128,7 @@ export async function apiRequest<T>(
     response = await fetch(`${API_URL}${path}`, {
       method,
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : form ? (options.body as FormData) : JSON.stringify(options.body),
       signal: controller.signal,
     })
     text = await response.text()

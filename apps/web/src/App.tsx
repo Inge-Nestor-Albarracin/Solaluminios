@@ -11,7 +11,7 @@ import { ReceiveView } from './views/ReceiveView'
 import { CHINA_RECEPTION } from './lib/features'
 import { SalesView } from './views/SalesView'
 import { LogoutDialog } from './components/LogoutDialog'
-import { onOpenView, takeLaunchView, type LaunchView } from './pwa/launchView'
+import { forgetView, lastView, onOpenView, rememberView, takeLaunchView, type LaunchView } from './pwa/launchView'
 import { PwaBanners } from './pwa/PwaBanners'
 import { releasePushOnLogout, setPushLinked, syncPushOnLogin } from './pwa/push'
 import { localBlockers, useUnsavedWork } from './pwa/workGuard'
@@ -45,6 +45,7 @@ import { AccessoryVouchersView, AccessoryVoucherView } from './views/AccessoryVo
 import { ReturnFormView } from './views/ReturnFormView'
 import { ReturnView } from './views/ReturnView'
 import { ChangePasswordView } from './views/ChangePasswordView'
+import { PackingListDetailView, PackingListsView } from './views/PackingListView'
 
 function App() {
   const { user } = useSession()
@@ -68,7 +69,7 @@ function App() {
 }
 
 interface NavTab {
-  name: Exclude<View['name'], 'bundle' | 'quote' | 'order' | 'dispatch' | 'basket' | 'basketNew' | 'voucher' | 'voucherNew' | 'return' | 'returnNew' | 'password'>
+  name: Exclude<View['name'], 'bundle' | 'quote' | 'order' | 'dispatch' | 'basket' | 'basketNew' | 'voucher' | 'voucherNew' | 'return' | 'returnNew' | 'password' | 'packingList'>
   label: string
   short: string
   icon: ComponentType<SVGProps<SVGSVGElement>>
@@ -114,6 +115,7 @@ const VIEW_LABELS: Record<LaunchView, string> = {
   register: 'Registrar paquete',
   lookup: 'Consultar chip',
   bulk: 'Lectura masiva',
+  packingLists: 'Packing list',
   bundles: 'Paquetes',
   summary: 'Resumen',
   tasks: 'Tareas',
@@ -175,9 +177,12 @@ function Workspace() {
     (name !== 'dispatches' || canDispatch(user?.role)) &&
     (name !== 'admin' || user?.role === 'ADMIN')
   const [view, setView] = useState<View>(() => {
-    const launch = takeLaunchView()
+    // A shortcut or notification first; otherwise, after a reload, the
+    // section this tab was on.
+    const launch = takeLaunchView() ?? lastView(user?.id ?? '')
     return { name: launch && allowed(launch) ? launch : 'home' }
   })
+  useEffect(() => rememberView(user?.id ?? '', view.name), [user?.id, view.name])
   // A notification asked for a view while there is work in progress: offered
   // instead of navigating (changing view could interrupt a reading or a form).
   const [viewRequest, setViewRequest] = useState<LaunchView | null>(null)
@@ -204,6 +209,7 @@ function Workspace() {
   const endSession = () => {
     if (loggingOut) return
     setLoggingOut(true)
+    forgetView()
     void releasePushOnLogout(request).finally(() => logout())
   }
   const requestLogout = () => (pending > 0 ? setLogoutPrompt(true) : endSession())
@@ -248,6 +254,7 @@ function Workspace() {
     // Not in the phone bottom bar (already full): reached from Inicio and
     // from "Consultar chip".
     { name: 'bulk', label: 'Lectura masiva', short: 'Masiva', icon: IconBulk, bottom: false },
+    ...(operator ? [{ name: 'packingLists' as const, label: 'Packing list', short: 'Packing', icon: IconList, bottom: false as const }] : []),
     { name: 'bundles', label: 'Paquetes', short: 'Paquetes', icon: IconList },
     { name: 'summary', label: 'Resumen', short: 'Resumen', icon: IconChart },
     { name: 'tasks', label: 'Tareas', short: 'Tareas', icon: IconTasks },
@@ -265,6 +272,8 @@ function Workspace() {
   const current =
     view.name === 'bundle'
       ? 'lookup'
+      : view.name === 'packingList'
+        ? 'packingLists'
       : view.name === 'order' && billing
         ? 'billing'
         : view.name === 'quote' || view.name === 'order' || view.name === 'returnNew' || (view.name === 'return' && canSell(user?.role))
@@ -418,6 +427,8 @@ function Workspace() {
           <BundlesView key={remountKey} navigate={navigate} initialCatalog={view.catalog} />
         ) : null}
         {view.name === 'summary' ? <SummaryView navigate={navigate} /> : null}
+        {view.name === 'packingLists' && operator ? <PackingListsView navigate={navigate} /> : null}
+        {view.name === 'packingList' && operator ? <PackingListDetailView key={view.id} id={view.id} warnings={view.warnings} navigate={navigate} /> : null}
         {view.name === 'tasks' ? (
           <TasksView
             onChanged={reloadTaskSummary}

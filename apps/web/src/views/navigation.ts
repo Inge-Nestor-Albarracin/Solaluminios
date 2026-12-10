@@ -7,6 +7,10 @@ export type View =
   | { name: 'register'; epc?: string; chip?: DecodedEpc | null }
   | { name: 'lookup' }
   | { name: 'bulk' }
+  // Packing lists of containers compared with the chips read; `warnings`:
+  // what the upload noticed in the Excel.
+  | { name: 'packingLists' }
+  | { name: 'packingList'; id: string; warnings?: string[] }
   | { name: 'bundles'; catalog?: Partial<CatalogValue> }
   | { name: 'summary' }
   | { name: 'tasks' }

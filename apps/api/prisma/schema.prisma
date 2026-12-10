@@ -292,6 +292,7 @@ model User {
   orderPaymentsEdited       SalesOrderPayment[]      @relation("OrderPaymentEditor")
   billedOrders              SalesOrder[]             @relation("OrderBilledBy")
   bundlesOpened             Bundle[]                 @relation("BundleOpener")
+  packingListsUploaded      PackingList[]            @relation("PackingListUploader")
   reservationsCreated       StockReservation[]       @relation("ReservationCreator")
   dispatchesCreated         Dispatch[]               @relation("DispatchCreator")
   dispatchesAssigned        Dispatch[]               @relation("DispatchAssignee")
@@ -1979,4 +1980,48 @@ model LoginEvent {
   @@index([userId, at])
   @@index([actorId])
   @@map("login_events")
+}
+
+// Packing list of a container, uploaded from its Excel before the chips are
+// read (docs/packing-list.md). It is only what should arrive: it never adds
+// stock. The comparison counts the registered bundles whose serialized chip
+// carries this arrival (month + fortnight + year), so there is one packing
+// list per fortnight; uploading again replaces its lines.
+model PackingList {
+  id           String   @id @default(cuid())
+  name         String
+  fileName     String?
+  arrivalYear  Int
+  arrivalMonth Int
+  // Fortnight of the month: 1 or 2, as printed on the chip.
+  arrivalHalf  Int
+  uploadedById String
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  uploadedBy User              @relation("PackingListUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  lines      PackingListLine[]
+
+  @@unique([arrivalYear, arrivalMonth, arrivalHalf])
+  @@index([uploadedById])
+  @@map("packing_lists")
+}
+
+// One row of the Excel as written (REF, DESCRIPCIÓN, CANT TOTAL and the
+// PAQ*UNID cells). Reference and color are resolved against the catalog when
+// comparing, so a code added later is picked up without uploading again.
+model PackingListLine {
+  id            String @id @default(cuid())
+  packingListId String
+  rowNumber     Int
+  referenceText String
+  colorText     String
+  totalPieces   Int?
+  // [{ "bundles": 16, "pieces": 6 }, …]: 16 bundles of 6 profiles.
+  packs         Json
+
+  packingList PackingList @relation(fields: [packingListId], references: [id], onDelete: Cascade)
+
+  @@index([packingListId])
+  @@map("packing_list_lines")
 }

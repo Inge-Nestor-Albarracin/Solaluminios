@@ -5015,3 +5015,50 @@ button.doc-row:focus-visible {
     font-size: 13px;
   }
 }
+
+/* ==========================================================================
+   Packing list (docs/packing-list.md)
+   ========================================================================== */
+
+.pl-help {
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.pl-heading {
+  margin: 28px 0 12px;
+  font-size: 18px;
+}
+
+.pl-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.badge.pl-ok {
+  background: var(--success-bg);
+  color: #00695c;
+}
+
+.badge.pl-pending {
+  background: #eef0f4;
+  color: var(--muted);
+}
+
+.badge.pl-missing {
+  background: #fdecee;
+  color: var(--danger);
+}
+
+.badge.pl-extra {
+  background: var(--warning-bg);
+  color: #7a5a12;
+}
+
+.pl-missing-text {
+  color: var(--danger);
+}
+
+.pl-remove {
+  margin-top: 20px;
+}

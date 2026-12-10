@@ -17,9 +17,10 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ReadersModule } from './modules/readers/readers.js';
 import { AccessoriesModule } from './modules/accessories/accessories.module.js';
 import { ReturnsModule } from './modules/returns/returns.module.js';
+import { PackingListsModule } from './modules/packing-lists/packing-lists.module.js';
 
 @Module({
-  imports: [DatabaseModule,AuthModule,CatalogModule,LocationsModule,UsersModule,InventoryModule,TasksModule,PushModule,SupplyModule,SalesModule,DispatchModule,MaterialRequestsModule,NotificationsModule,ReadersModule,AccessoriesModule,ReturnsModule,],
+  imports: [DatabaseModule,AuthModule,CatalogModule,LocationsModule,UsersModule,InventoryModule,TasksModule,PushModule,SupplyModule,SalesModule,DispatchModule,MaterialRequestsModule,NotificationsModule,ReadersModule,AccessoriesModule,ReturnsModule,PackingListsModule,],
   controllers: [AppController],
   providers: [AppService],
   

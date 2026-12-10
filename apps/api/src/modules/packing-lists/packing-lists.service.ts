@@ -1,0 +1,149 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import type { SafeUser } from '../auth/auth.types.js';
+import { parseSerialEpc } from '../inventory/epc-serial.js';
+import { colorChipCode, colorKey, comparePackingList, expectedTally, referenceCandidates, type FoundBundle, type ResolvedLine } from './packing-list-compare.js';
+import { readPackingWorkbook, type PackingPack } from './packing-list-excel.js';
+import type { UploadPackingListDto } from './upload-packing-list.dto.js';
+
+export interface Arrival {
+  year: number;
+  month: number;
+  half: number;
+}
+
+// How the arrival is printed on the chip: 0 + month + fortnight + year (011226).
+export const arrivalChipCode = ({ year, month, half }: Arrival) => `0${String(month).padStart(2, '0')}${half}${String(year % 100).padStart(2, '0')}`;
+
+const uploaderSelect = { select: { id: true, name: true } } as const;
+
+// Packing lists of containers and their comparison with the registered
+// chips (docs/packing-list.md). Never moves inventory.
+@Injectable()
+export class PackingListsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async upload(file: { buffer: Buffer; originalname?: string } | undefined, dto: UploadPackingListDto, user: SafeUser) {
+    if (!file?.buffer?.length) throw new BadRequestException('Adjunta el Excel del packing list');
+    const parsed = await readPackingWorkbook(file.buffer);
+    if (parsed.errors.length > 0) {
+      throw new BadRequestException({ message: `El packing list tiene filas que no se pueden leer: ${parsed.errors.join('. ')}`, errors: parsed.errors });
+    }
+    const arrival = { arrivalYear: dto.arrivalYear, arrivalMonth: dto.arrivalMonth, arrivalHalf: dto.arrivalHalf };
+    const fileName = file.originalname ? Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 200) : null;
+    const name = dto.name?.trim() || fileName?.replace(/\.xlsx$/i, '') || 'Packing list';
+    const lines = parsed.rows.map((row) => ({
+      rowNumber: row.rowNumber,
+      referenceText: row.referenceText,
+      colorText: row.colorText,
+      totalPieces: row.totalPieces,
+      packs: row.packs as unknown as Prisma.InputJsonValue,
+    }));
+
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.packingList.findUnique({ where: { arrivalYear_arrivalMonth_arrivalHalf: arrival }, select: { id: true, name: true } });
+      if (existing && !dto.replace) {
+        throw new ConflictException({
+          message: `Ya hay un packing list para esa quincena («${existing.name}»). Si este lo corrige, súbelo de nuevo eligiendo reemplazarlo.`,
+          packingListId: existing.id,
+        });
+      }
+      if (existing) {
+        await tx.packingListLine.deleteMany({ where: { packingListId: existing.id } });
+        return tx.packingList.update({
+          where: { id: existing.id },
+          data: { name, fileName, uploadedById: user.id, lines: { create: lines } },
+          select: { id: true },
+        });
+      }
+      return tx.packingList.create({ data: { name, fileName, ...arrival, uploadedById: user.id, lines: { create: lines } }, select: { id: true } });
+    });
+    return { id: saved.id, replaced: Boolean(dto.replace), lines: lines.length, warnings: parsed.warnings };
+  }
+
+  async list() {
+    const lists = await this.prisma.packingList.findMany({
+      orderBy: [{ arrivalYear: 'desc' }, { arrivalMonth: 'desc' }, { arrivalHalf: 'desc' }],
+      take: 60,
+      include: { uploadedBy: uploaderSelect, lines: { select: { packs: true } } },
+    });
+    return Promise.all(
+      lists.map(async ({ lines, ...list }) => {
+        const expected = expectedTally(lines.flatMap((line) => line.packs as unknown as PackingPack[]));
+        const found = await this.bundlesOf(this.arrivalOf(list));
+        return { ...list, lineCount: lines.length, expected: { bundles: expected.bundles, pieces: expected.pieces }, found: { bundles: found.length, pieces: found.reduce((acc, b) => acc + b.pieces, 0) } };
+      }),
+    );
+  }
+
+  async detail(id: string) {
+    const list = await this.prisma.packingList.findUnique({
+      where: { id },
+      include: { uploadedBy: uploaderSelect, lines: { orderBy: { rowNumber: 'asc' } } },
+    });
+    if (!list) throw new NotFoundException('El packing list no existe');
+    const { lines, ...header } = list;
+    const resolved = await this.resolve(lines.map((line) => ({ ...line, packs: line.packs as unknown as PackingPack[] })));
+    const bundles = await this.bundlesOf(this.arrivalOf(header));
+    return { ...header, chipDate: arrivalChipCode(this.arrivalOf(header)), lineCount: lines.length, ...comparePackingList(resolved, bundles) };
+  }
+
+  async remove(id: string) {
+    const existing = await this.prisma.packingList.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) throw new NotFoundException('El packing list no existe');
+    await this.prisma.packingList.delete({ where: { id } });
+    return { removed: true };
+  }
+
+  private arrivalOf(list: { arrivalYear: number; arrivalMonth: number; arrivalHalf: number }): Arrival {
+    return { year: list.arrivalYear, month: list.arrivalMonth, half: list.arrivalHalf };
+  }
+
+  // References and colors of the catalog for each row (resolved every time,
+  // so codes added after the upload count).
+  private async resolve(lines: Omit<ResolvedLine, 'reference' | 'finish'>[]): Promise<ResolvedLine[]> {
+    const candidates = [...new Set(lines.flatMap((line) => referenceCandidates(line.referenceText)))];
+    const [references, finishes] = await Promise.all([
+      this.prisma.reference.findMany({ where: { code: { in: candidates, mode: 'insensitive' } }, select: { id: true, code: true, description: true } }),
+      this.prisma.finish.findMany({ select: { id: true, code: true, description: true, epcCode: true } }),
+    ]);
+    const referenceByCode = new Map(references.map((r) => [r.code.toUpperCase(), r]));
+    return lines.map((line) => {
+      const reference = referenceCandidates(line.referenceText).map((code) => referenceByCode.get(code)).find(Boolean) ?? null;
+      const chipCode = colorChipCode(line.colorText);
+      const key = colorKey(line.colorText);
+      // The chip color code (P.Black = C1) or, if written as in the catalog,
+      // its code or name (NP, Negro pintura).
+      const finish =
+        (chipCode ? finishes.find((f) => f.epcCode === chipCode) : undefined) ??
+        finishes.find((f) => colorKey(f.code) === key || (f.description !== null && colorKey(f.description) === key)) ??
+        null;
+      return { ...line, reference, finish: finish ? { id: finish.id, code: finish.code, description: finish.description } : null };
+    });
+  }
+
+  // Registered bundles whose serialized chip carries this arrival. Only
+  // serialized chips say which container they came in.
+  private async bundlesOf(arrival: Arrival): Promise<FoundBundle[]> {
+    const code = arrivalChipCode(arrival);
+    const bundles = await this.prisma.bundle.findMany({
+      where: { epc: { contains: code }, basket: false },
+      select: {
+        id: true,
+        epc: true,
+        referenceId: true,
+        finishId: true,
+        reference: { select: { id: true, code: true, description: true } },
+        finish: { select: { id: true, code: true, description: true } },
+      },
+    });
+    const found: FoundBundle[] = [];
+    for (const bundle of bundles) {
+      const chip = parseSerialEpc(bundle.epc);
+      if (!chip || arrivalChipCode({ year: chip.arrival.year, month: chip.arrival.month, half: chip.arrival.half }) !== code) continue;
+      found.push({ ...bundle, pieces: chip.quantity, consecutive: chip.consecutive });
+    }
+    return found;
+  }
+}
