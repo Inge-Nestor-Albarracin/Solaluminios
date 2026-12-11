@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
 import type { Bundle } from '../api/types'
 import { chipArrival, chipComplete, type DecodedEpc } from '../lib/epc'
-import { EMPTY_LOCATION, placePayload, placeReady, type LocationValue } from '../lib/forms'
+import { EMPTY_LOCATION, isStore, placePayload, placeReady, type LocationValue } from '../lib/forms'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
 import { useSession } from '../session/session-context'
@@ -43,9 +43,10 @@ function problem(chip: UnregisteredChip): string | null {
   return null
 }
 
-// Batch of serialized chips placed in one aisle (docs/registro-masivo-serializado.md):
-// read with the handheld (same reader and read distance as the bulk read),
-// choose the aisle and the type once, save. Each chip says the rest.
+// Batch of serialized chips placed in one aisle and rack (burro 1 to 12)
+// (docs/registro-masivo-serializado.md): read with the handheld (same reader
+// and read distance as the bulk read), choose the place and the type once,
+// save. Each chip says the rest.
 export function SerialBatchPanel({
   chips,
   locked,
@@ -93,7 +94,11 @@ export function SerialBatchPanel({
 
   useUnsavedWork(ready.length > 0 && (location.inventoryLocationId || type) ? 'Tanda de chips sin registrar' : null)
 
-  const blocker = !placeReady(location) ? 'elige la bodega y el pasillo (o un almacén)' : !type ? 'elige si es inventario inicial o entrada nueva' : locked ? 'detén la lectura' : null
+  const blocker = !placeReady(location)
+    ? 'elige la bodega y el pasillo (o un almacén)'
+    : !isStore(location) && !location.rackId
+      ? 'elige el burro'
+      : !type ? 'elige si es inventario inicial o entrada nueva' : locked ? 'detén la lectura' : null
 
   const save = async () => {
     if (busy || blocker || ready.length === 0) return
@@ -107,13 +112,13 @@ export function SerialBatchPanel({
     try {
       for (let start = 0; start < epcs.length; start += PART) {
         const part = epcs.slice(start, start + PART)
-        const id = `${placePayload(location).inventoryLocationId}|${location.aisleId}|${type}|${part.join(',')}`
+        const id = `${placePayload(location).inventoryLocationId}|${location.aisleId}|${location.rackId}|${type}|${part.join(',')}`
         const key = keys.current.get(id) ?? uuid()
         keys.current.set(id, key)
         try {
           const { data } = await request<SaveResult>('/inventory/bundles/serialized-batch', {
             method: 'POST',
-            body: { operationKey: key, ...placePayload(location), registrationType: type, epcs: part },
+            body: { operationKey: key, ...placePayload(location), ...(!isStore(location) && location.rackId ? { rackId: location.rackId } : {}), registrationType: type, epcs: part },
           })
           keys.current.delete(id)
           saved.push(...data.bundles)
@@ -133,7 +138,7 @@ export function SerialBatchPanel({
       if (saved.length > 0 || refused.size > rejected.size) {
         const left = refused.size
         setDone(
-          `Se registraron ${saved.length} ${saved.length === 1 ? 'paquete' : 'paquetes'} en ${description || 'el pasillo elegido'}.` +
+          `Se registraron ${saved.length} ${saved.length === 1 ? 'paquete' : 'paquetes'} en ${description || 'el pasillo y burro elegidos'}.` +
             (found.length > 0 ? ` ${found.length} ya estaban registrados.` : '') +
             (left > 0 ? ` ${left} quedaron sin registrar (abajo, con su motivo).` : ''),
         )
@@ -148,12 +153,12 @@ export function SerialBatchPanel({
     <section className="card serial-batch" aria-label="Registrar tanda en pasillo">
       <h2 className="subtitle">Registrar tanda en pasillo</h2>
       <p className="field-hint">
-        Para los chips serializados sin registrar: cada chip ya dice referencia, color, origen, perfiles y mes de llegada. Elige el pasillo y el tipo una vez
+        Para los chips serializados sin registrar: cada chip ya dice referencia, color, origen, perfiles y mes de llegada. Elige el pasillo, el burro y el tipo una vez
         y guarda. Los que ya están registrados no se tocan.
       </p>
       <h3 className="serial-batch-step">¿Dónde quedan?</h3>
       <div className="form-grid">
-        <LocationSelectors mode="form" value={location} disabled={busy} onChange={setLocation} onDescribe={setDescription} labels={{ location: 'Bodega o almacén', aisle: 'Pasillo' }} />
+        <LocationSelectors mode="form" value={location} disabled={busy} onChange={setLocation} onDescribe={setDescription} labels={{ location: 'Bodega o almacén', aisle: 'Pasillo', rack: 'Burro' }} racks />
       </div>
       <h3 className="serial-batch-step" id="serial-batch-type">¿Qué es?</h3>
       <div className="choice-options" role="radiogroup" aria-labelledby="serial-batch-type">

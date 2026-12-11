@@ -5017,6 +5017,49 @@ sufijos únicos.
 
 **Commit:** subido a main el 11/12/2026, después del cierre de packing lists.
 
+## Burro en el registro masivo: 12 por pasillo (11/12/2026)
+
+Pedido del usuario: el registro masivo de chips serializados vuelve a pedir
+el burro, y cada pasillo tiene 12 burros.
+
+**Comportamiento** (detalle en `docs/registro-masivo-serializado.md`):
+- **Pantalla** (Lectura masiva → «Registrar tanda en pasillo»): después del
+  pasillo se elige el burro 1 a 12; sin burro no se guarda.
+- **API** `POST /inventory/bundles/serialized-batch`: `rackId` opcional con
+  `aisleId`, debe ser un burro activo de ese pasillo. Sin `rackId` (pantalla
+  vieja en caché), el burro 1.
+- **Pasillos nuevos** nacen con los burros 1 a 12.
+- **Las demás pantallas** siguen con solo pasillo (burro 1); la consulta de
+  paquetes aún no muestra el burro.
+
+**Migración de datos** `20261211100000_twelve_racks_per_aisle`: agrega los
+burros 1 a 12 que falten en cada pasillo; no cambia ni borra nada. Aplicada
+en desarrollo: Bodega Solualuminios pasó de 12 a 144 burros (12 pasillos ×
+12), y la bodega de prueba de 1 a 12.
+
+**Archivos:**
+- API: `locations/aisle-rack.ts`, `locations/locations.service.ts`,
+  `inventory/serial-batch.service.ts`, `inventory/dto/serial-batch.dto.ts`,
+  la migración, `test/serialized-batch.e2e-spec.ts`,
+  `test/aisles-without-racks.e2e-spec.ts`;
+- web: `components/LocationSelectors.tsx` (prop `racks`),
+  `components/SerialBatchPanel.tsx`;
+- docs: `registro-masivo-serializado.md`, `pasillos-sin-burros.md`.
+
+**Pruebas:**
+- **API:** `build`, `lint` (solo los 2 avisos previos) y 102/102 unitarias;
+- **e2e:** `serialized-batch` y `aisles-without-racks` 5/5, con el caso
+  nuevo (burro elegido, burro de otro pasillo rechazado, burro sin pasillo) y
+  los 12 burros por pasillo y de la migración;
+- **e2e completa** (`--maxWorkers=2`): 322 de 323. Falló `sales-dispatch` «purchase list filters»: sin filtros, la lista de compras trae las 200 más recientes de toda la base de pruebas, y con los datos acumulados de otras corridas ya no traía las de esta prueba. Se corrigió la prueba (ahora filtra por el proveedor de la corrida) y el archivo pasó solo 27/27. No tenía que ver con los burros;
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**No verificado en el navegador:** sin cuenta de prueba para entrar.
+
+**Al desplegar:** `prisma migrate deploy` aplica la migración de datos.
+
+**Commit:** subido a main el 11/12/2026.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

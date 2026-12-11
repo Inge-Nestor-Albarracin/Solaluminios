@@ -52,6 +52,14 @@ usuario, 02/12/2026). La migración solo carga datos:
 Se probó el caso de mover una bodega de otra sucursal en una transacción
 que se revirtió.
 
+## 12 burros por pasillo (11/12/2026)
+
+El registro masivo de chips serializados vuelve a elegir el burro
+(`docs/registro-masivo-serializado.md`). La migración
+`20261211100000_twelve_racks_per_aisle` deja los burros 1 a 12 en cada
+pasillo, y un pasillo nuevo nace con sus 12 burros. Las demás pantallas
+siguen eligiendo solo el pasillo y usan el burro 1.
+
 ## Pasillos sin burros
 
 En la base cada paquete sigue guardado en un burro. Así el historial, los

@@ -457,7 +457,9 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     const late = await create('FB', '2026-09-20', ids.r1739, ids.np);
     const list = async (filters: string) => ((await http().get(`/purchases${filters}`).set(as('ADMIN')).expect(200)).body as { id: string; supplier: { id: string } }[]).map((p) => p.id);
 
-    expect(await list('')).toEqual(expect.arrayContaining([early, late]));
+    // Without filters the list is the latest 200 of the whole (shared) test
+    // database, so it is checked by this run's supplier alone instead.
+    expect((await list(`?supplierId=${ids.n2}`)).sort()).toEqual([early, late].sort());
     expect(await list(`?supplierId=${ids.n1}`)).not.toContain(early);
     // Supplier N2 belongs to this run only, so these results are exact.
     expect((await list(`?supplierId=${ids.n2}&dateFrom=2026-09-01&dateTo=2026-09-30`)).sort()).toEqual([early, late].sort());

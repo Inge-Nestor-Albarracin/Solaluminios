@@ -2,10 +2,14 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { Tx } from '../../shared/db.js';
 
-// Racks (burros) are no longer chosen nor shown (docs/pasillos-sin-burros.md):
-// people choose the aisle and the bundle goes to the aisle's hidden rack, its
-// first active one (rack 1, created if the aisle has none). Movements and
-// bundles keep their rack, so history and dispatches need no change.
+// Every aisle has racks (burros) 1 to 12 (user, 11/12/2026). Only the mass
+// registration of serialized chips chooses the rack.
+export const RACKS_PER_AISLE = 12;
+
+// The other screens choose only the aisle (docs/pasillos-sin-burros.md): the
+// bundle goes to the aisle's first active rack (rack 1, created if the aisle
+// has none). Movements and bundles keep their rack, so history and dispatches
+// need no change.
 export async function aisleRack(client: Tx | PrismaService, aisleId: string) {
   const aisle = await client.aisle.findUnique({ where: { id: aisleId }, select: { active: true } });
   if (!aisle) throw new NotFoundException('El pasillo no existe');
@@ -19,6 +23,14 @@ export async function aisleRack(client: Tx | PrismaService, aisleId: string) {
     select: { id: true },
   });
   return created.id;
+}
+
+// The rack chosen in an aisle: it must be active and belong to that aisle.
+export async function rackOfAisle(client: Tx | PrismaService, aisleId: string, rackId: string) {
+  const rack = await client.rack.findUnique({ where: { id: rackId }, select: { id: true, active: true, aisleId: true } });
+  if (!rack || rack.aisleId !== aisleId) throw new BadRequestException('El burro no es de ese pasillo');
+  if (!rack.active) throw new BadRequestException('El burro está inactivo');
+  return rack.id;
 }
 
 // Fills `rackId` from `aisleId` (the screens send the aisle only). A request

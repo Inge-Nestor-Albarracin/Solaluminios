@@ -43,10 +43,11 @@ describe('Aisles without racks (e2e)', () => {
     await app?.close();
   });
 
-  it('a new aisle gets its rack 1, and a bundle registered by aisle goes there', async () => {
+  it('a new aisle gets its racks 1 to 12, and a bundle registered by aisle goes to rack 1', async () => {
     const aisle = (await http().post('/locations/aisles').set(as('ADMIN')).send({ inventoryLocationId: fx.ids.location1, number: 90 }).expect(201)).body as { id: string };
-    const racks = await prisma.rack.findMany({ where: { aisleId: aisle.id } });
-    expect(racks).toEqual([expect.objectContaining({ number: 1, active: true })]);
+    const racks = await prisma.rack.findMany({ where: { aisleId: aisle.id }, orderBy: { number: 'asc' } });
+    expect(racks.map((r) => r.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(racks.every((r) => r.active)).toBe(true);
 
     const registered = await http()
       .post('/inventory/bundles')
@@ -98,7 +99,8 @@ describe('Aisles without racks (e2e)', () => {
     });
     expect(bodega.type).toBe('WAREHOUSE');
     expect(bodega.aisles.filter((a) => a.number >= 1 && a.number <= 12).map((a) => a.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    expect(bodega.aisles.every((a) => a.racks.length >= 1)).toBe(true);
+    // Racks 1 to 12 in every aisle (migration 20261211100000_twelve_racks_per_aisle).
+    for (const a of bodega.aisles) expect(a.racks.map((r) => r.number).sort((x, y) => x - y).slice(0, 12)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(bodega.branch.inventoryLocations.some((l) => l.code === 'ALMACEN-SOLU' && l.type === 'RETAIL_STORE')).toBe(true);
     const siberia = await prisma.branch.findUniqueOrThrow({ where: { code: 'SIBERIA' }, include: { inventoryLocations: true } });
     expect(siberia.inventoryLocations).toEqual([expect.objectContaining({ code: 'BODEGA-SIBERIA', type: 'WAREHOUSE' })]);

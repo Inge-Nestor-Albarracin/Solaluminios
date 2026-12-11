@@ -18,6 +18,7 @@ export function LocationSelectors({
   disabled,
   labels,
   onDescribe,
+  racks: withRacks = false,
 }: {
   value: LocationValue
   onChange: (value: LocationValue) => void
@@ -27,12 +28,16 @@ export function LocationSelectors({
   labels?: Partial<Record<Level, string>>
   // Receives a readable description of the selection, e.g. for confirmations.
   onDescribe?: (description: string) => void
+  // Choose the rack (burro) too: only the mass registration of serialized
+  // chips does.
+  racks?: boolean
 }) {
   const store = isStore(value)
-  // Racks (burros) are no longer chosen nor shown: the aisle is enough and
-  // the API places the bundle in the aisle's rack (docs/pasillos-sin-burros.md).
+  // Racks (burros) are chosen only where `racks` is set: elsewhere the aisle
+  // is enough and the API places the bundle in the aisle's rack 1
+  // (docs/pasillos-sin-burros.md).
   const show = (level: Level) =>
-    level !== 'rack' && LEVELS.indexOf(level) <= LEVELS.indexOf(depth) && !(store && level === 'aisle')
+    (level !== 'rack' || withRacks) && LEVELS.indexOf(level) <= LEVELS.indexOf(depth) && !(store && (level === 'aisle' || level === 'rack'))
   const enc = encodeURIComponent
 
   const branches = useLoad<Branch[]>('/locations/branches')

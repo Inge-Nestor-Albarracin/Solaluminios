@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { RACKS_PER_AISLE } from './aisle-rack.js';
 import type {
   CreateAisleDto,
   CreateBranchDto,
@@ -86,14 +87,15 @@ export class LocationsService {
         `${location.name} es una bodega de accesorios: sus canastas no van por pasillo`,
       );
     }
-    // With its hidden rack 1: racks are no longer chosen (docs/pasillos-sin-burros.md).
+    // With its racks 1 to 12 (docs/pasillos-sin-burros.md): the mass
+    // registration chooses the rack; the other screens use rack 1.
     return this.createUnique(
       () => this.prisma.aisle.create({
         data: {
           inventoryLocationId: dto.inventoryLocationId,
           number: dto.number,
           floorNumber: dto.floorNumber ?? null,
-          racks: { create: { number: 1 } },
+          racks: { createMany: { data: Array.from({ length: RACKS_PER_AISLE }, (_, index) => ({ number: index + 1 })) } },
         },
       }),
       'Ya existe ese pasillo en la ubicación seleccionada',

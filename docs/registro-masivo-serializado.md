@@ -3,6 +3,23 @@
 Estado al **03/12/2026**: **hecho en desarrollo**, sin migración. Entra con el
 siguiente despliegue.
 
+## Burro (11/12/2026)
+
+Pedido del usuario: el registro masivo vuelve a pedir el **burro**, y cada
+pasillo tiene **12 burros**.
+
+- **Pantalla:** después del pasillo se elige el burro (1 a 12). Sin burro no
+  se guarda.
+- **API:** `rackId` (opcional) con `aisleId`. Debe ser un burro activo de ese
+  pasillo: si no, «El burro no es de ese pasillo». Sin `rackId` (pantallas
+  viejas en caché), el paquete va al burro 1, como antes.
+- **Migración de datos `20261211100000_twelve_racks_per_aisle`:** agrega los
+  burros 1 a 12 que falten en cada pasillo. No cambia ni borra nada. Un
+  pasillo nuevo ya nace con sus 12 burros.
+- **Las demás pantallas siguen solo con pasillo:** registro a mano,
+  traslados, recepción China y consulta. Lo que registran va al burro 1, y la
+  consulta de paquetes todavía no muestra el burro.
+
 ## Cómo quedó
 
 - **Pantalla:** Lectura masiva → panel **«Registrar tanda en pasillo»**
@@ -110,7 +127,7 @@ WAREHOUSE).
 
 Recibe:
 - `operationKey`;
-- `inventoryLocationId` y `aisleId`;
+- `inventoryLocationId`, `aisleId` y `rackId` (el burro);
 - `registrationType`;
 - `epcs[]`.
 
@@ -123,7 +140,7 @@ pantalla. Cada paquete sale del chip:
 | Origen | Código de origen (B1 = China). Para China usa el proveedor chino configurado, como hoy |
 | Perfiles | QTY del chip |
 | Llegada | Precisión «mes», con el mes y el año del chip |
-| Ubicación | El burro oculto del pasillo |
+| Ubicación | El burro elegido del pasillo (sin burro, el burro 1) |
 | Responsable | La sesión |
 
 **Reglas que se conservan:**

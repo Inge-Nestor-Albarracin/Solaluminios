@@ -27,6 +27,14 @@ export class SerialBatchDto {
   @MaxLength(50)
   aisleId?: string;
 
+  // The rack (burro 1 to 12) of that aisle. Without it (older screens), the
+  // aisle's rack 1.
+  @Transform(trimOrUndefined)
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  rackId?: string;
+
   @IsIn(BUNDLE_REGISTRATION_TYPES, { message: 'registrationType debe ser INITIAL_STOCK o ENTRY' })
   registrationType!: (typeof BUNDLE_REGISTRATION_TYPES)[number];
 

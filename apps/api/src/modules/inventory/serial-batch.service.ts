@@ -1,9 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { businessToday } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
-import { aisleRack } from '../locations/aisle-rack.js';
+import { aisleRack, rackOfAisle } from '../locations/aisle-rack.js';
 import type { RegisterBundleDto } from './dto/register-bundle.dto.js';
 import type { SerialBatchDto } from './dto/serial-batch.dto.js';
 import { EpcSerialService } from './epc-serial.service.js';
@@ -33,7 +33,8 @@ export class SerialBatchService {
 
   async register(dto: SerialBatchDto, user: SafeUser) {
     const epcs = [...new Set(dto.epcs)];
-    const rackId = dto.aisleId ? await aisleRack(this.prisma, dto.aisleId) : undefined;
+    if (dto.rackId && !dto.aisleId) throw new BadRequestException('Elige el pasillo del burro');
+    const rackId = dto.aisleId ? await (dto.rackId ? rackOfAisle(this.prisma, dto.aisleId, dto.rackId) : aisleRack(this.prisma, dto.aisleId)) : undefined;
     const ownKey = `bundle-batch:${dto.operationKey}:`;
 
     const [decoded, existing, savedHere, announced] = await Promise.all([

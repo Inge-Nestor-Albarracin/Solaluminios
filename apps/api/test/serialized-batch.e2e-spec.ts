@@ -133,4 +133,16 @@ describe('Serialized chips registered by aisle (e2e)', () => {
     expect(nothing).toMatchObject({ count: 0, rejected: [{ epc: 'E2806894000050361D5659CA' }] });
     await http().post('/inventory/bundles/serialized-batch').set(as('WAREHOUSE')).send({ operationKey: randomUUID(), inventoryLocationId: fx.ids.location1, registrationType: 'ENTRY', epcs: [] }).expect(400);
   });
+
+  it('the chosen rack (burro) of the aisle: the bundles go there; a rack of another aisle is refused', async () => {
+    const saved = (await batch([chip(30), chip(31)], randomUUID(), { rackId: fx.ids.rack2 }).expect(201)).body as Saved & { bundles: { rack: { id: string } }[] };
+    expect(saved.count).toBe(2);
+    expect(saved.bundles.map((b) => b.rack.id)).toEqual([fx.ids.rack2, fx.ids.rack2]);
+    // rack3 is in aisle 2.
+    const other = await batch([chip(32)], randomUUID(), { rackId: fx.ids.rack3 }).expect(400);
+    expect(other.body.message).toMatch(/El burro no es de ese pasillo/);
+    const noAisle = await batch([chip(32)], randomUUID(), { aisleId: undefined, rackId: fx.ids.rack2 }).expect(400);
+    expect(noAisle.body.message).toMatch(/Elige el pasillo del burro/);
+    expect(await prisma.bundle.count({ where: { epc: chip(32) } })).toBe(0);
+  });
 });
