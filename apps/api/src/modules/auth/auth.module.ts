@@ -4,7 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { DatabaseModule } from '../../infrastructure/database/database.module.js';
 import { AuthController } from './auth.controller.js';
-import { AuthService } from './auth.service.js';
+import { AuthService, SESSION_SECONDS } from './auth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { RolesGuard } from './roles.guard.js';
 
@@ -29,7 +29,10 @@ import { RolesGuard } from './roles.guard.js';
           secret,
           signOptions: {
             algorithm: 'HS256' as const,
-            expiresIn: '1h' as const,
+            // No logout by time (user, 11/12/2026): the screen renews the
+            // token while it is used (POST /auth/refresh). A deactivated user
+            // or a changed password still ends the session on the next request.
+            expiresIn: SESSION_SECONDS,
             issuer: 'solaluminios-api',
             audience: 'solaluminios-web',
           },

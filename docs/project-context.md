@@ -139,7 +139,9 @@ El navegador nunca se conecta a la base.
 - **Validación:** `ValidationPipe` global con `transform`, `whitelist` y
   `forbidNonWhitelisted`.
 - **Autenticación:**
-  - JWT HS256 de 1 hora;
+  - JWT HS256 de 30 días que la pantalla renueva cada hora mientras está
+    abierta (`POST /auth/refresh`): la sesión no se cierra por tiempo
+    (pedido del usuario, 11/12/2026);
   - contraseñas con scrypt;
   - en cada petición se verifican el usuario activo y su rol;
   - ingreso por **usuario** (p. ej. `pedro.alvarez`); la cédula es solo la
@@ -147,7 +149,8 @@ El navegador nunca se conecta a la base.
     de ingresos (`docs/usuarios-y-contrasenas.md`);
   - sin registro público ni recuperación de contraseña;
   - la sesión se guarda en `sessionStorage` de la pestaña: recargar no la
-    cierra; cerrar la pestaña o la app, salir o la hora del token sí.
+    cierra; cerrar la pestaña o la app, salir, desactivar al usuario o cambiar
+    su contraseña sí.
 - **Modelo:** 43 modelos en `apps/api/prisma/schema.prisma`, entre ellos
   Branch, InventoryLocation (tabla `warehouses`), Aisle (columna
   `warehouseId`), Rack, ProductFamily, Reference, Finish, Bundle,

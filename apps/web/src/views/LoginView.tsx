@@ -106,7 +106,7 @@ export function LoginView() {
             ¿Primer ingreso? Tu contraseña es tu número de cédula; al entrar te pedirá cambiarla. ¿La olvidaste o necesitas acceso? Consulta con tu
             administrador.
           </p>
-          <p className="login-session-note">Si recargas la página sigues dentro. Al cerrar la pestaña o la aplicación, o después de una hora, tendrás que ingresar de nuevo.</p>
+          <p className="login-session-note">Si recargas la página sigues dentro. Solo al cerrar la pestaña o la aplicación, o al pulsar «Salir», tendrás que ingresar de nuevo.</p>
         </section>
 
         <footer className="login-footer">

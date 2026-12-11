@@ -7,6 +7,10 @@ import type { ChangePasswordDto, LoginDto } from './dto/login.dto.js';
 import { LoginAttempts } from './login-attempts.js';
 import { passwordProblem } from './password-policy.js';
 
+// How long a session token lasts (30 days). There is no logout by time: the
+// screen renews it while it is used (POST /auth/refresh).
+export const SESSION_SECONDS = 30 * 24 * 3600;
+
 // Where an access attempt came from (kept in the login log, trimmed).
 export interface AccessMeta {
   ip?: string | null;
@@ -82,12 +86,20 @@ export class AuthService {
     return this.session(updated);
   }
 
+  // A new token for the session in use (the guard already checked the user is
+  // active and its password did not change since the token was issued).
+  async refresh(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.active) throw new UnauthorizedException('La sesión ya no está habilitada');
+    return this.session(user);
+  }
+
   private async session(user: User) {
     const token = await this.jwt.signAsync({ sub: user.id });
     return {
       access_token: token,
       token_type: 'Bearer',
-      expires_in: 3600,
+      expires_in: SESSION_SECONDS,
       user: {
         id: user.id,
         name: user.name,

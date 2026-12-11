@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { HttpException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
@@ -194,5 +195,17 @@ describe('Login by user name and initial password (e2e)', () => {
     expect(row.username).toMatch(/^usuario\.[0-9a-f]{10}$/);
     await expect(prisma.user.update({ where: { id: seller.id }, data: { username: 'Con Mayúsculas' } })).rejects.toThrow();
     await expect(prisma.user.update({ where: { id: seller.id }, data: { email: 'MAYUS@TEST.LOCAL' } })).rejects.toThrow();
+  });
+
+  it('a session does not end by time: the token lasts 30 days and is renewed; a deactivated user cannot renew', async () => {
+    const renewed = (await http().post('/auth/refresh').set(from(seller.headers)).expect(200)).body as { access_token: string; expires_in: number; user: { id: string } };
+    expect(renewed).toMatchObject({ token_type: 'Bearer', expires_in: 30 * 24 * 3600, user: { id: seller.id } });
+    const claims = app.get(JwtService).decode<{ exp: number; iat: number }>(renewed.access_token);
+    expect(claims.exp - claims.iat).toBe(30 * 24 * 3600);
+    await http().get('/auth/me').set(from(bearer(renewed.access_token))).expect(200);
+    await http().post('/auth/refresh').set(from()).expect(401);
+    const gone = await createTestUser(app, 'SALES', `LGR${S}`);
+    await prisma.user.update({ where: { id: gone.id }, data: { active: false } });
+    await http().post('/auth/refresh').set(from(gone.headers)).expect(401);
   });
 });

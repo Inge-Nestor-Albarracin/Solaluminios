@@ -44,4 +44,16 @@ export class AuthController {
     if (!request.user) throw new UnauthorizedException();
     return this.authService.changePassword(request.user.id, dto, meta(request));
   }
+
+  // Renews the token of the session in use: the screen calls it while it is
+  // used, so the session never ends by time (only by logout, closing the
+  // app, deactivation or a password change).
+  @Roles(...EVERY_ROLE)
+  @AllowedBeforePasswordChange()
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  refresh(@Req() request: AuthenticatedRequest) {
+    if (!request.user) throw new UnauthorizedException();
+    return this.authService.refresh(request.user.id);
+  }
 }

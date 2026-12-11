@@ -65,8 +65,15 @@ reintegró) dejaría de servir.
     contraseña**;
   - la lista de usuarios muestra el último ingreso y si la persona todavía
     tiene la clave inicial.
-- **Lo de siempre:** contraseñas cifradas con scrypt, sesión de 1 hora,
-  HTTPS en producción y desactivación de usuarios.
+- **Lo de siempre:** contraseñas cifradas con scrypt, HTTPS en producción y
+  desactivación de usuarios.
+- **Sesión sin cierre por tiempo** (pedido del usuario, 11/12/2026): el token
+  dura 30 días y la pantalla lo renueva cada hora mientras está abierta
+  (`POST /auth/refresh`). La sesión termina al cerrar la pestaña o la app, al
+  pulsar «Salir», al desactivar al usuario o al cambiar su contraseña (cada
+  petición lo revisa en la base). Un token copiado sirve hasta 30 días aunque
+  la persona pulse «Salir»: para cortarlo, cambia la contraseña o desactiva
+  al usuario.
 
 ## Reglas en la base de datos
 

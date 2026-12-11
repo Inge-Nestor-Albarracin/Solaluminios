@@ -5064,6 +5064,45 @@ en desarrollo: Bodega Solualuminios pasó de 12 a 144 burros (12 pasillos ×
 
 **Commit:** subido a main el 11/12/2026.
 
+## Sesión sin cierre por tiempo (11/12/2026)
+
+Pedido del usuario: quitar el cierre de sesión automático (antes, a la hora).
+
+**Comportamiento:**
+- **API:** el token dura 30 días (`SESSION_SECONDS` en `auth.service.ts`).
+  Nueva ruta `POST /auth/refresh` (todos los roles, también con la clave
+  inicial pendiente) que entrega un token nuevo para la sesión en uso. Usa el
+  límite general por IP (una sucursal comparte IP).
+- **Pantalla** (`session/SessionProvider.tsx`):
+  - ya no cierra la sesión a la hora;
+  - renueva el token cada hora mientras está abierta, al volver a la
+    pantalla si pasó más de una hora y al recargar;
+  - las peticiones leen el token vigente al hacerse, así la renovación no
+    vuelve a cargar las pantallas;
+  - sin conexión lo intenta después; un 401 cierra la sesión.
+- **Sigue cerrando la sesión:** cerrar la pestaña o la app (`sessionStorage`),
+  «Salir», desactivar al usuario o cambiar su contraseña (lo revisa cada
+  petición).
+- **Riesgo aceptado:** un token copiado sirve hasta 30 días aunque se pulse
+  «Salir»; se corta cambiando la contraseña o desactivando al usuario.
+- **Pantalla de ingreso:** el aviso ya no habla de una hora.
+
+**Archivos:** `auth.module.ts`, `auth.service.ts`, `auth.controller.ts`,
+`test/users-login.e2e-spec.ts`, `web/src/session/SessionProvider.tsx`,
+`web/src/views/LoginView.tsx`, `docs/project-context.md`,
+`docs/usuarios-y-contrasenas.md`. Sin migración.
+
+**Pruebas:**
+- **API:** `build`, `lint` (solo los 2 avisos previos) y 102/102 unitarias;
+- **e2e:** `users-login` y `security` 13/13, con el caso nuevo (token de 30
+  días, renovación, sin sesión 401, usuario desactivado 401);
+- **e2e completa:** **324/324** (43 archivos) con `--maxWorkers=2`;
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**No verificado en el navegador:** sin cuenta de prueba para entrar.
+
+**Commit:** subido a main el 11/12/2026.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean
