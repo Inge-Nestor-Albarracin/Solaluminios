@@ -127,7 +127,7 @@ describe('Sales without inventory (e2e)', () => {
     expect(((await http().get(`/list-prices?search=VSI-F-${S}`).set(as('ADMIN')).expect(200)).body as unknown[]).length).toBe(1);
     // The seller receives it as the price of that profile.
     const price = (await http().get(`/sales/price?referenceId=${ids.free}&finishId=${ids.finish}&origin=NATIONAL`).set(as('SALES')).expect(200)).body;
-    expect(price).toEqual({ available: true, stockTracked: false, accessory: false, unitPrice: '12500.00' });
+    expect(price).toEqual({ available: true, stockTracked: false, accessory: false, chips: { bundles: 0, quantity: 0 }, unitPrice: '12500.00' });
     const china = (await http().get(`/sales/price?referenceId=${ids.free}&finishId=${ids.finish}&origin=CHINA`).set(as('SALES')).expect(200)).body;
     expect(china).toMatchObject({ available: false, stockTracked: false, message: expect.stringMatching(/sin inventario/) });
     // Edits are audited.
@@ -253,5 +253,64 @@ describe('Sales without inventory (e2e)', () => {
     // 2 of 5 profiles: two fifths of the order's value.
     const amount = (await prisma.salesReturnLine.findFirstOrThrow({ where: { salesReturnId: asked.id } })).amount;
     expect(Number(amount)).toBeCloseTo((Number(o.total) * 2) / 5, 2);
+  });
+
+  it('a reference «Sin inventario» with packages with chip: the seller and the administrator are told; changing the mark is audited', async () => {
+    const chipped = (await prisma.reference.create({ data: { code: `VSI-C-${S}` } })).id;
+    await prisma.bundle.create({ data: { epc: `E2EVSI${S}`.toUpperCase().slice(0, 24), referenceId: chipped, finishId: ids.finish, quantity: 8, inventoryLocationId: ids.loc } });
+    const priceOf = async () => (await http().get(`/sales/price?referenceId=${chipped}&finishId=${ids.finish}&origin=NATIONAL`).set(as('SALES')).expect(200)).body;
+    expect(await priceOf()).toMatchObject({ available: false, stockTracked: false, chips: { bundles: 1, quantity: 8 } });
+    const listed = (await http().get(`/catalog/references?search=VSI-C-${S}`).set(as('ADMIN')).expect(200)).body as { id: string; liveBundles: number; openOrderLines: number }[];
+    expect(listed.find((r) => r.id === chipped)).toMatchObject({ liveBundles: 1, openOrderLines: 0 });
+    // Once counted, the price no longer carries the warning.
+    await http().patch(`/catalog/references/${chipped}`).set(as('ADMIN')).send({ stockTracked: true }).expect(200);
+    expect((await priceOf()).chips).toBeUndefined();
+    const audited = await prisma.auditEvent.findFirstOrThrow({ where: { entityId: chipped, action: 'REFERENCE_STOCK_TRACKED_CHANGED' } });
+    expect(audited).toMatchObject({ userId: U.ADMIN, data: { before: false, after: true, liveBundles: 1, openOrderLines: 0 } });
+    // Sending the same mark again changes nothing and audits nothing.
+    await http().patch(`/catalog/references/${chipped}`).set(as('ADMIN')).send({ stockTracked: true }).expect(200);
+    expect(await prisma.auditEvent.count({ where: { entityId: chipped, action: 'REFERENCE_STOCK_TRACKED_CHANGED' } })).toBe(1);
+  });
+
+  it('a quote priced «Sin inventario» is saved again before converting if administration changed the mark', async () => {
+    const q = (await quote([line(ids.free)]).expect(201)).body as { id: string };
+    await http().patch(`/catalog/references/${ids.free}`).set(as('ADMIN')).send({ stockTracked: true }).expect(200);
+    try {
+      const refused = await http().post(`/quotes/${q.id}/convert`).set(as('SALES')).send({ operationKey: randomUUID() }).expect(409);
+      expect(refused.body.message).toMatch(/El renglón 1 se cotizó con otra forma de venta.*Vuelve a guardar la cotización/);
+    } finally {
+      await http().patch(`/catalog/references/${ids.free}`).set(as('ADMIN')).send({ stockTracked: false }).expect(200);
+    }
+    const order = await convert(q.id);
+    expect(order.lines[0].stockTracked).toBe(false);
+    const listed = (await http().get(`/catalog/references?search=VSI-F-${S}`).set(as('ADMIN')).expect(200)).body as { id: string; openOrderLines: number }[];
+    expect(listed.find((r) => r.id === ids.free)!.openOrderLines).toBeGreaterThan(0);
+  });
+
+  it('an order whose material without inventory was delivered is not cancelled until it is returned', async () => {
+    const q = (await quote([line(ids.tracked, { quantity: 3 }), line(ids.free)]).expect(201)).body as { id: string };
+    const o = await convert(q.id);
+    expect((await confirm(o.id).expect(200)).body.confirmed).toBe(false);
+    await deliver(o.id, whoIs((await deliveryTask(o.id)).assigneeId)).expect(200);
+    const refused = await http().post(`/sales-orders/${o.id}/cancel`).set(as('SALES')).send({ reason: 'El cliente ya no espera' }).expect(409);
+    expect(refused.body.message).toMatch(/Bodega ya entregó el renglón 2, vendido sin inventario/);
+    expect((await getOrder(o.id)).status).toBe('PENDING_SUPPLY');
+    // The customer returns all of it: then the order can be cancelled.
+    const asked = (
+      await http()
+        .post(`/sales-orders/${o.id}/returns`)
+        .set(as('SALES'))
+        .send({ operationKey: randomUUID(), reason: 'SELLER_ERROR', settlement: 'CREDIT', approverId: U.ADMIN, lines: [{ salesOrderLineId: o.lines[1].id, quantity: 5 }] })
+        .expect(201)
+    ).body;
+    await http().post(`/sales-returns/${asked.id}/approve`).set(as('ADMIN')).send({}).expect(200);
+    const receiver = (await prisma.task.findFirstOrThrow({ where: { salesReturnId: asked.id, kind: 'RETURN_RECEPTION' } })).assigneeId;
+    await http()
+      .post(`/sales-returns/${asked.id}/receive`)
+      .set(as(whoIs(receiver)))
+      .send({ operationKey: randomUUID(), lines: [{ lineId: asked.lines[0].id, good: 5, damaged: 0 }] })
+      .expect(200);
+    await http().post(`/sales-orders/${o.id}/cancel`).set(as('SALES')).send({ reason: 'El cliente ya no espera' }).expect(200);
+    expect((await getOrder(o.id)).status).toBe('CANCELLED');
   });
 });

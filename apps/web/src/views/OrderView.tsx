@@ -241,8 +241,12 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                         {' '}
                         <span className="badge badge-muted">Sin inventario</span>{' '}
                         {line.deliveredBy
-                          ? `Entregado por ${line.deliveredBy.name}${line.deliveredAt ? ` el ${new Date(line.deliveredAt).toLocaleDateString('es-CO')}` : ''}`
-                          : 'Bodega marca la entrega (no se reserva ni se despacha con chip)'}
+                          ? `Entregado por ${line.deliveredBy.name}${line.deliveredAt ? ` · ${formatDateTime(line.deliveredAt)}` : ''}`
+                          : data.status === 'CANCELLED'
+                            ? 'No se entregó: la orden se canceló'
+                            : data.status === 'DRAFT'
+                              ? 'Al confirmar la orden, bodega recibe la tarea de entregarlo (no se reserva ni se despacha con chip)'
+                              : 'Bodega marca la entrega (no se reserva ni se despacha con chip)'}
                       </span>
                     )}
                   </td>
@@ -279,10 +283,13 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
         <section className="card">
           <h2 className="subtitle">Confirmar y reservar</h2>
           <p className="field-hint">
-            Se reserva la cantidad completa de cada renglón en la ubicación elegida, o nada. Si falta material, la orden queda pendiente de abastecimiento.
-            {data.lines.some((line) => !line.stockTracked)
-              ? ' Los renglones sin inventario no se reservan: a bodega de esa ubicación le llega la tarea de entregarlos.'
-              : ''}
+            {data.lines.every((line) => !line.stockTracked)
+              ? 'Todos los renglones se venden sin inventario: no se reserva nada y a bodega de la ubicación elegida le llega la tarea de entregarlos.'
+              : `Se reserva la cantidad completa de cada renglón en la ubicación elegida, o nada. Si falta material, la orden queda pendiente de abastecimiento.${
+                  data.lines.some((line) => !line.stockTracked)
+                    ? ' Los renglones sin inventario no se reservan: a bodega de esa ubicación le llega la tarea de entregarlos.'
+                    : ''
+                }`}
           </p>
           {pendingAccessoriesAny ? <p className="field-hint">Los accesorios se reservan en la bodega de accesorios.</p> : null}
           {needsLocation ? (
@@ -300,6 +307,9 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                   </li>
                 ))}
               </ul>
+              {data.lines.some((line) => !line.stockTracked && !line.deliveredAt)
+                ? 'Los renglones sin inventario no esperan: bodega ya recibió la tarea de entregarlos.'
+                : null}
             </Notice>
           ) : null}
           <div className="actions">

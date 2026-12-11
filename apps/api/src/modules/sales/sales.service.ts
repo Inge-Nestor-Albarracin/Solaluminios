@@ -420,14 +420,28 @@ export class SalesService {
     return { stockTracked, accessory, unitPrice: listPrice?.unitPrice ?? null, salePrice: null, listPrice };
   }
 
+  // Packages with chip of a reference «Sin inventario» (any origin and
+  // location): if there are, it should be sold with chip, and the seller is
+  // told so (only administration changes the mark).
+  async untrackedChips(selection: { referenceId: string; finishId: string }) {
+    const found = await this.prisma.bundle.aggregate({
+      where: { referenceId: selection.referenceId, finishId: selection.finishId, quantity: { gt: 0 }, basket: false },
+      _count: { _all: true },
+      _sum: { quantity: true },
+    });
+    return { bundles: found._count._all, quantity: found._sum.quantity ?? 0 };
+  }
+
   async salePrice(query: SalePriceQueryDto) {
     const price = await this.catalogPrice(this.prisma, query);
     const origin = query.origin === 'CHINA' ? 'China' : 'Nacional';
+    const chips = price.stockTracked ? undefined : await this.untrackedChips(query);
     if (!price.unitPrice) {
       return {
         available: false,
         stockTracked: price.stockTracked,
         accessory: price.accessory,
+        chips,
         message: price.accessory
           ? `Administración aún no habilitó un precio de venta para este accesorio de origen ${origin}.`
           : price.stockTracked
@@ -435,7 +449,7 @@ export class SalesService {
           : `Este perfil se vende sin inventario y administración aún no le puso precio de lista (origen ${origin}).`,
       };
     }
-    return { available: true, stockTracked: price.stockTracked, accessory: price.accessory, unitPrice: price.unitPrice.toFixed(2) };
+    return { available: true, stockTracked: price.stockTracked, accessory: price.accessory, chips, unitPrice: price.unitPrice.toFixed(2) };
   }
 
   availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
@@ -1429,6 +1443,19 @@ export class SalesService {
             })
           ).map((r) => [r.id, r.stockTracked || r.family?.kind === 'ACCESSORY']),
         );
+        // The price must match how it is sold now: a list price («Sin
+        // inventario») or a purchase price («Se inventaría»). If
+        // administration changed the mark after the quote, it is saved again
+        // (new price) before it becomes an order. A manual price serves both.
+        const stale = lines.filter((line) =>
+          line.pricingMethod === 'MANUAL' ? false : line.pricingMethod === 'PRICE_LIST' ? tracked.get(line.referenceId) === true : tracked.get(line.referenceId) === false,
+        );
+        if (stale.length > 0) {
+          const which = stale.length === 1 ? `El renglón ${stale[0].lineNo} se cotizó` : `Los renglones ${stale.map((line) => line.lineNo).join(', ')} se cotizaron`;
+          throw new ConflictException(
+            `${which} con otra forma de venta: administración cambió la referencia entre «Se inventaría» y «Sin inventario». Vuelve a guardar la cotización para actualizar el precio y luego conviértela`,
+          );
+        }
         // The payment method is agreed when the customer buys: sent with the
         // conversion, or the one saved in the quote. It stays in the quote too.
         const paymentMethod = dto.paymentMethod ?? quote.paymentMethod;
@@ -2071,6 +2098,21 @@ export class SalesService {
       const order = await this.lockOrder(tx, id, user);
       if (order.status === 'CANCELLED') return;
       if (order.status === 'COMPLETED') throw new ConflictException('La orden ya fue entregada por completo');
+      // Material without inventory that bodega already delivered: a
+      // cancelled order receives no returns, so the order is not cancelled
+      // while the customer has it (first its return is received).
+      const delivered = await tx.salesOrderLine.findMany({
+        where: { salesOrderId: id, stockTracked: false, deliveredAt: { not: null } },
+        select: { lineNo: true, quantity: true, returnLines: { where: { salesReturn: { status: 'RECEIVED' } }, select: { goodQuantity: true, damagedQuantity: true } } },
+        orderBy: { lineNo: 'asc' },
+      });
+      const kept = delivered.filter((line) => line.returnLines.reduce((sum, r) => sum + (r.goodQuantity ?? 0) + (r.damagedQuantity ?? 0), 0) < line.quantity);
+      if (kept.length > 0) {
+        const which = kept.length === 1 ? `el renglón ${kept[0].lineNo}` : `los renglones ${kept.map((line) => line.lineNo).join(', ')}`;
+        throw new ConflictException(
+          `Bodega ya entregó ${which}, vendido sin inventario: la orden no se cancela mientras el cliente tenga ese material. Si lo devuelve, registra primero la devolución`,
+        );
+      }
       const open = await tx.dispatch.findMany({ where: { salesOrderId: id, status: 'OPEN' }, select: { id: true } });
       await cancelOpenDispatches(tx, { dispatchIds: open.map((d) => d.id), reason, userId: user.id, keepReservations: false });
       await tx.stockReservation.updateMany({

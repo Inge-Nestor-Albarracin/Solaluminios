@@ -7,6 +7,7 @@ import {
 import { Prisma, type MaterialOrigin } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { ACCENT_FOLD_FROM, ACCENT_FOLD_TO, escapeLike, foldAccents } from '../../shared/search.js';
+import { audit } from '../../shared/db.js';
 import { normalizeReferenceCode } from './catalog-codes.js';
 import { CreateReferenceDto } from './dto/create-reference.dto.js';
 import { UpdateReferenceDto } from './dto/update-reference.dto.js';
@@ -61,13 +62,15 @@ export class CatalogService {
 
     const search = query.search ?? '';
     if (!search) {
-      return this.prisma.reference.findMany({
+      const references = await this.prisma.reference.findMany({
         where:
           query.familyId !== undefined ? { familyId: query.familyId } : undefined,
         orderBy: {
           code: 'asc',
         },
+        include: REFERENCE_COUNTS,
       });
+      return references.map(withCounts);
     }
 
     // By code, supplier's code, description or brand, ignoring case and
@@ -85,9 +88,9 @@ export class CatalogService {
         )
       ORDER BY (upper(code) = ${code} OR upper(coalesce("supplierCode", '')) = ${code}) DESC, (upper(code) LIKE ${`${escapeLike(code)}%`}) DESC, length(code), code, id
       LIMIT 50`;
-    const found = await this.prisma.reference.findMany({ where: { id: { in: matches.map((m) => m.id) } } });
+    const found = await this.prisma.reference.findMany({ where: { id: { in: matches.map((m) => m.id) } }, include: REFERENCE_COUNTS });
     const order = new Map(matches.map((m, index) => [m.id, index]));
-    return found.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+    return found.sort((a, b) => order.get(a.id)! - order.get(b.id)!).map(withCounts);
   }
 
   async getReference(id: string) {
@@ -105,7 +108,9 @@ export class CatalogService {
   // expectedUpdatedAt (optional): the version the client saw. The update is a
   // single conditional statement, so an edit based on an old version is
   // refused (409) instead of silently overwriting someone else's change.
-  async updateReference(id: string, dto: UpdateReferenceDto) {
+  // userId: who changes it (from the session), for the audit of «Se
+  // inventaría» / «Sin inventario».
+  async updateReference(id: string, dto: UpdateReferenceDto, userId?: string) {
     if (
       dto.description === undefined &&
       dto.active === undefined &&
@@ -152,8 +157,10 @@ export class CatalogService {
       data.brand = dto.brand || null;
     }
 
+    let trackedBefore: boolean | undefined;
     if (dto.stockTracked !== undefined) {
       data.stockTracked = dto.stockTracked;
+      trackedBefore = (await this.getReference(id)).stockTracked;
     }
 
     if (dto.epcCode !== undefined) {
@@ -179,7 +186,28 @@ export class CatalogService {
         'La referencia fue modificada por otra persona. Recarga y vuelve a intentarlo.',
       );
     }
+    // Selling with or without inventory changes how its orders are reserved
+    // and delivered: who changed it, and what it had then (chips, open
+    // order lines), stays in the audit.
+    if (trackedBefore !== undefined && trackedBefore !== reference.stockTracked) {
+      const counts = await this.referenceCounts(id);
+      await audit(this.prisma, {
+        entity: 'Reference',
+        entityId: id,
+        action: 'REFERENCE_STOCK_TRACKED_CHANGED',
+        userId: userId ?? null,
+        data: { code: reference.code, before: trackedBefore, after: reference.stockTracked, ...counts },
+      });
+    }
     return reference;
+  }
+
+  // Live packages with chip and lines of open orders of a reference.
+  async referenceCounts(id: string) {
+    const found = await this.prisma.reference.findUnique({ where: { id }, include: REFERENCE_COUNTS });
+    if (!found) throw new NotFoundException('La referencia no existe');
+    const { liveBundles, openOrderLines } = withCounts(found);
+    return { liveBundles, openOrderLines };
   }
 
   // With the number of active references of each family (shown by the
@@ -364,4 +392,23 @@ export class CatalogService {
 // Optimistic concurrency condition: only update the version the client saw.
 function versionWhere(expectedUpdatedAt: string | undefined) {
   return expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {};
+}
+
+// Orders still open (not delivered nor cancelled).
+const OPEN_ORDER_STATUSES = ['DRAFT', 'PENDING_SUPPLY', 'CONFIRMED'] as const;
+
+// With each reference: its live packages with chip (a reference «Sin
+// inventario» that has them should be sold with chip) and the lines of its
+// open orders (they keep how they were sold if the mark changes).
+const REFERENCE_COUNTS = {
+  _count: {
+    select: {
+      bundles: { where: { quantity: { gt: 0 }, basket: false } },
+      orderLines: { where: { salesOrder: { status: { in: [...OPEN_ORDER_STATUSES] } } } },
+    },
+  },
+} satisfies Prisma.ReferenceInclude;
+
+function withCounts<T extends { _count: { bundles: number; orderLines: number } }>({ _count, ...reference }: T) {
+  return { ...reference, liveBundles: _count.bundles, openOrderLines: _count.orderLines };
 }

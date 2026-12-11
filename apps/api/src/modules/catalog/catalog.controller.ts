@@ -8,8 +8,11 @@ import {
   Patch,
   Post,
   Query,
+  Req,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Roles } from '../auth/auth.metadata.js';
+import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import { CatalogService } from './catalog.service.js';
 import { CreateReferenceDto } from './dto/create-reference.dto.js';
 import { UpdateReferenceDto } from './dto/update-reference.dto.js';
@@ -50,8 +53,10 @@ export class CatalogController {
   updateReference(
     @Param('id') id: string,
     @Body() dto: UpdateReferenceDto,
+    @Req() request: AuthenticatedRequest,
   ) {
-    return this.catalog.updateReference(id, dto);
+    if (!request.user) throw new UnauthorizedException();
+    return this.catalog.updateReference(id, dto, request.user.id);
   }
 
   // Every role that reads the catalog, Accesorios included (its sales).

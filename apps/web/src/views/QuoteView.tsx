@@ -42,6 +42,16 @@ import { useUnsavedWork } from '../pwa/workGuard'
 import { hasCostAccess, operatesAccessories, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
+// GET /sales/price. chips: packages with chip of a profile «Sin inventario».
+type SalePrice = {
+  available: boolean
+  stockTracked?: boolean
+  accessory?: boolean
+  message?: string
+  unitPrice?: string
+  chips?: { bundles: number; quantity: number }
+}
+
 interface LineDraft {
   key: string
   catalog: CatalogValue
@@ -503,19 +513,26 @@ function LineEditor({
   const discountError = lineDiscountError(line, user?.role === 'ADMIN', discountAuthorisation)
   const discountBy = discountAuthorisation && 'by' in discountAuthorisation ? discountAuthorisation.by : null
   const enc = encodeURIComponent
-  const availability = useLoad<AvailabilityGroup[]>(referenceId && finishId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}` : null)
+  const loadedAvailability = useLoad<AvailabilityGroup[]>(referenceId && finishId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}` : null)
   // Sale price configured by administration (no cost or profit reaches sales).
-  const price = useLoad<{ available: boolean; stockTracked?: boolean; accessory?: boolean; message?: string; unitPrice?: string }>(
+  const price = useLoad<SalePrice>(
     referenceId && finishId
       ? `/sales/price?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}&origin=${line.origin}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
       : null,
   )
-  const loadedPrice = referenceId && finishId && price.data?.available ? (price.data.unitPrice ?? null) : null
+  // While another reference, color or origin loads, the previous answer is
+  // not shown as if it were this one's (price, «Sin inventario», stock).
+  const priceData = price.loading ? null : price.data
+  const availability = { data: loadedAvailability.loading ? null : loadedAvailability.data }
+  const loadedPrice = referenceId && finishId && priceData?.available ? (priceData.unitPrice ?? null) : null
   // Sold without inventory («venta sin inventario»): list price, no
   // availability (it is not counted); the warehouse marks the delivery.
-  const untracked = Boolean(referenceId && finishId && price.data && price.data.stockTracked === false)
+  const untracked = Boolean(referenceId && finishId && priceData && priceData.stockTracked === false)
+  // Marked «Sin inventario» but with packages with chip: it should be sold
+  // with chip (only administration changes the mark).
+  const chips = untracked && priceData?.chips && priceData.chips.bundles > 0 ? priceData.chips : null
   // An accessory: sold by units from the baskets of the accessories warehouse.
-  const accessory = Boolean(referenceId && finishId && price.data?.accessory)
+  const accessory = Boolean(referenceId && finishId && priceData?.accessory)
   const unit = accessory ? 'unid.' : 'perfil'
   const units = accessory ? 'unidades' : 'perfiles'
   useEffect(() => onPrice(loadedPrice), [loadedPrice]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -621,6 +638,13 @@ function LineEditor({
             <span className="badge badge-muted">Sin inventario</span> Este perfil no se controla en el inventario: no se reserva y bodega marca su entrega.
           </span>
         ) : null}
+        {chips ? (
+          <span className="stock-warning">
+            Hay {chips.quantity.toLocaleString('es-CO')} {chips.quantity === 1 ? 'perfil' : 'perfiles'} con chip de esta referencia y color (
+            {chips.bundles.toLocaleString('es-CO')} {chips.bundles === 1 ? 'paquete' : 'paquetes'}): se debe vender con chip. Pide a administración
+            marcar la referencia «Se inventaría» y vuelve a guardar la cotización.
+          </span>
+        ) : null}
         {availability.data && !untracked ? (
           <span>
             Disponible {ORIGIN_LABEL[line.origin]}{line.supplierId ? ' de ese proveedor' : ''}
@@ -651,7 +675,7 @@ function LineEditor({
             <strong>Total {formatMoney(amounts.total)}</strong>
           </span>
         ) : null}
-        {price.data && !price.data.available && !line.manual ? <span className="field-error">{price.data.message} También puedes usar precio manual.</span> : null}
+        {priceData && !priceData.available && !line.manual ? <span className="field-error">{priceData.message} También puedes usar precio manual.</span> : null}
         {price.error ? <span className="field-error">{price.error}</span> : null}
         {onRemove ? <button type="button" className="text-button danger" onClick={onRemove}>Quitar renglón</button> : null}
       </div>
@@ -827,6 +851,9 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   })()
   const manualToAuthorise = !approvesPrices && lines.some((line) => line.manual && !authorisedBy[line.key])
   const manualValid = lines.every((line) => !line.manual || (linePrice(line, null) !== null && line.priceReason.trim().length >= PRICE_REASON_MIN && (!line.estimatedCost.trim() || (DECIMAL.test(parseMoney(line.estimatedCost)) && Number(parseMoney(line.estimatedCost)) > 0))))
+  // A chosen profile with no list or enabled price and no manual price: the
+  // API refuses to save it, so the button says so first.
+  const unpricedLine = lines.findIndex((line) => line.catalog.referenceId && line.catalog.finishId && !line.manual && !prices[line.key])
   const discountApprovals = discountAuthorisations(quote?.lines ?? [], lines)
   const discountsValid = lines.every((line) => lineDiscountError(line, isAdmin, discountApprovals[line.key]) === null)
   // Unauthorised manual lines as drafted vs. as saved (what an open request
@@ -1079,6 +1106,8 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           ? 'El descuento global debe ser 0 o estar entre 0,1 y 100.'
           : !manualValid
             ? 'Completa el precio manual y su justificación.'
+            : unpricedLine >= 0
+              ? `El renglón ${unpricedLine + 1} no tiene precio: usa precio manual o espera a que administración lo fije.`
             : needsApprover && !approverId
               ? 'Elige el administrador que autoriza.'
               : null

@@ -57,6 +57,10 @@ export interface Reference {
   // Counted in the inventory (pilot): sold with reservation and RFID
   // dispatch. Otherwise sold without inventory (list price, delivery task).
   stockTracked?: boolean
+  // From the references list: its live packages with chip, and the lines of
+  // its open orders (they keep how they were sold if the mark changes).
+  liveBundles?: number
+  openOrderLines?: number
   // Serialized chips: its 6-character code in the EPC (null: the code
   // without leading zeros).
   epcCode?: string | null

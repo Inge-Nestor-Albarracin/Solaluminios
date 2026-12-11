@@ -69,6 +69,32 @@ Decisiones del usuario (27/11/2026):
    - la devolución se recibe en la ubicación de la orden.
 9. **Cancelar la orden** retira la tarea de entrega abierta.
 
+## Chips de una referencia «Sin inventario» (11/12/2026)
+
+Registrar paquetes con chip de una referencia no cambia su marca: solo el
+administrador la cambia. Para que se note la diferencia:
+
+- **Cotización:** si el perfil está «Sin inventario» pero hay paquetes con
+  chip de esa referencia y color (cualquier origen y ubicación), el renglón
+  avisa: «Hay N perfiles con chip de esta referencia y color (M paquetes): se
+  debe vender con chip. Pide a administración marcar la referencia "Se
+  inventaría" y vuelve a guardar la cotización.» Es un aviso, no un bloqueo.
+  - `GET /sales/price` trae `chips: { bundles, quantity }` en los perfiles sin
+    inventario (paquetes vivos, sin canastas).
+- **Administración → Referencias:**
+  - junto a «Sin inventario» se ve «N paquetes con chip: debería
+    inventariarse»;
+  - «Inventariar» y «Vender sin inventario» piden confirmación, con los
+    paquetes con chip y los renglones de órdenes abiertas;
+  - `GET /catalog/references` trae `liveBundles` y `openOrderLines`.
+- **Auditoría:** cada cambio de la marca queda como
+  `REFERENCE_STOCK_TRACKED_CHANGED`, con quién, antes, después, paquetes y
+  renglones abiertos de ese momento.
+- **Las órdenes ya convertidas conservan** cómo se vendieron.
+- **Una cotización** guardada con la otra forma de venta (precio de lista y
+  ahora «Se inventaría», o al revés) no se convierte: se vuelve a guardar
+  para tomar el precio que corresponde. El precio manual sirve para ambas.
+
 ## Protecciones
 
 - **Nunca hay reserva ni despacho con chip** de un renglón vendido sin
@@ -87,6 +113,12 @@ Decisiones del usuario (27/11/2026):
 - **Marcar dos veces** no cambia nada.
 - **Precios de lista:** solo el administrador los crea y cambia; ventas los
   recibe por `GET /sales/price`, sin ver la lista.
+- **Cancelar con material entregado:** si bodega ya entregó un renglón sin
+  inventario, la orden no se cancela mientras el cliente lo tenga (una orden
+  cancelada no recibe devoluciones). Primero se recibe su devolución
+  completa.
+- **Bodega puede entregar** los renglones sin inventario aunque la orden
+  quede pendiente de abastecimiento por lo que lleva chip. La orden lo avisa.
 
 ## API
 
@@ -96,7 +128,8 @@ Decisiones del usuario (27/11/2026):
 | `GET /list-prices?search=` | ADMIN | Lista de precios |
 | `POST /list-prices` | ADMIN | Nuevo precio (referencia, color, origen, precio) |
 | `PATCH /list-prices/:id` | ADMIN | Cambiar precio o activar/desactivar |
-| `GET /sales/price` | ADMIN, SALES | Ahora indica `stockTracked` y, sin inventario, da el precio de lista |
+| `GET /sales/price` | ADMIN, SALES, ACCESSORIES | Indica `stockTracked`; sin inventario, da el precio de lista y `chips` (paquetes con chip) |
+| `GET /catalog/references` | Todos los que leen el catálogo | Cada referencia con `liveBundles` y `openOrderLines` |
 | `POST /sales-orders/:id/untracked-delivery` | ADMIN, WAREHOUSE | Marcar entregado |
 
 ## Pendiente
@@ -108,3 +141,14 @@ Decisiones del usuario (27/11/2026):
 - Cambiar el origen o el proveedor de una orden en borrador no cambia la
   marca de inventario del renglón.
 - Exportación de ventas: todavía no separa lo vendido con y sin inventario.
+- Revisión del 11/12/2026, sin resolver:
+  - el registro de chips (lectura masiva, registro, recepción) no avisa que
+    la referencia está «Sin inventario»;
+  - una orden con despacho con chip ya confirmado se puede cancelar (lo mismo
+    que se frenó para lo entregado sin inventario);
+  - un renglón con inventario pendiente de abastecimiento, cuya referencia
+    pasa a «Sin inventario», solo sale cancelando la orden;
+  - confirmar de nuevo en otra ubicación no mueve la tarea de entrega ya
+    abierta;
+  - el reparto por turnos no tiene bloqueo: dos órdenes confirmadas a la vez
+    pueden caerle al mismo usuario.

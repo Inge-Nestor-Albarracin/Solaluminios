@@ -4921,6 +4921,102 @@ temporal `prueba.bodega`):
 
 **Commit:** subido a main el 11/12/2026.
 
+## Revisión de la venta sin inventario (11/12/2026)
+
+Revisión de solo lectura, a pedido del usuario, con tres subagentes (API,
+pantallas y aviso de «vender con chip»). No se cambió código.
+
+**¿Avisa si hay chips de una referencia «Sin inventario»?** **No.**
+- Registrar paquetes de una referencia sin inventario no la marca, no la
+  bloquea ni avisa: registro, cola, lectura masiva por pasillo y Recepción
+  China (`inventory.service.ts:266`, `inbound.service.ts:283`). Solo los
+  accesorios se marcan solos (`accessories.service.ts:245`).
+- La migración `20261128120000_untracked_sales` marcó una sola vez las
+  referencias que ya tenían paquetes; lo registrado después queda «Sin
+  inventario».
+- `GET /sales/price` solo mira `stockTracked`. La cotización pide la
+  disponibilidad, pero la oculta en un perfil sin inventario
+  (`QuoteView.tsx:624-633`).
+- Administración → Referencias no muestra cuántos paquetes tiene cada una.
+- En la base de desarrollo, T094 está «Sin inventario» con 1 paquete vivo
+  (8 perfiles NP). Consulta de solo lectura.
+
+**Hallazgos principales (verificados en el código):**
+- Cambiar la marca con órdenes abiertas: el renglón conserva la marca de la
+  conversión. Una entrega sin inventario de material que luego se registró
+  con chip deja el stock inflado. La marca cambia con un clic, sin
+  confirmación ni auditoría.
+- La tarea de entrega se abre antes de revisar faltantes
+  (`sales.service.ts:1990` frente a `:2023`); bodega puede entregar con la
+  orden en PENDING_SUPPLY, y luego la orden se puede cancelar con material ya
+  entregado, sin devolución posible.
+- Una cotización a precio de lista que se convierte después de marcar la
+  referencia queda como renglón con inventario y precio de lista (y al revés).
+- En la cotización, al cambiar referencia, color u origen se ve un instante
+  el precio y la marca de la anterior (`useLoad` conserva el dato mientras
+  carga); «Guardar» no avisa de un renglón sin precio y el API lo rechaza.
+- En una orden cancelada o en borrador, el renglón dice «Bodega marca la
+  entrega».
+
+**Decisión del usuario:** aviso y arreglos (abajo).
+
+## Aviso de chips y arreglos de la venta sin inventario (11/12/2026)
+
+**Comportamiento (detalle en `docs/venta-sin-inventario.md`):**
+- **Cotización:** un perfil «Sin inventario» con paquetes con chip de esa
+  referencia y color avisa que se debe vender con chip y que administración
+  la marque «Se inventaría». Es un aviso, no bloquea. `GET /sales/price` trae
+  `chips: { bundles, quantity }`.
+- **Administración → Referencias:**
+  - «N paquetes con chip: debería inventariarse» junto a «Sin inventario»;
+  - «Inventariar» y «Vender sin inventario» piden confirmación, con paquetes
+    y renglones de órdenes abiertas;
+  - `GET /catalog/references` trae `liveBundles` y `openOrderLines`.
+- **Auditoría** `REFERENCE_STOCK_TRACKED_CHANGED` en cada cambio de la marca.
+  El responsable sale de la sesión.
+- **Conversión:** una cotización guardada con la otra forma de venta (precio
+  de lista y ahora se inventaría, o al revés) responde 409 «Vuelve a guardar
+  la cotización…».
+- **Cancelar:** una orden con un renglón sin inventario ya entregado y no
+  devuelto responde 409; con la devolución recibida completa, sí se cancela.
+- **Cotización (web):**
+  - mientras carga otra referencia, color u origen no se muestra el precio ni
+    la marca de la anterior;
+  - «Guardar» avisa de un renglón sin precio.
+- **Orden (web):**
+  - el renglón sin inventario dice «No se entregó: la orden se canceló» o, en
+    borrador, que bodega recibe la tarea al confirmar;
+  - la fecha de entrega usa la hora de Bogotá;
+  - el aviso de faltantes dice que bodega ya tiene la tarea de lo que no
+    lleva chip;
+  - si todo es sin inventario, la tarjeta de confirmar no habla de reservar.
+
+**Archivos:**
+- API: `catalog.service.ts`, `catalog.controller.ts`, `sales.service.ts`,
+  `test/untracked-sales.e2e-spec.ts`;
+- web: `QuoteView.tsx`, `OrderView.tsx`, `ReferencesAdmin.tsx`,
+  `api/types.ts`, `App.css`;
+- docs: `venta-sin-inventario.md`.
+
+Sin migración.
+
+**Pruebas:**
+- **API:** `build`, `lint` (solo los 2 avisos previos de
+  `order-payments.e2e-spec.ts`) y 102/102 unitarias;
+- **e2e:** `untracked-sales` 11/11, con 3 casos nuevos (aviso de chips y
+  auditoría, cotización que se vuelve a guardar, cancelar con material
+  entregado);
+- **e2e completa:** **322/322** (43 archivos) con `--maxWorkers=2`;
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**No verificado en el navegador:** no se creó la cuenta temporal de
+administrador que hacía falta para entrar.
+
+**Datos:** ninguno en la base de desarrollo. La e2e usa su propia base, con
+sufijos únicos.
+
+**Commit:** subido a main el 11/12/2026, después del cierre de packing lists.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean
