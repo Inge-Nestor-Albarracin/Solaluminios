@@ -4860,6 +4860,67 @@ Diseño y reglas en `docs/packing-list.md`.
 - los n.º de chip que faltan solo se muestran si los consecutivos leídos están
   entre 1 y el total esperado.
 
+## Cerrar packing lists y serializado para el remarcado (10/12/2026)
+
+**Pedido:**
+- poder marcar un packing list como cerrado para distinguir dos contenedores
+  de la misma quincena (ya hay muchos chips impresos, así que el formato del
+  chip no cambia);
+- el serializado de todo el packing list en Excel, con llegada `012126`, para
+  el software de remarcado.
+
+**Serializado:** `docs/serializado/Serializado-Packing-Llegada-012126.xlsx`
+(no está en Git).
+- **Contenido:** 264 trabajos (uno por celda PAQ*UNID) y 1.289 chips, con la
+  referencia, el color, el origen, los perfiles, la llegada y el contador
+  inicio–fin por referencia y color.
+- **Verificado:** cada EPC pasó por `EpcSerialService` contra
+  `solaluminios_dev` y se lee como su fila. Todos son únicos.
+
+**Cierre** (diseño en `docs/packing-list.md`):
+- **Migración `20261210120000_packing_list_close`** (aditiva, 42
+  migraciones; aplicada en desarrollo y en pruebas):
+  - `closedAt` y `closedById`;
+  - índice único parcial de un abierto por quincena;
+  - tabla `packing_list_bundles`.
+- **API:**
+  - `POST /packing-lists/:id/close` (ADMIN, WAREHOUSE) y `/reopen` (ADMIN);
+  - el reemplazo y el 409 de la subida aplican solo al abierto;
+  - el detalle trae `closedAt`, `closedBy` y `sameArrival`.
+- **Web:**
+  - botones «Cerrar packing list» (pide confirmación con lo que falta) y
+    «Reabrir» (administrador);
+  - etiqueta «Cerrado» en la lista;
+  - avisos del cierre y de otro contenedor cerrado en la misma quincena.
+
+**Prueba en navegador** (5174 contra 3101, base de desarrollo, cuenta
+temporal `prueba.bodega`):
+- **Contenedor 1:** 37 chips `011226`; se cerró con 37.
+- **Contenedor 2:** se subió para la misma quincena sin pedir reemplazo y
+  empezó en 0. Con 10 chips nuevos contó 10, y el 1 siguió en 37.
+- **Chips atrasados:** los 1101 n.º 21 a 23 del contenedor 1, registrados
+  después del cierre, contaron para el 2 (regla documentada).
+- **Incidente:** la prueba cerró primero por error el packing list del
+  usuario «PACKING CONTENEDOR NOVIEMBRE 2(1)» (`012126`, 19 paquetes), por
+  abrir la primera fila de la lista.
+  - Se revirtió de inmediato: se borraron sus 19 asignaciones y se vaciaron
+    `closedAt` y `closedById`.
+  - Su `updatedAt` quedó con la hora de ese cierre.
+- **Limpieza** por EPC exacto: 47 paquetes, 47 movimientos, 5 lotes, los 2
+  packing lists de prueba y la cuenta temporal.
+  - **Verificado:** queda solo el packing list del usuario, abierto, con sus
+    19 paquetes, y 0 asignaciones.
+
+**Pruebas:**
+- **API:** `build`, `oxlint` y 102/102 unitarias;
+- **e2e:** `packing-lists.e2e-spec.ts` 4/4, con el caso de dos contenedores:
+  cerrar, subir el segundo, contar solo lo nuevo, y reabrir solo el
+  administrador y sin otro abierto;
+- **e2e completa:** **319/319** (43 archivos) con `--maxWorkers=2`;
+- **Web:** `tsc`, `oxlint`, pruebas y `build`.
+
+**Commit:** subido a main el 11/12/2026.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

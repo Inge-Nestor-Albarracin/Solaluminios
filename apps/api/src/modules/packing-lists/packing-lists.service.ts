@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { isUniqueViolation, type Tx } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { parseSerialEpc } from '../inventory/epc-serial.js';
 import { colorChipCode, colorKey, comparePackingList, expectedTally, referenceCandidates, type FoundBundle, type ResolvedLine } from './packing-list-compare.js';
@@ -16,7 +17,7 @@ export interface Arrival {
 // How the arrival is printed on the chip: 0 + month + fortnight + year (011226).
 export const arrivalChipCode = ({ year, month, half }: Arrival) => `0${String(month).padStart(2, '0')}${half}${String(year % 100).padStart(2, '0')}`;
 
-const uploaderSelect = { select: { id: true, name: true } } as const;
+const userSelect = { select: { id: true, name: true } } as const;
 
 // Packing lists of containers and their comparison with the registered
 // chips (docs/packing-list.md). Never moves inventory.
@@ -41,37 +42,46 @@ export class PackingListsService {
       packs: row.packs as unknown as Prisma.InputJsonValue,
     }));
 
-    const saved = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.packingList.findUnique({ where: { arrivalYear_arrivalMonth_arrivalHalf: arrival }, select: { id: true, name: true } });
-      if (existing && !dto.replace) {
-        throw new ConflictException({
-          message: `Ya hay un packing list para esa quincena («${existing.name}»). Si este lo corrige, súbelo de nuevo eligiendo reemplazarlo.`,
-          packingListId: existing.id,
-        });
-      }
-      if (existing) {
-        await tx.packingListLine.deleteMany({ where: { packingListId: existing.id } });
-        return tx.packingList.update({
-          where: { id: existing.id },
-          data: { name, fileName, uploadedById: user.id, lines: { create: lines } },
-          select: { id: true },
-        });
-      }
-      return tx.packingList.create({ data: { name, fileName, ...arrival, uploadedById: user.id, lines: { create: lines } }, select: { id: true } });
-    });
-    return { id: saved.id, replaced: Boolean(dto.replace), lines: lines.length, warnings: parsed.warnings };
+    const saved = await this.prisma
+      .$transaction(async (tx) => {
+        // Only the open packing list of the fortnight is replaced; closed ones
+        // are other containers and stay as they are.
+        const existing = await tx.packingList.findFirst({ where: { ...arrival, closedAt: null }, select: { id: true, name: true } });
+        if (existing && !dto.replace) {
+          throw new ConflictException({
+            message: `Ya hay un packing list abierto para esa quincena («${existing.name}»). Si este lo corrige, súbelo de nuevo eligiendo reemplazarlo; si es otro contenedor, cierra primero el anterior.`,
+            packingListId: existing.id,
+          });
+        }
+        if (existing) {
+          await tx.packingListLine.deleteMany({ where: { packingListId: existing.id } });
+          return tx.packingList.update({
+            where: { id: existing.id },
+            data: { name, fileName, uploadedById: user.id, lines: { create: lines } },
+            select: { id: true },
+          });
+        }
+        return tx.packingList.create({ data: { name, fileName, ...arrival, uploadedById: user.id, lines: { create: lines } }, select: { id: true } });
+      })
+      .catch((error: unknown) => {
+        // Two uploads at once for the same fortnight: one open at most.
+        if (isUniqueViolation(error)) throw new ConflictException('Otro packing list abierto de esa quincena se acaba de subir. Recarga la lista.');
+        throw error;
+      });
+    const closedSameArrival = await this.prisma.packingList.count({ where: { ...arrival, closedAt: { not: null } } });
+    return { id: saved.id, replaced: Boolean(dto.replace), lines: lines.length, warnings: parsed.warnings, closedSameArrival };
   }
 
   async list() {
     const lists = await this.prisma.packingList.findMany({
-      orderBy: [{ arrivalYear: 'desc' }, { arrivalMonth: 'desc' }, { arrivalHalf: 'desc' }],
+      orderBy: [{ arrivalYear: 'desc' }, { arrivalMonth: 'desc' }, { arrivalHalf: 'desc' }, { createdAt: 'desc' }],
       take: 60,
-      include: { uploadedBy: uploaderSelect, lines: { select: { packs: true } } },
+      include: { uploadedBy: userSelect, closedBy: userSelect, lines: { select: { packs: true } } },
     });
     return Promise.all(
       lists.map(async ({ lines, ...list }) => {
         const expected = expectedTally(lines.flatMap((line) => line.packs as unknown as PackingPack[]));
-        const found = await this.bundlesOf(this.arrivalOf(list));
+        const found = await this.bundlesOf(list);
         return { ...list, lineCount: lines.length, expected: { bundles: expected.bundles, pieces: expected.pieces }, found: { bundles: found.length, pieces: found.reduce((acc, b) => acc + b.pieces, 0) } };
       }),
     );
@@ -80,13 +90,57 @@ export class PackingListsService {
   async detail(id: string) {
     const list = await this.prisma.packingList.findUnique({
       where: { id },
-      include: { uploadedBy: uploaderSelect, lines: { orderBy: { rowNumber: 'asc' } } },
+      include: { uploadedBy: userSelect, closedBy: userSelect, lines: { orderBy: { rowNumber: 'asc' } } },
     });
     if (!list) throw new NotFoundException('El packing list no existe');
     const { lines, ...header } = list;
     const resolved = await this.resolve(lines.map((line) => ({ ...line, packs: line.packs as unknown as PackingPack[] })));
-    const bundles = await this.bundlesOf(this.arrivalOf(header));
-    return { ...header, chipDate: arrivalChipCode(this.arrivalOf(header)), lineCount: lines.length, ...comparePackingList(resolved, bundles) };
+    const [bundles, sameArrival] = await Promise.all([
+      this.bundlesOf(header),
+      this.prisma.packingList.findMany({
+        where: { arrivalYear: header.arrivalYear, arrivalMonth: header.arrivalMonth, arrivalHalf: header.arrivalHalf, id: { not: id } },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true, closedAt: true },
+      }),
+    ]);
+    return { ...header, chipDate: arrivalChipCode(this.arrivalOf(header)), lineCount: lines.length, sameArrival, ...comparePackingList(resolved, bundles) };
+  }
+
+  // The container is done: the bundles of its fortnight registered so far
+  // (and not kept by another closed packing list) stay as its own. Chips
+  // registered later count for the next packing list of the fortnight.
+  async close(id: string, user: SafeUser) {
+    return this.prisma.$transaction(async (tx) => {
+      const list = await tx.packingList.findUnique({ where: { id }, select: { id: true, closedAt: true, arrivalYear: true, arrivalMonth: true, arrivalHalf: true } });
+      if (!list) throw new NotFoundException('El packing list no existe');
+      const closed = await tx.packingList.updateMany({ where: { id, closedAt: null }, data: { closedAt: new Date(), closedById: user.id } });
+      if (closed.count === 0) throw new ConflictException('El packing list ya está cerrado');
+      const bundles = await this.bundlesOf({ ...list, closedAt: null }, tx);
+      await tx.packingListBundle.createMany({ data: bundles.map((b) => ({ bundleId: b.id, packingListId: id })) });
+      return { closed: true, bundles: bundles.length };
+    });
+  }
+
+  // Back to open: its bundles are released and counted again by arrival.
+  async reopen(id: string) {
+    return this.prisma
+      .$transaction(async (tx) => {
+        const list = await tx.packingList.findUnique({ where: { id }, select: { closedAt: true, arrivalYear: true, arrivalMonth: true, arrivalHalf: true } });
+        if (!list) throw new NotFoundException('El packing list no existe');
+        if (!list.closedAt) throw new ConflictException('El packing list ya está abierto');
+        const open = await tx.packingList.findFirst({
+          where: { arrivalYear: list.arrivalYear, arrivalMonth: list.arrivalMonth, arrivalHalf: list.arrivalHalf, closedAt: null },
+          select: { name: true },
+        });
+        if (open) throw new ConflictException(`Hay otro packing list abierto de esa quincena («${open.name}»): ciérralo o quítalo antes de reabrir este.`);
+        await tx.packingListBundle.deleteMany({ where: { packingListId: id } });
+        await tx.packingList.update({ where: { id }, data: { closedAt: null, closedById: null } });
+        return { reopened: true };
+      })
+      .catch((error: unknown) => {
+        if (isUniqueViolation(error)) throw new ConflictException('Hay otro packing list abierto de esa quincena.');
+        throw error;
+      });
   }
 
   async remove(id: string) {
@@ -123,25 +177,33 @@ export class PackingListsService {
     });
   }
 
-  // Registered bundles whose serialized chip carries this arrival. Only
-  // serialized chips say which container they came in.
-  private async bundlesOf(arrival: Arrival): Promise<FoundBundle[]> {
-    const code = arrivalChipCode(arrival);
-    const bundles = await this.prisma.bundle.findMany({
-      where: { epc: { contains: code }, basket: false },
-      select: {
-        id: true,
-        epc: true,
-        referenceId: true,
-        finishId: true,
-        reference: { select: { id: true, code: true, description: true } },
-        finish: { select: { id: true, code: true, description: true } },
-      },
-    });
+  // The bundles a packing list counts. Closed: the ones it kept when closed.
+  // Open: the registered bundles whose serialized chip carries its arrival and
+  // that no closed packing list kept. Only serialized chips say which
+  // container they came in.
+  private async bundlesOf(
+    list: { id?: string; closedAt: Date | null; arrivalYear: number; arrivalMonth: number; arrivalHalf: number },
+    client: Tx | PrismaService = this.prisma,
+  ): Promise<FoundBundle[]> {
+    const code = arrivalChipCode(this.arrivalOf(list));
+    const select = {
+      id: true,
+      epc: true,
+      referenceId: true,
+      finishId: true,
+      reference: { select: { id: true, code: true, description: true } },
+      finish: { select: { id: true, code: true, description: true } },
+    } as const;
+    const bundles =
+      list.closedAt && list.id
+        ? await client.bundle.findMany({ where: { packingList: { packingListId: list.id } }, select })
+        : await client.bundle.findMany({ where: { epc: { contains: code }, basket: false, packingList: null }, select });
     const found: FoundBundle[] = [];
     for (const bundle of bundles) {
       const chip = parseSerialEpc(bundle.epc);
-      if (!chip || arrivalChipCode({ year: chip.arrival.year, month: chip.arrival.month, half: chip.arrival.half }) !== code) continue;
+      if (!chip) continue;
+      // A kept bundle always counts; an open list only its fortnight's.
+      if (!list.closedAt && arrivalChipCode({ year: chip.arrival.year, month: chip.arrival.month, half: chip.arrival.half }) !== code) continue;
       found.push({ ...bundle, pieces: chip.quantity, consecutive: chip.consecutive });
     }
     return found;

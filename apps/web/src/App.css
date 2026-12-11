@@ -5062,3 +5062,8 @@ button.doc-row:focus-visible {
 .pl-remove {
   margin-top: 20px;
 }
+
+.badge.pl-closed {
+  background: var(--blue-ink, #0b1f4d);
+  color: #fff;
+}

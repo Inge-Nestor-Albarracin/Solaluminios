@@ -66,20 +66,46 @@ Igual a `PACKING CONTENEDOR NOVIEMBRE 2.xlsx` (162 filas, 160 renglones):
     contenedor son y **no aparecen**.
 - **Tamaños:** `3×30 + 1×34` contra `3×30 + 1×33` falta 1×34 y sobra 1×33
   («Otros tamaños»).
-- **Una quincena, un packing list.**
-  - Subir otro para la misma quincena pregunta si se reemplaza.
-  - Si llegan dos contenedores en la misma quincena, se juntan en un solo
-    Excel, porque los chips no los distinguen.
+- **Un packing list abierto por quincena.**
+  - Subir otro para la misma quincena, con uno abierto, pregunta si se
+    reemplaza.
+  - Para otro contenedor de la misma quincena, primero se **cierra** el
+    anterior.
 - **Quitar:** solo el administrador. Borra la lista esperada; los paquetes no
-  cambian.
+  cambian. Si estaba cerrado, sus paquetes vuelven al abierto de la quincena.
+
+## Cerrar un packing list (10/12/2026)
+
+Pedido del usuario: los chips ya impresos no dicen de qué contenedor son, así
+que dos contenedores de la misma quincena se distinguen **cerrando** el
+primero.
+
+- **Cerrar** (administrador y bodega, botón «Cerrar packing list»):
+  - el packing list se queda con los paquetes de su quincena registrados hasta
+    ese momento (tabla `packing_list_bundles`);
+  - desde entonces su comparación queda fija con esos paquetes;
+  - pide confirmación y avisa cuántos paquetes faltan.
+- **El siguiente contenedor de la quincena:** se sube otro packing list
+  abierto. Cuenta solo los chips de la quincena que no son de un packing list
+  cerrado, o sea, los registrados después del cierre.
+- **Cierra cuando el contenedor esté terminado.** Un chip del primer
+  contenedor registrado después del cierre cuenta para el segundo (en la
+  prueba, los 1101 n.º 21 a 23 aparecieron en el contenedor 2).
+- **Reabrir** (solo administrador): suelta sus paquetes y vuelve a contar por
+  quincena. Solo si no hay otro abierto de la misma quincena.
+- **Chips repetidos:** si el segundo contenedor trae la misma referencia,
+  color, perfiles y llegada, su consecutivo debe seguir donde quedó el
+  primero. Un EPC ya registrado no se puede registrar otra vez.
 
 ## API
 
 | Ruta | Rol | Qué hace |
 | --- | --- | --- |
 | `GET /packing-lists` | ADMIN, WAREHOUSE | Lista con paquetes esperados y registrados |
-| `POST /packing-lists` | ADMIN, WAREHOUSE | Multipart: `file` (.xlsx, máx. 5 MB), `arrivalYear`, `arrivalMonth`, `arrivalHalf`, `name` opcional, `replace=true` para reemplazar. 409 si la quincena ya tiene uno |
+| `POST /packing-lists` | ADMIN, WAREHOUSE | Multipart: `file` (.xlsx, máx. 5 MB), `arrivalYear`, `arrivalMonth`, `arrivalHalf`, `name` opcional, `replace=true` para reemplazar. 409 si la quincena ya tiene uno abierto |
 | `GET /packing-lists/:id` | ADMIN, WAREHOUSE | Comparación: `totals`, `groups`, `unresolved` |
+| `POST /packing-lists/:id/close` | ADMIN, WAREHOUSE | Cierra: se queda con los paquetes registrados (`{ closed, bundles }`) |
+| `POST /packing-lists/:id/reopen` | ADMIN | Reabre (409 si hay otro abierto de la quincena) |
 | `POST /packing-lists/:id/remove` | ADMIN | Quita el packing list |
 
 ## Datos
@@ -88,6 +114,12 @@ Igual a `PACKING CONTENEDOR NOVIEMBRE 2.xlsx` (162 filas, 160 renglones):
   - tablas `packing_lists` (única por año, mes y quincena) y
     `packing_list_lines` (texto de cada fila y `packs` en JSON);
   - CHECK de mes, quincena y año, y de que `packs` sea un arreglo.
+- **Migración `20261210120000_packing_list_close`**, aditiva:
+  - `closedAt` y `closedById` en `packing_lists`;
+  - la llegada deja de ser única: índice único parcial
+    `packing_lists_one_open_per_arrival` (uno abierto por quincena);
+  - tabla `packing_list_bundles` (un paquete pertenece a lo sumo a un
+    packing list cerrado).
 - **Código:**
   - `apps/api/src/modules/packing-lists/` (lector del Excel, comparación,
     servicio y controlador);

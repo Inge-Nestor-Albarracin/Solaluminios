@@ -37,6 +37,21 @@ export class PackingListsController {
     return this.packingLists.upload(file, dto, request.user);
   }
 
+  // The container is done: keeps the bundles registered so far.
+  @Post(':id/close')
+  @HttpCode(HttpStatus.OK)
+  close(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    if (!request.user) throw new UnauthorizedException();
+    return this.packingLists.close(id, request.user);
+  }
+
+  @Post(':id/reopen')
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  reopen(@Param('id') id: string) {
+    return this.packingLists.reopen(id);
+  }
+
   // Only the list of what should arrive: the inventory is not touched.
   @Post(':id/remove')
   @Roles('ADMIN')

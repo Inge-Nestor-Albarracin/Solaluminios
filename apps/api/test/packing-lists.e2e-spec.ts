@@ -122,7 +122,7 @@ describe('Packing lists (e2e)', () => {
   it('one packing list per fortnight: replacing needs to be asked', async () => {
     const file = await excel([[codes.reference, codes.finish, 16, '2*8', null]]);
     const conflict = await upload(fx.headers.WAREHOUSE, file).expect(409);
-    expect(conflict.body.message).toMatch(/Ya hay un packing list para esa quincena/);
+    expect(conflict.body.message).toMatch(/Ya hay un packing list abierto para esa quincena/);
     const replaced = await upload(fx.headers.WAREHOUSE, file, { replace: 'true', name: 'Corregido PRUEBA' }).expect(201);
     expect(replaced.body).toMatchObject({ id: conflict.body.packingListId, replaced: true, lines: 1 });
     const detail = (await http().get(`/packing-lists/${replaced.body.id}`).set(as(fx.headers.WAREHOUSE)).expect(200)).body as Detail;
@@ -146,5 +146,42 @@ describe('Packing lists (e2e)', () => {
     await http().get(`/packing-lists/${list.id}`).set(as(fx.headers.ADMIN)).expect(404);
     expect(await prisma.packingListLine.count({ where: { packingListId: list.id } })).toBe(0);
     expect(await prisma.bundle.count({ where: { referenceId: { in: [fx.ids.referenceA, fx.ids.referenceB] } } })).toBe(3);
+  });
+
+  it('closing keeps its bundles, so a second container of the same fortnight counts only the rest', async () => {
+    const first = await upload(fx.headers.WAREHOUSE, await excel([[codes.reference, codes.finish, 16, '2*8', null]]), { name: 'Contenedor 1 PRUEBA' }).expect(201);
+    const detail = (id: string) => http().get(`/packing-lists/${id}`).set(as(fx.headers.WAREHOUSE)).expect(200).then((r) => r.body as Detail & { closedAt: string | null; sameArrival: { id: string; closedAt: string | null }[] });
+    expect((await detail(first.body.id)).totals.found.bundles).toBe(3);
+
+    const closed = await http().post(`/packing-lists/${first.body.id}/close`).set(as(fx.headers.WAREHOUSE)).expect(200);
+    expect(closed.body).toEqual({ closed: true, bundles: 3 });
+    await http().post(`/packing-lists/${first.body.id}/close`).set(as(fx.headers.WAREHOUSE)).expect(409);
+
+    // Second container, same fortnight: no conflict, and nothing counted yet.
+    const second = await upload(fx.headers.WAREHOUSE, await excel([[codes.reference, codes.finish, 8, '1*8', null]]), { name: 'Contenedor 2 PRUEBA' }).expect(201);
+    expect(second.body).toMatchObject({ replaced: false, closedSameArrival: 1 });
+    let two = await detail(second.body.id);
+    expect(two.totals.found.bundles).toBe(0);
+    expect(two.sameArrival).toEqual([expect.objectContaining({ id: first.body.id, closedAt: expect.any(String) })]);
+
+    // A chip of the fortnight read now goes to the open one only.
+    await prisma.bundle.create({ data: { epc: chip(8, 5), referenceId: fx.ids.referenceA, finishId: fx.ids.finishA, quantity: 8, inventoryLocationId: fx.ids.location1 } });
+    two = await detail(second.body.id);
+    expect(two.groups.find((g) => g.reference.id === fx.ids.referenceA)).toMatchObject({ status: 'COMPLETE', found: { bundles: 1 } });
+    const one = await detail(first.body.id);
+    expect(one.closedAt).toEqual(expect.any(String));
+    expect(one.totals.found.bundles).toBe(3);
+    expect(one.groups.find((g) => g.reference.id === fx.ids.referenceA)).toMatchObject({ status: 'COMPLETE', found: { bundles: 2 } });
+
+    // Reopening: administrator only, and not while another one is open.
+    await http().post(`/packing-lists/${first.body.id}/reopen`).set(as(fx.headers.WAREHOUSE)).expect(403);
+    const blocked = await http().post(`/packing-lists/${first.body.id}/reopen`).set(as(fx.headers.ADMIN)).expect(409);
+    expect(blocked.body.message).toMatch(/Hay otro packing list abierto/);
+    await http().post(`/packing-lists/${second.body.id}/remove`).set(as(fx.headers.ADMIN)).expect(200);
+    await http().post(`/packing-lists/${first.body.id}/reopen`).set(as(fx.headers.ADMIN)).expect(200);
+    const reopened = await detail(first.body.id);
+    expect(reopened.closedAt).toBeNull();
+    expect(reopened.totals.found.bundles).toBe(4);
+    expect(await prisma.packingListBundle.count({ where: { packingListId: first.body.id } })).toBe(0);
   });
 });

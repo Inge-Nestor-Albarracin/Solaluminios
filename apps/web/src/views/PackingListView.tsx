@@ -31,6 +31,8 @@ interface PackingListRow extends Arrival {
   fileName: string | null
   updatedAt: string
   uploadedBy: { id: string; name: string }
+  closedAt: string | null
+  closedBy: { id: string; name: string } | null
   lineCount: number
   expected: Totals
   found: Totals
@@ -59,6 +61,10 @@ interface Detail extends Arrival {
   fileName: string | null
   updatedAt: string
   uploadedBy: { id: string; name: string }
+  closedAt: string | null
+  closedBy: { id: string; name: string } | null
+  // Other packing lists of the same fortnight (other containers).
+  sameArrival: { id: string; name: string; closedAt: string | null }[]
   chipDate: string
   lineCount: number
   totals: { expected: Totals; found: Totals; missing: Totals; extra: Totals }
@@ -113,7 +119,7 @@ export function PackingListsView({ navigate }: { navigate: Navigate }) {
       navigate({ name: 'packingList', id: data.id, warnings: data.warnings })
     } catch (err) {
       if (!replace && err instanceof ApiError && err.status === 409) {
-        const question = `Ya hay un packing list para la ${fortnightText(arrival)}. ¿Reemplazarlo con este archivo? Los paquetes registrados no cambian.`
+        const question = `Ya hay un packing list abierto para la ${fortnightText(arrival)}.\n\n¿Este archivo lo corrige? Aceptar lo reemplaza (los paquetes registrados no cambian).\n\nSi es otro contenedor, cancela y cierra primero el anterior.`
         if (window.confirm(question)) return send(true)
         return
       }
@@ -216,6 +222,7 @@ export function PackingListsView({ navigate }: { navigate: Navigate }) {
                     {number.format(item.found.bundles)} / {number.format(item.expected.bundles)} paq.
                   </strong>
                   <small>{formatDateTime(item.updatedAt)}</small>
+                  {item.closedAt ? <span className="badge pl-closed">Cerrado</span> : null}
                   {item.found.bundles === 0 ? (
                     <span className="badge pl-pending">Sin leer</span>
                   ) : missing > 0 ? (
@@ -246,13 +253,47 @@ export function PackingListDetailView({ id, warnings, navigate }: { id: string; 
   const detail = useLoad<Detail>(`/packing-lists/${id}`)
   const [filter, setFilter] = useState<FilterId | null>(null)
   const [removing, setRemoving] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const data = detail.data
   const active = filter ?? (data && data.groups.some((g) => g.missing.bundles > 0) ? 'missing' : 'all')
   const shown = data ? data.groups.filter(FILTERS.find((f) => f.id === active)!.test) : []
 
+  const close = async () => {
+    if (!data) return
+    const missing = data.totals.missing.bundles
+    const question =
+      (missing > 0 ? `Todavía faltan ${number.format(missing)} paquetes.\n\n` : '') +
+      `¿Cerrar «${data.name}»? Se queda con los ${number.format(data.totals.found.bundles)} paquetes registrados hasta ahora. Los chips de esta quincena que se registren después cuentan para el siguiente packing list de la quincena.`
+    if (!window.confirm(question)) return
+    setClosing(true)
+    setError(null)
+    try {
+      await request(`/packing-lists/${id}/close`, { method: 'POST' })
+      detail.reload()
+    } catch (err) {
+      setError(describeError(err))
+    } finally {
+      setClosing(false)
+    }
+  }
+
+  const reopen = async () => {
+    if (!data || !window.confirm(`¿Reabrir «${data.name}»? Suelta sus paquetes y vuelve a contar todos los chips de la quincena que no sean de otro packing list cerrado.`)) return
+    setClosing(true)
+    setError(null)
+    try {
+      await request(`/packing-lists/${id}/reopen`, { method: 'POST' })
+      detail.reload()
+    } catch (err) {
+      setError(describeError(err))
+    } finally {
+      setClosing(false)
+    }
+  }
+
   const remove = async () => {
-    if (!data || !window.confirm(`¿Quitar el packing list «${data.name}»? Solo se borra la lista de lo esperado; los paquetes registrados no cambian.`)) return
+    if (!data || !window.confirm(`¿Quitar el packing list «${data.name}»? Solo se borra la lista de lo esperado; los paquetes registrados no cambian.${data.closedAt ? ' Sus paquetes vuelven a contar para el packing list abierto de la quincena.' : ''}`)) return
     setRemoving(true)
     setError(null)
     try {
@@ -279,6 +320,16 @@ export function PackingListDetailView({ id, warnings, navigate }: { id: string; 
         }
         actions={
           <>
+            {data && !data.closedAt ? (
+              <button type="button" className="button" onClick={close} disabled={closing}>
+                {closing ? 'Cerrando…' : 'Cerrar packing list'}
+              </button>
+            ) : null}
+            {data?.closedAt && user?.role === 'ADMIN' ? (
+              <button type="button" className="button button-secondary" onClick={reopen} disabled={closing}>
+                {closing ? 'Reabriendo…' : 'Reabrir'}
+              </button>
+            ) : null}
             <button type="button" className="button button-secondary" onClick={detail.reload} disabled={detail.loading}>
               {detail.loading ? 'Actualizando…' : 'Actualizar'}
             </button>
@@ -298,6 +349,19 @@ export function PackingListDetailView({ id, warnings, navigate }: { id: string; 
           </ul>
         </Notice>
       ) : null}
+      {data?.closedAt ? (
+        <Notice kind="info">
+          <strong>Cerrado</strong> el {formatDateTime(data.closedAt)}
+          {data.closedBy ? ` por ${data.closedBy.name}` : ''}. Cuenta solo los paquetes que tenía al cerrarse; los chips de esta quincena que se registren
+          después van al siguiente packing list de la quincena.
+        </Notice>
+      ) : null}
+      {data && !data.closedAt && data.sameArrival.some((s) => s.closedAt) ? (
+        <Notice kind="info">
+          Esta quincena tiene otro contenedor cerrado ({data.sameArrival.filter((s) => s.closedAt).map((s) => `«${s.name}»`).join(', ')}): sus paquetes no cuentan
+          aquí. Este cuenta los chips de la quincena registrados desde ese cierre.
+        </Notice>
+      ) : null}
       {detail.error ? <Notice kind="error">{detail.error}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
       {detail.loading && !data ? <Loading /> : null}
@@ -311,7 +375,7 @@ export function PackingListDetailView({ id, warnings, navigate }: { id: string; 
           </div>
           <p className="muted pl-help">
             Solo cuentan los paquetes registrados con chip serializado de esta quincena. Los chips de fábrica o mal grabados que se registraron a mano no aparecen
-            aquí. Pulsa «Actualizar» después de cada lectura.
+            aquí. Pulsa «Actualizar» después de cada lectura y «Cerrar packing list» cuando el contenedor esté terminado.
           </p>
 
           {data.unresolved.length > 0 ? (

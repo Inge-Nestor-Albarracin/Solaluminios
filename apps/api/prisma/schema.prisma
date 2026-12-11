@@ -293,6 +293,7 @@ model User {
   billedOrders              SalesOrder[]             @relation("OrderBilledBy")
   bundlesOpened             Bundle[]                 @relation("BundleOpener")
   packingListsUploaded      PackingList[]            @relation("PackingListUploader")
+  packingListsClosed        PackingList[]            @relation("PackingListCloser")
   reservationsCreated       StockReservation[]       @relation("ReservationCreator")
   dispatchesCreated         Dispatch[]               @relation("DispatchCreator")
   dispatchesAssigned        Dispatch[]               @relation("DispatchAssignee")
@@ -363,6 +364,7 @@ model Bundle {
   openedBy          User?                   @relation("BundleOpener", fields: [openedById], references: [id], onDelete: Restrict)
   movements         InventoryMovement[]
   preRegistration   InboundPreRegistration?
+  packingList       PackingListBundle?
   reservations      StockReservation[]
   picks             DispatchPick[]
   materialPicks     MaterialRequestPick[]
@@ -1985,10 +1987,13 @@ model LoginEvent {
 // Packing list of a container, uploaded from its Excel before the chips are
 // read (docs/packing-list.md). It is only what should arrive: it never adds
 // stock. The comparison counts the registered bundles whose serialized chip
-// carries this arrival (month + fortnight + year), so there is one packing
-// list per fortnight; uploading again replaces its lines.
+// carries this arrival (month + fortnight + year). Closing it keeps the
+// bundles counted so far as its own (PackingListBundle), so another container
+// of the same fortnight can be uploaded next and counts only the rest. At
+// most one OPEN packing list per fortnight (partial unique index
+// packing_lists_one_open_per_arrival); uploading again replaces its lines.
 model PackingList {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   name         String
   fileName     String?
   arrivalYear  Int
@@ -1996,15 +2001,35 @@ model PackingList {
   // Fortnight of the month: 1 or 2, as printed on the chip.
   arrivalHalf  Int
   uploadedById String
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  closedAt     DateTime? @db.Timestamptz(3)
+  closedById   String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
 
-  uploadedBy User              @relation("PackingListUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedBy User                @relation("PackingListUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  closedBy   User?               @relation("PackingListCloser", fields: [closedById], references: [id], onDelete: Restrict)
   lines      PackingListLine[]
+  bundles    PackingListBundle[]
 
-  @@unique([arrivalYear, arrivalMonth, arrivalHalf])
+  @@index([arrivalYear, arrivalMonth, arrivalHalf])
   @@index([uploadedById])
+  @@index([closedById])
   @@map("packing_lists")
+}
+
+// A bundle kept by a closed packing list: it was registered before the
+// packing list was closed. A bundle belongs to at most one. Reopening the
+// packing list releases them.
+model PackingListBundle {
+  bundleId      String   @id
+  packingListId String
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  packingList PackingList @relation(fields: [packingListId], references: [id], onDelete: Cascade)
+  bundle      Bundle      @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+
+  @@index([packingListId])
+  @@map("packing_list_bundles")
 }
 
 // One row of the Excel as written (REF, DESCRIPCIÓN, CANT TOTAL and the
