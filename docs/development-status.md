@@ -5029,8 +5029,12 @@ el burro, y cada pasillo tiene 12 burros.
   `aisleId`, debe ser un burro activo de ese pasillo. Sin `rackId` (pantalla
   vieja en caché), el burro 1.
 - **Pasillos nuevos** nacen con los burros 1 a 12.
-- **Las demás pantallas** siguen con solo pasillo (burro 1); la consulta de
-  paquetes aún no muestra el burro.
+- **Las demás pantallas** siguen eligiendo solo el pasillo (burro 1).
+- **Se ve el burro** (segundo pedido del mismo día) en la lista y el detalle
+  de paquetes, la lectura masiva y el historial de movimientos: «Pasillo 3 ·
+  Burro 7» (`lib/format.ts`, `views/BundlesView.tsx`). Lo registrado antes o
+  por las otras pantallas aparece en el burro 1 aunque no se sepa en cuál
+  está. Web: `tsc`, `oxlint`, pruebas y `build`.
 
 **Migración de datos** `20261211100000_twelve_racks_per_aisle`: agrega los
 burros 1 a 12 que falten en cada pasillo; no cambia ni borra nada. Aplicada

@@ -187,7 +187,7 @@ export function BundlesView({
                       <span className="cell-main">{bundle.inventoryLocation.name}</span>
                       <span className="cell-sub">
                         {bundle.inventoryLocation.branch.name}
-                        {bundle.rack ? ` · Pasillo ${bundle.rack.aisle.number}` : ''}
+                        {bundle.rack ? ` · Pasillo ${bundle.rack.aisle.number} · Burro ${bundle.rack.number}` : ''}
                       </span>
                     </td>
                     <td data-label="Registrado">{formatDateTime(bundle.createdAt)}</td>

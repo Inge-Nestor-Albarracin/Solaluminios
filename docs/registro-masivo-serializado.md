@@ -16,9 +16,12 @@ pasillo tiene **12 burros**.
 - **Migración de datos `20261211100000_twelve_racks_per_aisle`:** agrega los
   burros 1 a 12 que falten en cada pasillo. No cambia ni borra nada. Un
   pasillo nuevo ya nace con sus 12 burros.
-- **Las demás pantallas siguen solo con pasillo:** registro a mano,
-  traslados, recepción China y consulta. Lo que registran va al burro 1, y la
-  consulta de paquetes todavía no muestra el burro.
+- **Las demás pantallas siguen eligiendo solo el pasillo:** registro a mano,
+  traslados y recepción China. Lo que registran va al burro 1.
+- **Se ve el burro** (pedido del usuario, 11/12/2026): en la lista y el
+  detalle de paquetes, la lectura masiva y el historial de movimientos, como
+  «Pasillo 3 · Burro 7». Lo registrado antes, o por las otras pantallas,
+  aparece en el burro 1 aunque no se sepa en cuál está.
 
 ## Cómo quedó
 
