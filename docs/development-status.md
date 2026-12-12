@@ -5103,6 +5103,43 @@ Pedido del usuario: quitar el cierre de sesión automático (antes, a la hora).
 
 **Commit:** subido a main el 11/12/2026.
 
+## Packing list: quincenas mezcladas (12/12/2026)
+
+Pedido del usuario: si los chips de un contenedor tienen quincenas distintas
+(ej. 3 paquetes de 177 negra, cada uno con otra quincena), cuentan igual
+mientras el packing list esté abierto. Primero se armó una versión con
+«quincenas adicionales» elegidas a mano y sugerencias; el usuario pidió esta
+más simple y esa se descartó antes del commit (sin migración).
+
+**Comportamiento** (detalle en `docs/packing-list.md`, «Quincenas mezcladas»):
+- Un packing list abierto cuenta los chips de su quincena y, además, los de
+  sus referencias y colores con cualquier otra quincena, si ningún packing
+  list cerrado los tiene.
+- Un chip de otra quincena es del packing list abierto de su propia quincena,
+  si lo hay; si no, del abierto más antiguo con esa referencia y color. Nunca
+  cuenta en dos.
+- Cerrar se queda también con esos paquetes (se calculan antes de marcarlo
+  cerrado).
+- El detalle trae `otherFortnights` y la pantalla avisa «Incluye N paquetes
+  con chip de otra quincena: …».
+- Riesgo: cuentan también chips serializados viejos de esas referencias y
+  colores que ningún packing list cerrado tenga.
+
+**Archivos:** `packing-lists.service.ts`, `test/packing-lists.e2e-spec.ts`,
+`web/src/views/PackingListView.tsx`, `docs/packing-list.md`.
+
+**Pruebas:**
+- **API:** `build` y `lint` (solo los 2 avisos previos);
+- **e2e:** `packing-lists` 5/5, con el caso nuevo (3 quincenas de la misma
+  referencia y color, otra referencia que no cuenta, un packing list abierto
+  de la otra quincena que se queda con sus chips, cierre con 5 paquetes);
+- **e2e completa:** RESULTADO_E2E;
+- **Web:** `tsc`, `oxlint` y `build`.
+
+**No verificado en el navegador:** sin cuenta de prueba para entrar.
+
+**Commit:** subido a main el 12/12/2026.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

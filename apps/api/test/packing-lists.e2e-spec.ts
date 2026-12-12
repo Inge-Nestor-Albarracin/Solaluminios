@@ -184,4 +184,44 @@ describe('Packing lists (e2e)', () => {
     expect(reopened.totals.found.bundles).toBe(4);
     expect(await prisma.packingListBundle.count({ where: { packingListId: first.body.id } })).toBe(0);
   });
+
+  it('an open list counts the chips of its references and colors whatever their fortnight; a fortnight with its own open list keeps its chips', async () => {
+    const dateOf = (a: { year: number; month: number; half: number }) => `0${String(a.month).padStart(2, '0')}${a.half}${String(a.year % 100).padStart(2, '0')}`;
+    const other = { ...arrival, half: arrival.half === 1 ? 2 : 1 };
+    const later = { ...arrival, year: arrival.year + 1 };
+    const withDate = (a: typeof arrival, pieces: number, consecutive: number) => chip(pieces, consecutive).replace(chipDate, dateOf(a));
+    // The open list of the fortnight expects 5 bundles of 8; 3 have its own date.
+    const list = await upload(fx.headers.WAREHOUSE, await excel([[codes.reference, codes.finish, 40, '5*8', null]]), { replace: 'true', name: 'Mezclado PRUEBA' }).expect(201);
+    for (const [referenceId, a, pieces, consecutive] of [[fx.ids.referenceA, other, 8, 7], [fx.ids.referenceA, later, 8, 8], [fx.ids.referenceB, other, 4, 2]] as const) {
+      await prisma.bundle.create({ data: { epc: withDate(a, pieces, consecutive), referenceId, finishId: fx.ids.finishA, quantity: pieces, inventoryLocationId: fx.ids.location1 } });
+    }
+    type Mixed = Detail & { otherFortnights: { chipDate: string; label: string; bundles: number }[] };
+    const detail = (id: string) => http().get(`/packing-lists/${id}`).set(as(fx.headers.WAREHOUSE)).expect(200).then((r) => r.body as Mixed);
+    let mixed = await detail(list.body.id);
+    expect(mixed.groups.find((g) => g.reference.id === fx.ids.referenceA)).toMatchObject({ status: 'COMPLETE', found: { bundles: 5 } });
+    // Reference B is not in its rows: only its chip of the list's own fortnight counts.
+    expect(mixed.groups.find((g) => g.reference.id === fx.ids.referenceB)).toMatchObject({ found: { bundles: 1 } });
+    expect(mixed.otherFortnights).toEqual(expect.arrayContaining([expect.objectContaining({ chipDate: dateOf(later), bundles: 1 }), expect.objectContaining({ chipDate: dateOf(other), bundles: 1 })]));
+    expect(mixed.otherFortnights).toHaveLength(2);
+    expect(mixed.otherFortnights[0].label).toMatch(/quincena de/);
+
+    // An open list of the other fortnight keeps the chips of its date.
+    const second = await http()
+      .post('/packing-lists')
+      .set(as(fx.headers.WAREHOUSE))
+      .field('arrivalYear', String(other.year))
+      .field('arrivalMonth', String(other.month))
+      .field('arrivalHalf', String(other.half))
+      .field('name', 'Otra quincena PRUEBA')
+      .attach('file', await excel([[codes.reference, codes.finish, 8, '1*8', null]]), { filename: 'OTRA PRUEBA.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      .expect(201);
+    expect((await detail(second.body.id)).groups.find((g) => g.reference.id === fx.ids.referenceA)).toMatchObject({ status: 'COMPLETE', found: { bundles: 1 } });
+    mixed = await detail(list.body.id);
+    expect(mixed.groups.find((g) => g.reference.id === fx.ids.referenceA)).toMatchObject({ found: { bundles: 4 }, missing: { bundles: 1 } });
+
+    // Closing keeps what it counted, chips of other fortnights included.
+    expect((await http().post(`/packing-lists/${list.body.id}/close`).set(as(fx.headers.WAREHOUSE)).expect(200)).body).toEqual({ closed: true, bundles: 5 });
+    expect((await detail(list.body.id)).totals.found.bundles).toBe(5);
+    await http().post(`/packing-lists/${second.body.id}/remove`).set(as(fx.headers.ADMIN)).expect(200);
+  });
 });

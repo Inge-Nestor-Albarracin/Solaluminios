@@ -60,6 +60,8 @@ Igual a `PACKING CONTENEDOR NOVIEMBRE 2.xlsx` (162 filas, 160 renglones):
 - **Qué cuenta como registrado:**
   - los paquetes cuyo chip serializado trae la quincena del packing list
     (caracteres 14 a 19 del chip);
+  - **mientras está abierto**, también los de sus referencias y colores con
+    cualquier otra quincena (ver «Quincenas mezcladas»);
   - se agrupan por la referencia y el color del paquete, y por los perfiles
     del chip (QTY).
   - Los chips de fábrica o mal grabados, registrados a mano, no dicen de qué
@@ -73,6 +75,30 @@ Igual a `PACKING CONTENEDOR NOVIEMBRE 2.xlsx` (162 filas, 160 renglones):
     anterior.
 - **Quitar:** solo el administrador. Borra la lista esperada; los paquetes no
   cambian. Si estaba cerrado, sus paquetes vuelven al abierto de la quincena.
+
+## Quincenas mezcladas (12/12/2026)
+
+Pedido del usuario: si un contenedor se remarcó con quincenas distintas (por
+ejemplo, 3 paquetes de 177 negra, cada uno con otra quincena), cuentan igual
+mientras su packing list esté abierto.
+
+- **Un packing list abierto cuenta:**
+  - todos los chips de su quincena, como antes;
+  - los chips de **sus referencias y colores** con cualquier otra quincena.
+  Siempre que ningún packing list cerrado se haya quedado con ellos.
+- **De quién es un chip de otra quincena:**
+  - si su quincena tiene su propio packing list abierto, es de ese;
+  - si no, del packing list abierto más antiguo que tenga esa referencia y
+    color.
+  Así un chip nunca cuenta en dos packing lists abiertos.
+- **Pantalla:** el detalle avisa «Incluye N paquetes con chip de otra
+  quincena: …», con la quincena y los paquetes de cada una.
+- **Al cerrar,** se queda también con esos paquetes.
+- **Cuidado:** también cuentan chips serializados de esas referencias y
+  colores registrados antes (inventario viejo), si ningún packing list
+  cerrado los tiene. Revisa el aviso de otras quincenas antes de cerrar.
+- API: el detalle trae `otherFortnights` (`chipDate`, `label`, `bundles`).
+  Sin migración.
 
 ## Cerrar un packing list (10/12/2026)
 

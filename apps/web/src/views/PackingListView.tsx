@@ -66,6 +66,8 @@ interface Detail extends Arrival {
   // Other packing lists of the same fortnight (other containers).
   sameArrival: { id: string; name: string; closedAt: string | null }[]
   chipDate: string
+  // Counted chips of other fortnights (one container remarked with mixed dates).
+  otherFortnights: { chipDate: string; label: string; bundles: number }[]
   lineCount: number
   totals: { expected: Totals; found: Totals; missing: Totals; extra: Totals }
   groups: Group[]
@@ -189,8 +191,8 @@ export function PackingListsView({ navigate }: { navigate: Navigate }) {
             </Field>
           </div>
           <p className="muted pl-help">
-            La quincena debe ser la misma que se grabó en los chips del contenedor: la comparación cuenta los paquetes registrados cuyo chip dice{' '}
-            <span className="mono">{chipDate(arrival)}</span>.
+            Elige la quincena que se grabó en los chips del contenedor (<span className="mono">{chipDate(arrival)}</span>). Mientras esté abierto, también
+            cuenta los chips de sus referencias y colores que tengan otra quincena, salvo que esa quincena tenga su propio packing list abierto.
           </p>
           {error ? <Notice kind="error">{error}</Notice> : null}
           <div className="actions">
@@ -264,7 +266,7 @@ export function PackingListDetailView({ id, warnings, navigate }: { id: string; 
     const missing = data.totals.missing.bundles
     const question =
       (missing > 0 ? `Todavía faltan ${number.format(missing)} paquetes.\n\n` : '') +
-      `¿Cerrar «${data.name}»? Se queda con los ${number.format(data.totals.found.bundles)} paquetes registrados hasta ahora. Los chips de esta quincena que se registren después cuentan para el siguiente packing list de la quincena.`
+      `¿Cerrar «${data.name}»? Se queda con los ${number.format(data.totals.found.bundles)} paquetes registrados hasta ahora. Los chips que se registren después cuentan para el siguiente packing list abierto.`
     if (!window.confirm(question)) return
     setClosing(true)
     setError(null)
@@ -352,14 +354,21 @@ export function PackingListDetailView({ id, warnings, navigate }: { id: string; 
       {data?.closedAt ? (
         <Notice kind="info">
           <strong>Cerrado</strong> el {formatDateTime(data.closedAt)}
-          {data.closedBy ? ` por ${data.closedBy.name}` : ''}. Cuenta solo los paquetes que tenía al cerrarse; los chips de esta quincena que se registren
-          después van al siguiente packing list de la quincena.
+          {data.closedBy ? ` por ${data.closedBy.name}` : ''}. Cuenta solo los paquetes que tenía al cerrarse; los chips que se registren después van al
+          siguiente packing list abierto.
         </Notice>
       ) : null}
       {data && !data.closedAt && data.sameArrival.some((s) => s.closedAt) ? (
         <Notice kind="info">
           Esta quincena tiene otro contenedor cerrado ({data.sameArrival.filter((s) => s.closedAt).map((s) => `«${s.name}»`).join(', ')}): sus paquetes no cuentan
           aquí. Este cuenta los chips de la quincena registrados desde ese cierre.
+        </Notice>
+      ) : null}
+      {data && data.otherFortnights.length > 0 ? (
+        <Notice kind="info">
+          Incluye {number.format(data.otherFortnights.reduce((sum, o) => sum + o.bundles, 0))} paquetes con chip de otra quincena:{' '}
+          {data.otherFortnights.map((o) => `${o.label} (${number.format(o.bundles)})`).join(', ')}. Cuentan porque son de las referencias y colores de este
+          packing list{data.closedAt ? '' : ' y está abierto'}.
         </Notice>
       ) : null}
       {detail.error ? <Notice kind="error">{detail.error}</Notice> : null}
