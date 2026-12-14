@@ -30,6 +30,9 @@ const KEY_REUSED = /clave de operación ya se usó/i
 // goes to one destination in ONE operation, all or none. Arriving at a retail
 // store (almacén) each closed bundle is opened: its profiles become loose.
 // Empty bundles and bundles already at the destination are left out.
+// A warehouse destination needs its aisle AND rack (burro): inventory counts
+// go by rack (14/12/2026), so moving to another rack of the same aisle is a
+// transfer too.
 // One key per intended transfer; kept while the outcome is unknown, so a
 // retry never moves anything twice.
 // `embedded`: inside the «Traslado» tab of a bundle (always open, no card).
@@ -58,9 +61,9 @@ export function BulkTransferPanel({
   useUnsavedWork(open && (location.inventoryLocationId || reason.trim() || confirming) ? 'Traslado de paquetes sin confirmar' : null)
 
   const store = isStore(location)
-  const ready = placeReady(location)
+  const ready = placeReady(location) && (store || !!location.rackId)
   const atDestination = (bundle: Bundle) =>
-    bundle.inventoryLocationId === location.inventoryLocationId && (store || bundle.rack?.aisle.id === location.aisleId)
+    bundle.inventoryLocationId === location.inventoryLocationId && (store || bundle.rackId === location.rackId)
   const empty = bundles.filter((bundle) => bundle.quantity === 0)
   const already = ready ? bundles.filter((bundle) => bundle.quantity > 0 && atDestination(bundle)) : []
   const selected = bundles.filter((bundle) => bundle.quantity > 0 && !(ready && atDestination(bundle)))
@@ -93,7 +96,7 @@ export function BulkTransferPanel({
     try {
       const { data } = await request<TransferResult>('/inventory/bundles/transfer', {
         method: 'POST',
-        body: { operationKey: key.current, bundleIds: selected.map((bundle) => bundle.id), ...placePayload(location), reason: reason.trim() || undefined },
+        body: { operationKey: key.current, bundleIds: selected.map((bundle) => bundle.id), ...placePayload(location), ...(store ? {} : { rackId: location.rackId }), reason: reason.trim() || undefined },
       })
       key.current = null
       uncertain.current = false
@@ -162,7 +165,8 @@ export function BulkTransferPanel({
           disabled={pending}
           onChange={(value) => edit(() => setLocation(value))}
           onDescribe={setDescription}
-          labels={{ location: 'Bodega o almacén destino', aisle: 'Pasillo destino' }}
+          labels={{ location: 'Bodega o almacén destino', aisle: 'Pasillo destino', rack: 'Burro destino' }}
+          racks
         />
         <Field label="Motivo o remisión (opcional)">
           <input type="text" maxLength={500} disabled={pending} value={reason} onChange={(e) => edit(() => setReason(e.target.value))} />

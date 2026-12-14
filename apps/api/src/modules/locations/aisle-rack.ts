@@ -2,8 +2,9 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { Tx } from '../../shared/db.js';
 
-// Every aisle has racks (burros) 1 to 12 (user, 11/12/2026). Only the mass
-// registration of serialized chips chooses the rack.
+// Every aisle has racks (burros) 1 to 12 (user, 11/12/2026). The mass
+// registration of serialized chips and the transfers choose the rack
+// (14/12/2026).
 export const RACKS_PER_AISLE = 12;
 
 // The other screens choose only the aisle (docs/pasillos-sin-burros.md): the
@@ -34,8 +35,17 @@ export async function rackOfAisle(client: Tx | PrismaService, aisleId: string, r
 }
 
 // Fills `rackId` from `aisleId` (the screens send the aisle only). A request
-// with its rack (older screens, scripts) is kept as it is.
+// with its rack (older screens, scripts) keeps it; with both, the rack must
+// be of that aisle.
 export async function withAisleRack<T extends { aisleId?: string; rackId?: string }>(client: Tx | PrismaService, dto: T): Promise<T> {
-  if (dto.aisleId && !dto.rackId) dto.rackId = await aisleRack(client, dto.aisleId);
+  if (dto.aisleId) dto.rackId = await (dto.rackId ? rackOfAisle(client, dto.aisleId, dto.rackId) : aisleRack(client, dto.aisleId));
   return dto;
+}
+
+// Transfers to a warehouse choose the rack too (user, 14/12/2026: inventory
+// counts go by rack): the aisle alone is refused instead of silently going
+// to rack 1. A request with the rack only (scripts) is kept.
+export async function withTransferRack<T extends { aisleId?: string; rackId?: string }>(client: Tx | PrismaService, dto: T): Promise<T> {
+  if (dto.aisleId && !dto.rackId) throw new BadRequestException('Elige el burro del pasillo destino');
+  return withAisleRack(client, dto);
 }

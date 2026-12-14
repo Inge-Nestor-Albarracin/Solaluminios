@@ -135,7 +135,7 @@ describe('Serialized chips registered by aisle (e2e)', () => {
   });
 
   it('the chosen rack (burro) of the aisle: the bundles go there; a rack of another aisle is refused', async () => {
-    const saved = (await batch([chip(30), chip(31)], randomUUID(), { rackId: fx.ids.rack2 }).expect(201)).body as Saved & { bundles: { rack: { id: string } }[] };
+    const saved = (await batch([chip(30), chip(31)], randomUUID(), { rackId: fx.ids.rack2 }).expect(201)).body as Omit<Saved, 'bundles'> & { bundles: { rack: { id: string } }[] };
     expect(saved.count).toBe(2);
     expect(saved.bundles.map((b) => b.rack.id)).toEqual([fx.ids.rack2, fx.ids.rack2]);
     // rack3 is in aisle 2.

@@ -5133,12 +5133,59 @@ más simple y esa se descartó antes del commit (sin migración).
 - **e2e:** `packing-lists` 5/5, con el caso nuevo (3 quincenas de la misma
   referencia y color, otra referencia que no cuenta, un packing list abierto
   de la otra quincena que se queda con sus chips, cierre con 5 paquetes);
-- **e2e completa:** RESULTADO_E2E;
+- **e2e completa:** 325/325;
 - **Web:** `tsc`, `oxlint` y `build`.
 
 **No verificado en el navegador:** sin cuenta de prueba para entrar.
 
 **Commit:** subido a main el 12/12/2026.
+
+## Traslados con burro (14/12/2026)
+
+Pedido del usuario: los traslados también llevan burro (se está haciendo
+inventario y un burro equivocado es un problema); además el traslado no lo
+dejaba hacer.
+
+**Causa del bloqueo:** `BulkTransferPanel` (usado por la pestaña Traslado del
+paquete y por Lectura masiva) daba por «ya está en el destino» todo paquete
+del pasillo destino, sin mirar el burro: lo excluía y el botón quedaba
+deshabilitado. Pasar un paquete del burro 5 al burro 7 del mismo pasillo era
+imposible, y a otro pasillo siempre caía en el burro 1.
+
+**Comportamiento** (detalle en `docs/pasillos-sin-burros.md`, «Traslados
+con burro»):
+- La pantalla pide pasillo y burro destino para una bodega (almacén igual
+  que antes) y compara el burro para «ya está en el destino».
+- API: en los dos endpoints de traslado, el pasillo sin burro se rechaza
+  («Elige el burro del pasillo destino»); el burro debe ser de ese pasillo
+  («El burro no es de ese pasillo»); `rackId` solo se sigue aceptando.
+- `withAisleRack` (registro, lote, recepción) ahora también revisa que el
+  burro enviado sea del pasillo enviado, cuando llegan los dos.
+- Mensaje de mismo lugar: «El paquete ya está en ese pasillo y burro de esa
+  ubicación».
+
+**Archivos:** `locations/aisle-rack.ts` (`withTransferRack`),
+`inventory/inventory.controller.ts`, `inventory-operations.service.ts`,
+`web/src/components/BulkTransferPanel.tsx`, `LocationSelectors.tsx` y
+`lib/forms.ts` (comentarios), `test/aisles-without-racks.e2e-spec.ts`,
+`test/serialized-batch.e2e-spec.ts` (solo el tipo de una aserción, que `tsc`
+marcaba), `docs/pasillos-sin-burros.md`.
+
+**Pruebas:**
+- **API:** `tsc` (solo el error previo de `test/load/inventory.load-spec.ts`),
+  `lint` (solo los 2 avisos previos) y `build`;
+- **e2e:** `aisles-without-racks` 3/3, con el caso nuevo (pasillo sin burro
+  rechazado en los dos endpoints, burro de otro pasillo rechazado, traslado
+  del burro 1 al 7 del mismo pasillo con su movimiento, repetirlo rechazado);
+- **e2e completa:** 326/326;
+- **Web:** `tsc`, `oxlint`, pruebas (7/7) y `build`.
+
+**No verificado en el navegador:** sin cuenta de prueba para entrar.
+
+**Sin migración.** Una pantalla vieja guardada en el celular recibe «Elige el
+burro del pasillo destino» hasta que se actualice.
+
+**Commit:** subido a main el 14/12/2026.
 
 ## Pendiente
 

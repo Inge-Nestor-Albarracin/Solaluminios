@@ -28,8 +28,8 @@ export function LocationSelectors({
   labels?: Partial<Record<Level, string>>
   // Receives a readable description of the selection, e.g. for confirmations.
   onDescribe?: (description: string) => void
-  // Choose the rack (burro) too: only the mass registration of serialized
-  // chips does.
+  // Choose the rack (burro) too: the mass registration of serialized chips
+  // and the transfers do.
   racks?: boolean
 }) {
   const store = isStore(value)

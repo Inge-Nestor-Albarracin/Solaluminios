@@ -60,6 +60,36 @@ El registro masivo de chips serializados vuelve a elegir el burro
 pasillo, y un pasillo nuevo nace con sus 12 burros. Las demás pantallas
 siguen eligiendo solo el pasillo y usan el burro 1.
 
+## Traslados con burro (14/12/2026)
+
+Pedido del usuario: los traslados también llevan burro, porque se está
+haciendo inventario y un burro equivocado es un problema. Además el traslado
+no dejaba mover un paquete a otro burro del mismo pasillo.
+
+- **Causa del bloqueo:** la pantalla daba por «ya está en el destino» todo
+  paquete que estuviera en el pasillo destino, sin mirar el burro. Lo sacaba
+  de la lista y el botón quedaba bloqueado. Además solo enviaba el pasillo,
+  así que el paquete habría ido al burro 1.
+- **Pantalla** (Traslado de un paquete y «Trasladar los paquetes leídos» de
+  Lectura masiva):
+  - a una bodega se elige pasillo **y burro destino**, ambos obligatorios;
+  - a un almacén se sigue eligiendo solo el almacén;
+  - «ya está en el destino» compara el burro.
+- **API** (`POST /inventory/bundles/:id/transfer` y
+  `/inventory/bundles/transfer`):
+  - el pasillo sin burro se rechaza con «Elige el burro del pasillo
+    destino», en vez de ir al burro 1 en silencio (por ejemplo, desde una
+    pantalla vieja guardada en el celular);
+  - con pasillo y burro, el burro debe ser de ese pasillo: «El burro no es de
+    ese pasillo»;
+  - solo `rackId`, sin pasillo, se sigue aceptando (scripts);
+  - el paquete que ya está en ese burro: «El paquete ya está en ese pasillo y
+    burro de esa ubicación».
+- **Registro y recepción:** siguen eligiendo solo el pasillo (burro 1). Si
+  envían pasillo y burro, ahora también se revisa que el burro sea de ese
+  pasillo.
+- El movimiento TRANSFER guarda el burro de origen y de destino, como antes.
+
 ## Pasillos sin burros
 
 En la base cada paquete sigue guardado en un burro. Así el historial, los
@@ -90,7 +120,9 @@ despachos y los paquetes que ya existen no cambian. Ahora:
 - **`test/aisles-without-racks.e2e-spec.ts`:**
   - un pasillo nuevo trae su burro 1;
   - registrar por pasillo funciona, y sin pasillo se rechaza;
-  - un traslado a un pasillo sin burros le crea el burro 1;
+  - un registro en un pasillo sin burros le crea el burro 1;
+  - un traslado a bodega necesita el burro del pasillo destino, y se puede
+    trasladar a otro burro del mismo pasillo (14/12/2026);
   - la migración deja Solualuminios con bodega, pasillos 1 a 12 y almacén, y
     Siberia con su bodega.
 - **Navegador:** en el registro de paquetes, la ubicación pide solo sucursal,

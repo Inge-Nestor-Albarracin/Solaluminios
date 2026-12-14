@@ -28,8 +28,9 @@ export const EMPTY_LOCATION: LocationValue = {
 
 export const isStore = (value: LocationValue) => value.locationType === 'RETAIL_STORE'
 
-// Complete destination: a store alone, or a warehouse with its aisle (racks
-// are no longer chosen: the API uses the aisle's rack).
+// Complete destination: a store alone, or a warehouse with its aisle. Where
+// the rack is not chosen the API uses the aisle's rack 1; the screens that
+// choose it (mass registration, transfers) also require `rackId`.
 export const placeReady = (value: LocationValue) =>
   !!value.inventoryLocationId && (isStore(value) || !!value.aisleId)
 

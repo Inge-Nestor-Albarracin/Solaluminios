@@ -35,7 +35,7 @@ import { InventoryOperationsService } from './inventory-operations.service.js';
 import { InventoryQueriesService } from './inventory-queries.service.js';
 import { EpcSerialService } from './epc-serial.service.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { withAisleRack } from '../locations/aisle-rack.js';
+import { withAisleRack, withTransferRack } from '../locations/aisle-rack.js';
 import { InventoryService } from './inventory.service.js';
 import { SerialBatchService } from './serial-batch.service.js';
 import { SerialBatchDto } from './dto/serial-batch.dto.js';
@@ -177,7 +177,7 @@ export class InventoryController {
   ) {
     return withStatus(
       response,
-      await this.operations.transferMany(await withAisleRack(this.prisma, dto), sessionUser(request)),
+      await this.operations.transferMany(await withTransferRack(this.prisma, dto), sessionUser(request)),
     );
   }
 
@@ -191,7 +191,7 @@ export class InventoryController {
   ) {
     return withStatus(
       response,
-      await this.operations.transfer(id, await withAisleRack(this.prisma, dto), sessionUser(request)),
+      await this.operations.transfer(id, await withTransferRack(this.prisma, dto), sessionUser(request)),
     );
   }
 

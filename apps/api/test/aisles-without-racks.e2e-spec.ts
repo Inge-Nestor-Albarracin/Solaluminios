@@ -81,15 +81,52 @@ describe('Aisles without racks (e2e)', () => {
       .expect(400);
     expect(missing.body.message).toMatch(/Elige el pasillo/);
 
-    // A transfer by aisle: an aisle without racks (older data) gets its rack 1.
+    // A registration by aisle: an aisle without racks (older data) gets its rack 1.
     const bare = await prisma.aisle.create({ data: { inventoryLocationId: fx.ids.location1, number: 91 } });
-    const moved = await http()
-      .post(`/inventory/bundles/${registered.body.id}/transfer`)
+    const onBare = await http()
+      .post('/inventory/bundles')
       .set(as('WAREHOUSE'))
-      .send({ operationKey: randomUUID(), inventoryLocationId: fx.ids.location1, aisleId: bare.id })
+      .send({
+        epc: `AWR${S}03`,
+        referenceId: fx.ids.referenceA,
+        finishId: fx.ids.finishA,
+        quantity: 8,
+        inventoryLocationId: fx.ids.location1,
+        aisleId: bare.id,
+        registrationType: 'INITIAL_STOCK',
+        arrivalDatePrecision: 'UNKNOWN',
+      })
       .expect(201);
-    expect(moved.body.bundle?.rack?.aisle?.id ?? moved.body.rack?.aisle?.id).toBe(bare.id);
+    expect(onBare.body.rack?.aisle?.id).toBe(bare.id);
     expect(await prisma.rack.count({ where: { aisleId: bare.id, number: 1 } })).toBe(1);
+  });
+
+  // Transfers choose the burro (14/12/2026): the aisle alone is refused, the
+  // burro must be of that aisle, and another burro of the same aisle is a
+  // transfer (it was hidden as «already there»).
+  it('a transfer to a warehouse needs the burro of the destination aisle', async () => {
+    const aisle = await prisma.aisle.findFirstOrThrow({ where: { inventoryLocationId: fx.ids.location1, number: 90 }, include: { racks: { orderBy: { number: 'asc' } } } });
+    const bundle = await prisma.bundle.findUniqueOrThrow({ where: { epc: `AWR${S}01` } });
+    expect(bundle.rackId).toBe(aisle.racks[0].id);
+    const transfer = (body: Record<string, unknown>) =>
+      http().post(`/inventory/bundles/${bundle.id}/transfer`).set(as('WAREHOUSE')).send({ operationKey: randomUUID(), inventoryLocationId: fx.ids.location1, ...body });
+
+    expect((await transfer({ aisleId: aisle.id }).expect(400)).body.message).toMatch(/Elige el burro/);
+    expect((await transfer({ aisleId: aisle.id, rackId: fx.ids.rack1 }).expect(400)).body.message).toMatch(/El burro no es de ese pasillo/);
+    const batch = await http()
+      .post('/inventory/bundles/transfer')
+      .set(as('WAREHOUSE'))
+      .send({ operationKey: randomUUID(), bundleIds: [bundle.id], inventoryLocationId: fx.ids.location1, aisleId: aisle.id })
+      .expect(400);
+    expect(batch.body.message).toMatch(/Elige el burro/);
+
+    const burro7 = aisle.racks.find((r) => r.number === 7)!;
+    await transfer({ aisleId: aisle.id, rackId: burro7.id }).expect(201);
+    const moved = await prisma.bundle.findUniqueOrThrow({ where: { id: bundle.id } });
+    expect(moved).toMatchObject({ inventoryLocationId: fx.ids.location1, rackId: burro7.id, quantity: 8 });
+    const movement = await prisma.inventoryMovement.findFirstOrThrow({ where: { bundleId: bundle.id, type: 'TRANSFER' } });
+    expect(movement).toMatchObject({ sourceRackId: aisle.racks[0].id, destinationRackId: burro7.id, quantity: 8 });
+    expect((await transfer({ aisleId: aisle.id, rackId: burro7.id }).expect(400)).body.message).toMatch(/ya está en ese pasillo y burro/);
   });
 
   it('the migration loaded Solualuminios (warehouse with aisles 1–12, store) and Siberia', async () => {
