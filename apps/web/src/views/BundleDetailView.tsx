@@ -24,6 +24,8 @@ export function BundleDetailView({ id, navigate }: { id: string; navigate: Navig
     `/inventory/bundles/${enc}/movements?page=${page}&pageSize=${HISTORY_PAGE_SIZE}`,
   )
   const [message, setMessage] = useState<string | null>(null)
+  // Its registration was annulled: the bundle no longer exists.
+  const [annulled, setAnnulled] = useState<string | null>(null)
 
   const { reload: reloadBundle } = bundle
   const { reload: reloadHistory } = history
@@ -51,6 +53,18 @@ export function BundleDetailView({ id, navigate }: { id: string; navigate: Navig
     setLastGood({ data: bundle.data, at: bundle.loadedAt })
   }
   const stale = bundle.error !== null && lastGood !== null
+
+  if (annulled) {
+    return (
+      <>
+        <PageHeader eyebrow="Inventario · Paquete" title="Registro anulado" />
+        <Notice kind="success">{annulled}</Notice>
+        <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'lookup' })}>
+          Consultar otro chip
+        </button>
+      </>
+    )
+  }
 
   if (bundle.error && !lastGood) {
     return (
@@ -132,7 +146,7 @@ export function BundleDetailView({ id, navigate }: { id: string; navigate: Navig
 
       <h2 className="subtitle">Operaciones</h2>
       <div className="card">
-        <OperationsPanel bundle={data} onDone={onDone} onRefresh={onRefresh} />
+        <OperationsPanel bundle={data} onDone={onDone} onRefresh={onRefresh} onAnnulled={setAnnulled} />
       </div>
 
       <h2 className="subtitle">Historial de movimientos</h2>

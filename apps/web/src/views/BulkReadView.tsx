@@ -11,6 +11,7 @@ import {
 import { ApiError, describeError } from '../api/client'
 import type { Bundle } from '../api/types'
 import { describeChip, type DecodedEpc } from '../lib/epc'
+import { AnnulPanel } from '../components/AnnulPanel'
 import { BulkTransferPanel } from '../components/BulkTransferPanel'
 import { SerialBatchPanel } from '../components/SerialBatchPanel'
 import { IconScan } from '../components/icons'
@@ -19,7 +20,7 @@ import type { TagRead } from '../lib/chafon'
 import { bundlePlace, finishLabel, referenceLabel } from '../lib/format'
 import { useChafonReader, type ReaderPower } from '../lib/useChafonReader'
 import { useUnsavedWork } from '../pwa/workGuard'
-import { canOperate, useSession } from '../session/session-context'
+import { canAdjust, canOperate, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
 const EPC_PATTERN = /^[A-Z0-9]{1,128}$/
@@ -169,6 +170,7 @@ export function BulkReadView({
 }) {
   const { request, user } = useSession()
   const operator = canOperate(user?.role)
+  const [annulNotice, setAnnulNotice] = useState<string | null>(null)
   const [manual, setManual] = useState('')
   const [lookupError, setLookupError] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'found' | 'missing'>('all')
@@ -313,6 +315,16 @@ export function BulkReadView({
       return next
     })
 
+  // After annulling mistaken registrations: those chips leave the list.
+  const annulled = (ids: string[], message: string) => {
+    setChips((previous) => {
+      const next = new Map(previous)
+      for (const [epc, chip] of previous) if (chip.bundle && ids.includes(chip.bundle.id)) next.delete(epc)
+      return next
+    })
+    setAnnulNotice(message)
+  }
+
   // After a transfer: the chips show the bundles' new place and state.
   const moved = (bundles: Bundle[]) =>
     setChips((previous) => {
@@ -340,6 +352,7 @@ export function BulkReadView({
     setChips(new Map())
     setLookupError(null)
     setConfirmClear(false)
+    setAnnulNotice(null)
   }
 
   // Newest read first.
@@ -551,6 +564,7 @@ export function BulkReadView({
           seguir.
         </Notice>
       ) : null}
+      {annulNotice ? <Notice kind="success">{annulNotice}</Notice> : null}
       {lookupError ? (
         <Notice kind="error">
           {lookupError}{' '}
@@ -603,6 +617,8 @@ export function BulkReadView({
                 Si no necesitas ninguno, la lectura no cambia nada.
               </p>
               {found.length > 0 ? <BulkTransferPanel bundles={found.map((chip) => chip.bundle!)} onMoved={moved} /> : null}
+              {/* Registered by mistake (chips from a pocket): the administrator annuls them. */}
+              {found.length > 0 && canAdjust(user?.role) ? <AnnulPanel bundles={found.map((chip) => chip.bundle!)} onAnnulled={annulled} /> : null}
               {/* Serialized chips not registered yet: register them in one aisle. */}
               <SerialBatchPanel chips={unregistered} locked={reading} navigate={navigate} onSaved={registered} />
             </section>

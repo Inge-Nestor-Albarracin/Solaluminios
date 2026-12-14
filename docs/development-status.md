@@ -5230,6 +5230,48 @@ NOTHING`). No cambia el esquema.
 
 **Commit:** subido a main el 14/12/2026. Migración aplicada en la BD de desarrollo (Bodega Siberia, Solualuminios y Test con su «Por ubicar»).
 
+## Anular registro (14/12/2026)
+
+Pedido del usuario: chips que alguien tenía en el bolsillo se leyeron y
+registraron por error. Antes no había forma de quitarlos: un ajuste a 0 deja
+el chip ocupado. Detalle en `docs/anular-registro.md`.
+
+**Comportamiento:**
+- `POST /inventory/bundles/annul` (solo `ADMIN`) con `{ bundleIds, reason }`,
+  hasta 200 paquetes, todos o ninguno.
+- Borra el paquete y su movimiento de registro, y deja el chip libre.
+- Audita `BUNDLE_REGISTRATION_ANNULLED` con lo que era el paquete.
+- Rechaza (409 con `problems`) si hay cualquier otro movimiento, reservas,
+  despacho, solicitud, packing list cerrado, preregistro o canasta.
+- Repetir la misma anulación responde `alreadyAnnulled`.
+- Web:
+  - pestaña «Anular registro» en el detalle del paquete; al anular muestra
+    «Registro anulado»;
+  - panel en Lectura masiva; los anulados salen de la lista.
+- No borra el lote ni tiene pantalla de consulta de anulaciones.
+
+**Archivos:**
+- API: `inventory/bundle-annul.service.ts` (nuevo); `dto/bundle-operation.dto.ts`
+  (`BundleAnnulDto`); `inventory.controller.ts`; `inventory.module.ts`;
+  `inventory-operations.service.ts` (exporta `LOCK_TIMEOUT` e
+  `isLockTimeout`).
+- Web: `components/AnnulPanel.tsx` (nuevo), `OperationsPanel.tsx`,
+  `views/BundleDetailView.tsx`, `views/BulkReadView.tsx`.
+- Prueba: `test/bundle-annul.e2e-spec.ts` (nueva).
+- Documentación: `docs/anular-registro.md`.
+
+**Pruebas:**
+- **API:** `tsc` (solo el error previo de `load-spec`) y `lint` (solo los 2 avisos previos);
+- **e2e:** `bundle-annul` 3/3;
+- **e2e completa:** 332/332;
+- **Web:** `tsc`, `oxlint`, pruebas (7/7) y `build`.
+
+**No verificado en el navegador:** sin cuenta de prueba para entrar.
+
+**Sin migración.**
+
+**Commit:** subido a main el 14/12/2026.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

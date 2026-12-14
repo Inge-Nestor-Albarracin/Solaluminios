@@ -32,12 +32,12 @@ import {
 } from './inventory.shared.js';
 
 // Fixed server-side value (never user input), used in SET LOCAL lock_timeout.
-const LOCK_TIMEOUT = '5s';
+export const LOCK_TIMEOUT = '5s';
 // Business ceiling for one bundle; also keeps the balance inside int4.
 const MAX_BUNDLE_QUANTITY = 1_000_000;
 
 // PostgreSQL 55P03 lock_not_available, raised when lock_timeout expires.
-function isLockTimeout(error: unknown): boolean {
+export function isLockTimeout(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const meta = (error as { meta?: Record<string, unknown> }).meta;
   return meta?.code === '55P03' || /55P03|lock timeout/i.test(`${error.message} ${JSON.stringify(meta ?? {})}`);

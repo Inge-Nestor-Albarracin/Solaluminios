@@ -5,11 +5,12 @@ import { canAdjust, canOperate, useSession } from '../session/session-context'
 import { bundlePlace } from '../lib/format'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
+import { AnnulPanel } from './AnnulPanel'
 import { BulkTransferPanel, MAX_TRANSFER } from './BulkTransferPanel'
 import { IconScan } from './icons'
 import { Field, Notice } from './ui'
 
-type Action = 'open' | 'exit' | 'transfer' | 'adjustments'
+type Action = 'open' | 'exit' | 'transfer' | 'adjustments' | 'annul'
 
 const REPLAYED = 'La operación ya estaba registrada; no se modificó el inventario otra vez.'
 
@@ -394,7 +395,18 @@ function AdjustmentForm({ bundle, onDone, onRefresh }: { bundle: BundleDetail; o
   )
 }
 
-export function OperationsPanel({ bundle, onDone, onRefresh }: { bundle: BundleDetail; onDone: (message: string) => void; onRefresh: () => void }) {
+export function OperationsPanel({
+  bundle,
+  onDone,
+  onRefresh,
+  onAnnulled,
+}: {
+  bundle: BundleDetail
+  onDone: (message: string) => void
+  onRefresh: () => void
+  // The bundle was annulled (registered by mistake): it no longer exists.
+  onAnnulled: (message: string) => void
+}) {
   const { user } = useSession()
   const tabs: { id: Action; label: string }[] = []
   // Closed bundles with profiles can be opened (once).
@@ -403,6 +415,8 @@ export function OperationsPanel({ bundle, onDone, onRefresh }: { bundle: BundleD
     tabs.push({ id: 'exit', label: 'Salida' }, { id: 'transfer', label: 'Traslado' })
   }
   if (canAdjust(user?.role)) tabs.push({ id: 'adjustments', label: 'Ajuste' })
+  // Registered by mistake: the administrator annuls it (the API refuses baskets).
+  if (canAdjust(user?.role)) tabs.push({ id: 'annul', label: 'Anular registro' })
   const [active, setActive] = useState<Action | null>(tabs[0]?.id ?? null)
 
   if (tabs.length === 0) {
@@ -435,12 +449,13 @@ export function OperationsPanel({ bundle, onDone, onRefresh }: { bundle: BundleD
           </Notice>
         ) : null}
         {active === 'open' && !bundle.openedAt && !empty ? <OpenForm bundle={bundle} onDone={onDone} onRefresh={onRefresh} /> : null}
-        {empty && active !== 'adjustments' ? (
+        {empty && active !== 'adjustments' && active !== 'annul' ? (
           <Notice kind="info">El paquete está agotado: no admite salidas ni traslados.</Notice>
         ) : null}
         {active === 'exit' && !empty ? <ExitForm bundle={bundle} onDone={onDone} onRefresh={onRefresh} /> : null}
         {active === 'transfer' && !empty ? <TransferForm bundle={bundle} onRefresh={onRefresh} /> : null}
         {active === 'adjustments' ? <AdjustmentForm bundle={bundle} onDone={onDone} onRefresh={onRefresh} /> : null}
+        {active === 'annul' ? <AnnulPanel bundles={[bundle]} onAnnulled={(_, message) => onAnnulled(message)} embedded /> : null}
       </div>
     </div>
   )

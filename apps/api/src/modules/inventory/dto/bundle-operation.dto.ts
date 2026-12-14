@@ -121,3 +121,22 @@ export class BundleAdjustmentDto extends OperationDto {
   @MaxLength(500)
   reason!: string;
 }
+
+// «Anular registro» (docs/anular-registro.md): bundles registered by mistake
+// (chips read from a pocket) are deleted, all or none, with the reason.
+export class BundleAnnulDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Elige al menos un paquete' })
+  @ArrayMaxSize(MAX_TRANSFER_BATCH, { message: `Máximo ${MAX_TRANSFER_BATCH} paquetes por anulación` })
+  @ArrayUnique({ message: 'Un paquete está repetido en la lista' })
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(50, { each: true })
+  bundleIds!: string[];
+
+  @Transform(trim)
+  @IsString({ message: 'El motivo de la anulación es obligatorio' })
+  @IsNotEmpty({ message: 'El motivo de la anulación es obligatorio' })
+  @MaxLength(500)
+  reason!: string;
+}

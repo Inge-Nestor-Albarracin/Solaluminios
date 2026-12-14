@@ -18,6 +18,7 @@ import {
   BundleAdjustmentDto,
   BundleExitDto,
   BundleOpenDto,
+  BundleAnnulDto,
   BundleTransferBatchDto,
   BundleTransferDto,
 } from './dto/bundle-operation.dto.js';
@@ -39,6 +40,7 @@ import { withAisleRack, withTransferRack } from '../locations/aisle-rack.js';
 import { InventoryService } from './inventory.service.js';
 import { SerialBatchService } from './serial-batch.service.js';
 import { SerialBatchDto } from './dto/serial-batch.dto.js';
+import { BundleAnnulService } from './bundle-annul.service.js';
 
 @Controller('inventory')
 export class InventoryController {
@@ -49,6 +51,7 @@ export class InventoryController {
     private readonly serial: EpcSerialService,
     private readonly prisma: PrismaService,
     private readonly serialBatch: SerialBatchService,
+    private readonly annuls: BundleAnnulService,
   ) {}
 
   // What a serialized chip says (reference, color, origin, profiles per
@@ -193,6 +196,14 @@ export class InventoryController {
       response,
       await this.operations.transfer(id, await withTransferRack(this.prisma, dto), sessionUser(request)),
     );
+  }
+
+  // «Anular registro» (docs/anular-registro.md): bundles registered by
+  // mistake are deleted, all or none, with an audit event. ADMIN only.
+  @Roles('ADMIN')
+  @Post('bundles/annul')
+  annul(@Body() dto: BundleAnnulDto, @Req() request: AuthenticatedRequest) {
+    return this.annuls.annul(dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
