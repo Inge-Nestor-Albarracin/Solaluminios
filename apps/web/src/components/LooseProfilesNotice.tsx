@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
 import { ORIGIN_LABEL, type DispatchDetail, type DispatchLine } from '../lib/commerce'
+import { aisleLabel } from '../lib/format'
 import { uuid } from '../lib/uuid'
 import { useSession } from '../session/session-context'
 import { Notice } from './ui'
@@ -123,7 +124,7 @@ function LooseLine({ dispatch, line, executor, onChanged }: { dispatch: Dispatch
                   <li key={s.bundleId}>
                     <span>
                       <span className="mono">{s.epc}</span>
-                      {s.aisle !== null ? ` · Pasillo ${s.aisle}` : ''} — paquete de {s.bundleQuantity}:{' '}
+                      {s.aisle !== null ? ` · ${aisleLabel(s.aisle)}` : ''} — paquete de {s.bundleQuantity}:{' '}
                       {s.needsOpening ? (
                         <>ábrelo, usa {s.quantity} y quedan <strong>{s.bundleQuantity - s.quantity} sueltos</strong>.</>
                       ) : (

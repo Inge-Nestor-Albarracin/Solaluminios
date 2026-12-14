@@ -6,7 +6,7 @@ import { LooseProfilesNotice } from '../components/LooseProfilesNotice'
 import { Field, Kpi, Loading, Notice, PageHeader } from '../components/ui'
 import type { TagRead } from '../lib/chafon'
 import { DISPATCH_STATUS_LABEL, ORIGIN_LABEL, type DispatchDetail } from '../lib/commerce'
-import { formatDateTime } from '../lib/format'
+import { aisleLabel, formatDateTime } from '../lib/format'
 import { useChafonReader } from '../lib/useChafonReader'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
@@ -260,7 +260,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
                   {pick.loose ? <strong>Sueltos del almacén</strong> : <span className="mono">{pick.epc}</span>}
                   <small>
                     {pick.origin ? ORIGIN_LABEL[pick.origin] : '—'}{pick.supplier ? ` · ${pick.supplier}` : ''} · lote {pick.lot ?? '—'}
-                    {pick.aisle !== null ? ` · Pasillo ${pick.aisle}` : ''}
+                    {pick.aisle !== null ? ` · ${aisleLabel(pick.aisle)}` : ''}
                     {pick.loose ? ` · paquete abierto ${pick.epc}` : ` · paquete de ${pick.bundleQuantity}`}
                   </small>
                   {open && executor ? (
@@ -291,7 +291,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
           ) : null}
           {open && line.suggested.length > 0 ? (
             <p className="field-hint">
-              Sugeridos: {line.suggested.map((s) => `${s.epc}${s.aisle !== null ? ` (pasillo ${s.aisle})` : ''} ${s.quantity}`).join(' · ')}
+              Sugeridos: {line.suggested.map((s) => `${s.epc}${s.aisle !== null ? ` (${aisleLabel(s.aisle).toLowerCase()})` : ''} ${s.quantity}`).join(' · ')}
             </p>
           ) : null}
         </section>

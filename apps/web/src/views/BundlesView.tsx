@@ -4,7 +4,7 @@ import { CatalogSelectors } from '../components/CatalogSelectors'
 import { LocationSelectors } from '../components/LocationSelectors'
 import { Empty, Field, FilterPanel, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { ORIGIN_LABEL, type Supplier } from '../lib/commerce'
-import { formatDateTime } from '../lib/format'
+import { formatDateTime, rackLabel } from '../lib/format'
 import { EMPTY_CATALOG, EMPTY_LOCATION, type CatalogValue, type LocationValue } from '../lib/forms'
 import { queryString, useLoad } from '../lib/useLoad'
 import type { Navigate } from './navigation'
@@ -187,7 +187,7 @@ export function BundlesView({
                       <span className="cell-main">{bundle.inventoryLocation.name}</span>
                       <span className="cell-sub">
                         {bundle.inventoryLocation.branch.name}
-                        {bundle.rack ? ` · Pasillo ${bundle.rack.aisle.number} · Burro ${bundle.rack.number}` : ''}
+                        {bundle.rack ? ` · ${rackLabel(bundle.rack.aisle.number, bundle.rack.number)}` : ''}
                       </span>
                     </td>
                     <td data-label="Registrado">{formatDateTime(bundle.createdAt)}</td>

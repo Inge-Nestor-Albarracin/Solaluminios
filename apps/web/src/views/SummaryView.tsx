@@ -5,6 +5,7 @@ import { IconPin } from '../components/icons'
 import { LocationSelectors } from '../components/LocationSelectors'
 import { Empty, FilterPanel, Kpi, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { EMPTY_CATALOG, EMPTY_LOCATION, type CatalogValue, type LocationValue } from '../lib/forms'
+import { aisleLabel } from '../lib/format'
 import { queryString, useLoad } from '../lib/useLoad'
 import type { Navigate } from './navigation'
 
@@ -167,7 +168,7 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
                                   <span>
                                     <span className="cell-main">
                                       {row.inventoryLocation.name}
-                                      {row.aisle ? ` · Pasillo ${row.aisle.number}` : ''}
+                                      {row.aisle ? ` · ${aisleLabel(row.aisle.number)}` : ''}
                                     </span>
                                     <span className="cell-sub">{row.inventoryLocation.branch.name}</span>
                                   </span>

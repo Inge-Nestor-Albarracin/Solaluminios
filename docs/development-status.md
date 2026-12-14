@@ -5187,6 +5187,49 @@ burro del pasillo destino» hasta que se actualice.
 
 **Commit:** subido a main el 14/12/2026.
 
+## Pasillo «Por ubicar» (14/12/2026)
+
+Pedido del usuario: un pasillo y un burro de ubicación tentativa o
+desconocida en cada bodega, porque en el 3.er piso los paquetes están muy
+altos para leerlos. Detalle en `docs/pasillo-por-ubicar.md`.
+
+**Comportamiento:**
+- Cada bodega `WAREHOUSE` tiene el pasillo 0 con su único burro 0, que se
+  muestran como «Por ubicar». El número 0 queda reservado: los DTO ya
+  exigían `@Min(1)`.
+- El paquete ahí es inventario normal; luego se traslada a su pasillo y
+  burro reales.
+- En las pantallas «Por ubicar» sale al final de los pasillos; el burro se
+  elige solo; el resumen lo ordena después de los pasillos.
+
+**Migración nueva:** `20261214100000_unlocated_aisle`, solo de datos. Inserta
+el pasillo 0 y el burro 0 en las bodegas que no los tienen (`ON CONFLICT DO
+NOTHING`). No cambia el esquema.
+
+**Archivos:**
+- API: `locations/aisle-rack.ts` (`UNLOCATED`, `aisleLabel`),
+  `locations.service.ts` (una bodega nueva nace con «Por ubicar»),
+  `dispatch.service.ts` (texto de lugares), `inventory-queries.service.ts`
+  (orden del resumen).
+- Web: `lib/format.ts` (`aisleLabel`, `rackLabel`), `LocationSelectors.tsx`,
+  `LooseProfilesNotice.tsx`, `DispatchView.tsx`, `MaterialRequestView.tsx`,
+  `SummaryView.tsx`, `BundlesView.tsx`.
+- Pruebas: `test/unlocated-aisle.e2e-spec.ts` (nueva);
+  `test/aisles-without-racks.e2e-spec.ts` (los burros 1 a 12 se revisan en
+  todos los pasillos menos el 0).
+- Documentación: `docs/pasillo-por-ubicar.md`.
+
+**Pruebas:**
+- **API:** `tsc` (solo el error previo de `load-spec`) y `lint` (solo los 2
+  avisos previos);
+- **e2e:** `unlocated-aisle` 3/3 y `aisles-without-racks` 3/3;
+- **e2e completa:** 329/329;
+- **Web:** `tsc`, `oxlint` y `build`.
+
+**No verificado en el navegador:** sin cuenta de prueba para entrar.
+
+**Commit:** subido a main el 14/12/2026. Migración aplicada en la BD de desarrollo (Bodega Siberia, Solualuminios y Test con su «Por ubicar»).
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

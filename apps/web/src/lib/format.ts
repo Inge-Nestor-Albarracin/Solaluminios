@@ -79,16 +79,24 @@ export function finishLabel(finish: { code: string; description: string | null }
   return finish.description ? `${finish.code} — ${finish.description}` : finish.code
 }
 
+// «Por ubicar» (docs/pasillo-por-ubicar.md): aisle 0 with its only rack 0 in
+// every warehouse, for bundles whose place is not known yet.
+export const UNLOCATED = 0
+
+export const aisleLabel = (aisle: number) => (aisle === UNLOCATED ? 'Por ubicar' : `Pasillo ${aisle}`)
+
+export const rackLabel = (aisle: number, rack: number) => (aisle === UNLOCATED ? 'Por ubicar' : `Pasillo ${aisle} · Burro ${rack}`)
+
 export function bundlePlace(bundle: Pick<Bundle, 'inventoryLocation' | 'rack'>): string {
   const parts = [bundle.inventoryLocation.branch.name, bundle.inventoryLocation.name]
-  if (bundle.rack) parts.push(`Pasillo ${bundle.rack.aisle.number} · Burro ${bundle.rack.number}`)
+  if (bundle.rack) parts.push(rackLabel(bundle.rack.aisle.number, bundle.rack.number))
   return parts.join(' · ')
 }
 
 function place(location?: MovementPlace | null, rack?: MovementPlace | null): string {
   if (!location) return ''
   const parts = [location.name ?? location.code ?? '']
-  if (rack?.aisle) parts.push(`Pasillo ${rack.aisle.number}${rack.number ? ` · Burro ${rack.number}` : ''}`)
+  if (rack?.aisle) parts.push(rack.number != null ? rackLabel(rack.aisle.number, rack.number) : aisleLabel(rack.aisle.number))
   return parts.join(' ')
 }
 

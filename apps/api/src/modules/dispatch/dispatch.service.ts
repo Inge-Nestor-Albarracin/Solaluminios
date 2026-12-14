@@ -19,6 +19,7 @@ import { ReservationsService, USE_ORDER, eligibleWhere } from '../sales/reservat
 import { SalesService } from '../sales/sales.service.js';
 import { SETTING_KEYS, SettingsService } from '../supply/settings.service.js';
 import { completeOrderIfDelivered } from '../sales/order-completion.js';
+import { aisleLabel } from '../locations/aisle-rack.js';
 import { cancelOpenDispatches } from './dispatch-cancel.js';
 import type { CreateDispatchDto, DispatchQueryDto, PrepareLooseDto, ReassignDispatchDto } from './dto/dispatch.dto.js';
 import { matchBundle, type DispatchLineRequirement, type ScannedBundle } from './validation.js';
@@ -446,7 +447,7 @@ export class DispatchService {
         const loosePrepared = line.picks.filter((pick) => pick.bundle.openedAt).reduce((total, pick) => total + pick.quantity, 0);
         const closedPicked = line.picks.filter((pick) => !pick.bundle.openedAt).reduce((total, pick) => total + pick.quantity, 0);
         const places = [
-          ...new Set(looseReserved.map((r) => (r.bundle.rack ? `Pasillo ${r.bundle.rack.aisle.number}` : null)).filter((p): p is string => p !== null)),
+          ...new Set(looseReserved.map((r) => (r.bundle.rack ? aisleLabel(r.bundle.rack.aisle.number) : null)).filter((p): p is string => p !== null)),
         ];
         return {
           id: line.id,

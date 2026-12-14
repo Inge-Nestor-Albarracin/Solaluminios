@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { Aisle, Branch, InventoryLocation, Rack } from '../api/types'
 import { EMPTY_LOCATION, isStore, type LocationValue } from '../lib/forms'
+import { aisleLabel, UNLOCATED } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import { Field } from './ui'
 
@@ -59,11 +60,19 @@ export function LocationSelectors({
   const location = locations.data?.find((l) => l.id === value.inventoryLocationId)
   const aisle = aisles.data?.find((a) => a.id === value.aisleId)
   const rack = racks.data?.find((r) => r.id === value.rackId)
+  // «Por ubicar» (aisle 0) goes last, so it is not chosen by mistake.
+  const aisleOptions = [...(aisles.data ?? [])].sort((a, b) => Number(a.number === UNLOCATED) - Number(b.number === UNLOCATED) || a.number - b.number)
+  const unlocated = aisle?.number === UNLOCATED
+  // Its only rack is chosen at once.
+  const onlyRack = unlocated && mode === 'form' && !value.rackId && racks.data?.length === 1 ? racks.data[0].id : null
+  useEffect(() => {
+    if (onlyRack) onChange({ ...value, rackId: onlyRack })
+  }, [onlyRack]) // eslint-disable-line react-hooks/exhaustive-deps
   const description = [
     branch?.name,
     location ? `${location.name}${location.type === 'RETAIL_STORE' ? ' (almacén)' : ''}` : undefined,
-    aisle ? `Pasillo ${aisle.number}` : undefined,
-    rack ? `Burro ${rack.number}` : undefined,
+    aisle ? aisleLabel(aisle.number) : undefined,
+    rack && !unlocated ? `Burro ${rack.number}` : undefined,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -143,14 +152,17 @@ export function LocationSelectors({
             <option value="">
               {placeholder(!!value.inventoryLocationId, aisles.loading, aisles.data?.length === 0, 'Selecciona un pasillo')}
             </option>
-            {(aisles.data ?? []).map((aisle) => (
+            {aisleOptions.map((aisle) => (
               <option key={aisle.id} value={aisle.id}>
-                Pasillo {aisle.number}
+                {aisleLabel(aisle.number)}
                 {aisle.floorNumber !== null ? ` · piso ${aisle.floorNumber}` : ''}
               </option>
             ))}
           </select>
           {aisles.error ? <span className="field-error">{aisles.error}</span> : null}
+          {unlocated && mode === 'form' ? (
+            <span className="field-hint">Para paquetes que aún no se sabe dónde quedan. Después trasládalos a su pasillo y burro.</span>
+          ) : null}
         </Field>
       ) : null}
 
@@ -167,7 +179,7 @@ export function LocationSelectors({
             </option>
             {(racks.data ?? []).map((rack) => (
               <option key={rack.id} value={rack.id}>
-                Burro {rack.number}
+                {unlocated ? 'Por ubicar' : `Burro ${rack.number}`}
               </option>
             ))}
           </select>

@@ -8,6 +8,7 @@ import {
   type ListBundlesQueryDto,
   type PaginationQueryDto,
 } from './dto/inventory-query.dto.js';
+import { UNLOCATED } from '../locations/aisle-rack.js';
 import { EpcSerialService } from './epc-serial.service.js';
 import { bundleListInclude, movementInclude } from './inventory.shared.js';
 
@@ -220,7 +221,7 @@ export class InventoryQueriesService {
         (a, b) =>
           compare(a.inventoryLocation.branch.code, b.inventoryLocation.branch.code) ||
           compare(a.inventoryLocation.code, b.inventoryLocation.code) ||
-          (a.aisle?.number ?? Infinity) - (b.aisle?.number ?? Infinity) ||
+          aisleOrder(a.aisle?.number) - aisleOrder(b.aisle?.number) ||
           (a.rack?.number ?? Infinity) - (b.rack?.number ?? Infinity) ||
           compare(a.rack?.id ?? '', b.rack?.id ?? ''),
       );
@@ -310,6 +311,11 @@ function paginate(query: PaginationQueryDto) {
 
 function pages(total: number, pageSize: number) {
   return Math.max(1, Math.ceil(total / pageSize));
+}
+
+// Aisles in order; «Por ubicar» after them; loose (no aisle) last.
+function aisleOrder(number: number | undefined) {
+  return number === undefined ? Infinity : number === UNLOCATED ? Number.MAX_SAFE_INTEGER : number;
 }
 
 function compare(a: string, b: string) {

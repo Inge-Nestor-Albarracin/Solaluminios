@@ -7,6 +7,16 @@ import type { Tx } from '../../shared/db.js';
 // (14/12/2026).
 export const RACKS_PER_AISLE = 12;
 
+// «Por ubicar» (user, 14/12/2026; docs/pasillo-por-ubicar.md): aisle 0 with
+// its only rack 0 in every warehouse, for bundles whose place is not known
+// yet (the 3rd floor is too high to read the chips). Later they are
+// transferred to their real aisle and rack. Number 0 is reserved: the API
+// creates aisles and racks from 1.
+export const UNLOCATED = 0;
+
+// «Pasillo 3» or «Por ubicar», for messages.
+export const aisleLabel = (number: number) => (number === UNLOCATED ? 'Por ubicar' : `Pasillo ${number}`);
+
 // The other screens choose only the aisle (docs/pasillos-sin-burros.md): the
 // bundle goes to the aisle's first active rack (rack 1, created if the aisle
 // has none). Movements and bundles keep their rack, so history and dispatches

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { RACKS_PER_AISLE } from './aisle-rack.js';
+import { RACKS_PER_AISLE, UNLOCATED } from './aisle-rack.js';
 import type {
   CreateAisleDto,
   CreateBranchDto,
@@ -59,6 +59,10 @@ export class LocationsService {
           code: dto.code,
           name: dto.name,
           type: dto.type ?? 'WAREHOUSE',
+          // A warehouse is born with its «Por ubicar» aisle and rack.
+          ...((dto.type ?? 'WAREHOUSE') === 'WAREHOUSE'
+            ? { aisles: { create: { number: UNLOCATED, racks: { create: { number: UNLOCATED } } } } }
+            : {}),
         },
       }),
       'Ya existe una ubicación con ese código en la sucursal',
