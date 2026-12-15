@@ -5272,6 +5272,68 @@ el chip ocupado. Detalle en `docs/anular-registro.md`.
 
 **Commit:** subido a main el 14/12/2026.
 
+## Buscar chip: frío / caliente (14/12/2026)
+
+Pedido del usuario: buscar un chip con la pistola Chafon tipo «frío /
+caliente». Detalle en `docs/buscar-chip.md`.
+
+**SDK:** no se encontró en el equipo (C:\dev, Descargas, Escritorio,
+Documentos), así que no se pudo ver si trae una función propia de búsqueda.
+No hace falta: cada lectura del protocolo ya trae el RSSI, que la app
+decodificaba (`parseTag`) sin mostrarlo.
+
+**Comportamiento (solo web, solo consulta):**
+- Pantalla «Buscar chip» (`find`): tarjeta en Inicio, menú lateral, botón
+  «Buscar un chip» en Consultar chip y «Buscar con la pistola» en el detalle
+  del paquete (llega con el EPC escrito).
+- Muestra el paquete y dónde lo espera el sistema (`GET bundles/epc/:epc`);
+  un chip sin paquete también se puede buscar.
+- La pistola lee de forma continua; la pantalla ignora los demás chips (solo
+  los cuenta) y con el del EPC buscado calcula la señal:
+  - la más fuerte de los últimos 700 ms;
+  - «Sin señal» tras 1,5 s sin verlo;
+  - de −75 a −35 dBm → barra de 0 a 100 %;
+  - Frío / Tibio / Caliente / ¡Muy caliente!;
+  - pitido del celular (Web Audio) más rápido y agudo al acercarse, que se
+    puede apagar.
+- Incluye «Distancia de lectura» (movida a `components/ReadRange.tsx`, la
+  misma de Lectura masiva) para afinar con «Corta» al estar cerca.
+- Con un chip elegido, la barra y el lector van arriba (en el celular deben
+  quedar a la vista).
+- No funciona en modo teclado (HID): ahí no llega el RSSI.
+- La pistola sigue pitando con cada chip que lee; ese pitido es del equipo.
+
+**Archivos:**
+- Nuevos: `lib/proximity.ts`, `scripts/proximity.test.mts`,
+  `views/FindChipView.tsx`, `components/ReadRange.tsx`.
+- Cambiados:
+  - `App.tsx`, `App.css`, `views/navigation.ts`, `pwa/launchView.ts`;
+  - `views/HomeView.tsx`, `views/LookupView.tsx`,
+    `views/BundleDetailView.tsx`, `views/BulkReadView.tsx` (usa `ReadRange`);
+  - `package.json` (`pnpm test` incluye `proximity`).
+- Documentación: `docs/buscar-chip.md`.
+- Sin cambios en el API ni en la base de datos.
+
+**Pruebas:**
+- **Web:** `pnpm test` (proximity 5/5 y las anteriores), `tsc -b`, `oxlint`
+  y `build`.
+- **Navegador:** API de pruebas (`solaluminios_dev_e2e_test`, puerto 3101)
+  y web en 5174, con la pistola Chafon **simulada**:
+  - tramas reales del protocolo en notificaciones de 20 bytes;
+  - solo otros chips → «Sin señal» y aviso de que lee otros chips;
+  - −68 dBm → Frío; −50 dBm → Caliente (barra 68 %); −36 dBm → ¡Muy
+    caliente! (100 %); sin el chip → «Sin señal» conservando la mejor señal;
+  - comandos enviados: 0x70, 0x72, 0x01 (iniciar), 0x02 (detener);
+  - desde Consultar chip → detalle → «Buscar con la pistola» con el EPC
+    escrito; celular 375 px sin desborde; sin errores en consola.
+- Usuario temporal WAREHOUSE en la base de pruebas, borrado por ID (0
+  restantes). No se creó ni cambió ningún paquete.
+
+**Pendiente con la pistola real:** confirmar el rango de RSSI (−75 a −35 dBm
+es una estimación) y que el pitido del celular se oye en bodega.
+
+**Sin migración.** Commit: subido a main el 15/12/2026.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

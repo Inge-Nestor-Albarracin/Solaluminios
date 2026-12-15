@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState, type ComponentType, type SVGProps } from 'react'
 import './App.css'
 import { BrandLogo } from './components/brand/BrandLogo'
-import { IconBulk, IconChart, IconHome, IconKey, IconList, IconLogout, IconRegister, IconScan, IconSettings, IconTasks } from './components/icons'
+import { IconBulk, IconChart, IconHome, IconKey, IconList, IconLogout, IconRegister, IconScan, IconSearch, IconSettings, IconTasks } from './components/icons'
 import { ChinaView } from './views/ChinaView'
 import { DispatchesView } from './views/DispatchesView'
 import { DispatchView } from './views/DispatchView'
@@ -29,6 +29,7 @@ import { BundleDetailView } from './views/BundleDetailView'
 import { BundlesView } from './views/BundlesView'
 import { HomeView } from './views/HomeView'
 import { LoginView } from './views/LoginView'
+import { FindChipView } from './views/FindChipView'
 import { LookupView } from './views/LookupView'
 import type { View } from './views/navigation'
 import { RegisterBundleView } from './views/RegisterBundleView'
@@ -115,6 +116,7 @@ const VIEW_LABELS: Record<LaunchView, string> = {
   register: 'Registrar paquete',
   lookup: 'Consultar chip',
   bulk: 'Lectura masiva',
+  find: 'Buscar chip',
   packingLists: 'Packing list',
   bundles: 'Paquetes',
   summary: 'Resumen',
@@ -254,6 +256,7 @@ function Workspace() {
     // Not in the phone bottom bar (already full): reached from Inicio and
     // from "Consultar chip".
     { name: 'bulk', label: 'Lectura masiva', short: 'Masiva', icon: IconBulk, bottom: false },
+    { name: 'find', label: 'Buscar chip', short: 'Buscar', icon: IconSearch, bottom: false },
     ...(operator ? [{ name: 'packingLists' as const, label: 'Packing list', short: 'Packing', icon: IconList, bottom: false as const }] : []),
     { name: 'bundles', label: 'Paquetes', short: 'Paquetes', icon: IconList },
     { name: 'summary', label: 'Resumen', short: 'Resumen', icon: IconChart },
@@ -423,6 +426,7 @@ function Workspace() {
         ) : null}
         {view.name === 'lookup' ? <LookupView navigate={navigate} /> : null}
         {view.name === 'bulk' ? <BulkReadView navigate={navigate} chips={bulkChips} setChips={setBulkChips} /> : null}
+        {view.name === 'find' ? <FindChipView key={view.epc ?? ''} navigate={navigate} initialEpc={view.epc} /> : null}
         {view.name === 'bundles' ? (
           <BundlesView key={remountKey} navigate={navigate} initialCatalog={view.catalog} />
         ) : null}

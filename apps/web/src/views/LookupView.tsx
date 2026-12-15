@@ -43,9 +43,14 @@ export function LookupView({ navigate }: { navigate: Navigate }) {
         title="Consultar por chip"
         description="Lee la etiqueta del paquete o escribe su código para ver referencia, acabado, ubicación, saldo y movimientos."
         actions={
-          <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'bulk' })}>
-            Leer varios chips
-          </button>
+          <>
+            <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'bulk' })}>
+              Leer varios chips
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'find' })}>
+              Buscar un chip
+            </button>
+          </>
         }
       />
 

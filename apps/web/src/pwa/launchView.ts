@@ -8,7 +8,7 @@ export type LaunchView = Exclude<
   'bundle' | 'quote' | 'order' | 'dispatch' | 'request' | 'requests' | 'billing' | 'basket' | 'basketNew' | 'voucher' | 'voucherNew' | 'return' | 'returnNew' | 'password' | 'packingList'
 >
 
-const ALLOWED = new Set<LaunchView>(['home', 'register', 'lookup', 'bulk', 'packingLists', 'bundles', 'summary', 'tasks', 'admin', 'receive', 'sales', 'dispatches', 'accessories', 'vouchers'])
+const ALLOWED = new Set<LaunchView>(['home', 'register', 'lookup', 'bulk', 'find', 'packingLists', 'bundles', 'summary', 'tasks', 'admin', 'receive', 'sales', 'dispatches', 'accessories', 'vouchers'])
 
 export function parseView(value: unknown): LaunchView | null {
   return typeof value === 'string' && ALLOWED.has(value as LaunchView) ? (value as LaunchView) : null

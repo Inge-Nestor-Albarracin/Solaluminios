@@ -39,6 +39,14 @@ const TILE_ICONS: Record<Section, (stroke: string) => ReactNode> = {
       <path d="M33 14h9M33 20h9M35 26h7M33 32h9" />
     </g>
   ),
+  find: (s) => (
+    <g stroke={s}>
+      <circle cx="24" cy="24" r="17" />
+      <circle cx="24" cy="24" r="10" />
+      <circle cx="24" cy="24" r="3" />
+      <path d="M24 3v6M24 39v6M3 24h6M39 24h6" />
+    </g>
+  ),
   packingLists: (s) => (
     <g stroke={s}>
       <path d="M12 6h17l9 9v27H12Z" />
@@ -169,6 +177,7 @@ export function HomeView({
         : []),
       { name: 'lookup', title: 'Consultar', subtitle: 'Leer chip', icon: TILE_ICONS.lookup },
       { name: 'bulk', title: 'Lectura masiva', subtitle: 'Muchos chips a la vez', icon: TILE_ICONS.bulk },
+      { name: 'find', title: 'Buscar chip', subtitle: 'Frío o caliente', icon: TILE_ICONS.find },
       ...(operator ? [{ name: 'packingLists' as const, title: 'Packing list', subtitle: 'Qué falta del contenedor', icon: TILE_ICONS.packingLists }] : []),
       { name: 'bundles', title: 'Paquetes', subtitle: 'Listado y filtros', icon: TILE_ICONS.bundles },
       { name: 'summary', title: 'Resumen', subtitle: 'Existencias', icon: TILE_ICONS.summary },

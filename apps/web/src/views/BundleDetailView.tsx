@@ -87,9 +87,14 @@ export function BundleDetailView({ id, navigate }: { id: string; navigate: Navig
         title={<span className="mono">{data.epc}</span>}
         description={`${referenceLabel(data.reference)} · ${finishLabel(data.finish)}`}
         actions={
-          <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'lookup' })}>
-            Consultar otro chip
-          </button>
+          <>
+            <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'find', epc: data.epc })}>
+              Buscar con la pistola
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'lookup' })}>
+              Consultar otro chip
+            </button>
+          </>
         }
       />
       {message ? <Notice kind="success">{message}</Notice> : null}

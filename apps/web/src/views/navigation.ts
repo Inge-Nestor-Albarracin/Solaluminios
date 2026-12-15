@@ -7,6 +7,8 @@ export type View =
   | { name: 'register'; epc?: string; chip?: DecodedEpc | null }
   | { name: 'lookup' }
   | { name: 'bulk' }
+  // «Buscar chip» (frío / caliente); `epc`: from a bundle's detail.
+  | { name: 'find'; epc?: string }
   // Packing lists of containers compared with the chips read; `warnings`:
   // what the upload noticed in the Excel.
   | { name: 'packingLists' }
