@@ -333,7 +333,9 @@ export class AssignBundlesDto {
 // --- Purchases --------------------------------------------------------------
 
 // One purchased profile (reference + finish + origin) of the supplier's
-// document. grossAmount is the value BEFORE the discount and WITH purchase VAT.
+// document. grossAmount is the value BEFORE the discount and WITHOUT purchase
+// VAT; for CHINA (container) it is the value WITH VAT and there is no discount
+// (taxRatePercent is then ignored).
 export class PurchaseLineDto {
   @IsString()
   @IsNotEmpty()
@@ -354,7 +356,7 @@ export class PurchaseLineDto {
   @Max(1000000)
   quantity!: number;
 
-  // Gross value WITHOUT purchase VAT, as on the invoice.
+  // Gross value WITHOUT purchase VAT, as on the invoice (CHINA: with VAT).
   @Matches(DECIMAL_PATTERN, { message: `grossAmount ${DECIMAL_MESSAGE}` })
   grossAmount!: string;
 

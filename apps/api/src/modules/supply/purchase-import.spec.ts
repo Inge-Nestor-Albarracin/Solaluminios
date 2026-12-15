@@ -62,9 +62,23 @@ describe('purchase Excel', () => {
       { field: 'finish', message: 'Falta el color', blocking: true },
     ]);
     expect(d.issues).toEqual([
-      { field: 'gross', message: 'Falta el valor: llena VALOR BRUTO SIN IVA o PRECIO UNITARIO SIN IVA', blocking: true },
+      { field: 'gross', message: 'Falta el valor: llena VALOR BRUTO o PRECIO UNITARIO', blocking: true },
       { field: 'reference', message: 'Falta la referencia (REF)', blocking: true },
     ]);
+  });
+
+  it('China (container): the value carries the VAT, so a discount is refused with «0» proposed', () => {
+    const { rows } = parsePurchaseRows([
+      row('REF', 'COLOR', 'ORIGEN', 'PERFILES', 'VALOR BRUTO', 'PRECIO UNITARIO', 'DESCUENTO %', 'IVA %'),
+      row('S351', 'NP', 'China', 10, '119.000', null, '5', null),
+      row('S351', 'NP', 'China', 10, '119.000', null, null, null),
+      row('S351', 'NP', 'Nacional', 10, '100.000', null, '5', 19),
+    ]);
+    expect(rows[0].issues).toEqual([
+      { field: 'discount', message: 'La compra China (contenedor) no lleva descuento: el valor va con el IVA incluido', blocking: true, suggestion: '0', suggestionLabel: 'Quitar el descuento' },
+    ]);
+    expect(rows[1].issues).toEqual([]);
+    expect(rows[2].issues).toEqual([]);
   });
 
   it('refuses a sheet without the title row', () => {
@@ -103,8 +117,8 @@ describe('purchase Excel', () => {
       'COLOR',
       'ORIGEN',
       'PERFILES',
-      'VALOR BRUTO SIN IVA',
-      'PRECIO UNITARIO SIN IVA',
+      'VALOR BRUTO',
+      'PRECIO UNITARIO',
       'DESCUENTO %',
       'IVA %',
     ]);

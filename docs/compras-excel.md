@@ -9,13 +9,20 @@ con acceso a costos (Administración → Compras y costos).
 1. **Compras y costos → Compra desde Excel → Descargar plantilla.**
    La plantilla (`plantilla-compra.xlsx`) trae:
    - hoja **Compra**: REF, COLOR, ORIGEN (lista China/Nacional), PERFILES,
-     VALOR BRUTO SIN IVA, PRECIO UNITARIO SIN IVA, DESCUENTO %, IVA %;
+     VALOR BRUTO, PRECIO UNITARIO, DESCUENTO %, IVA % (hasta el 15/12/2026
+     las dos columnas de valor decían «SIN IVA»; las plantillas viejas se
+     siguen leyendo);
    - hoja **Instrucciones**;
    - hojas **Referencias** y **Colores** con los códigos activos del catálogo
      (solo perfiles; los accesorios tienen sus propias compras).
 2. **Llenarla:** una fila por referencia y color, como en la factura.
-   - Valor: VALOR BRUTO SIN IVA (total del renglón) o PRECIO UNITARIO SIN IVA
-     (se multiplica por los perfiles).
+   - Valor: VALOR BRUTO (total del renglón) o PRECIO UNITARIO (se multiplica
+     por los perfiles).
+   - **China (contenedor): el valor va CON el IVA ya incluido y sin
+     descuento**; DESCUENTO % e IVA % se dejan en blanco (el IVA % se ignora).
+     Costo por perfil = valor ÷ perfiles.
+   - **Nacional: el valor SIN IVA**, como en la factura; descuento e IVA
+     aparte.
    - DESCUENTO % en blanco = 0. IVA % y ORIGEN en blanco = el valor general
      que se elige en pantalla.
    - Los números se aceptan como se escriben en Colombia (`1.250.000`,
@@ -43,7 +50,8 @@ con acceso a costos (Administración → Compras y costos).
   - origen desconocido, o que el proveedor no vende;
   - perfiles que no son un entero mayor que 0;
   - valor vacío, ilegible o 0;
-  - porcentajes fuera de 0–100.
+  - porcentajes fuera de 0–100;
+  - descuento en una fila de China (se propone «Quitar el descuento»).
 - Avisa, sin bloquear:
   - referencia o color inactivos;
   - la misma referencia y color repetidos;

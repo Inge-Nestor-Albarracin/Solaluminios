@@ -35,7 +35,9 @@ const purchaseInclude = {
 //
 // Lines are saved with the current rule (taxOnNet), in the order of the
 // invoice: gross value WITHOUT purchase VAT, percentage discount, VAT on the
-// discounted base, profiles → cost per profile (VAT included). Lines recorded
+// discounted base, profiles → cost per profile (VAT included). China profile
+// lines (container) are saved with the VAT-included rule (grossIncludesTax):
+// value with VAT, no discount, cost = value ÷ profiles. Lines recorded
 // with earlier rules (grossIncludesTax, or the first itemised definition)
 // keep their stored amounts.
 @Injectable()

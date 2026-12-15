@@ -19,10 +19,10 @@ export const TEMPLATE_COLUMNS = [
   { title: 'COLOR', width: 22, note: 'Acabado: código o nombre del catálogo, o el color del packing list (P.Black…).' },
   { title: 'ORIGEN', width: 12, note: 'China o Nacional. En blanco: el origen que elijas al subir el archivo.' },
   { title: 'PERFILES', width: 12, note: 'Cantidad de perfiles del renglón (número entero).' },
-  { title: 'VALOR BRUTO SIN IVA', width: 22, note: 'Total del renglón antes del descuento y sin IVA. O llena PRECIO UNITARIO.' },
-  { title: 'PRECIO UNITARIO SIN IVA', width: 24, note: 'Precio de un perfil sin IVA. Se usa si no hay VALOR BRUTO.' },
-  { title: 'DESCUENTO %', width: 14, note: 'Sobre el valor bruto. En blanco: 0.' },
-  { title: 'IVA %', width: 10, note: 'Sobre la base descontada. En blanco: el IVA que elijas al subir el archivo.' },
+  { title: 'VALOR BRUTO', width: 18, note: 'Total del renglón. China (contenedor): CON el IVA incluido. Nacional: sin IVA y antes del descuento. O llena PRECIO UNITARIO.' },
+  { title: 'PRECIO UNITARIO', width: 18, note: 'Precio de un perfil (China: con IVA incluido; Nacional: sin IVA). Se usa si no hay VALOR BRUTO.' },
+  { title: 'DESCUENTO %', width: 14, note: 'Solo Nacional, sobre el valor bruto. En blanco: 0. China no lleva descuento.' },
+  { title: 'IVA %', width: 10, note: 'Solo Nacional, sobre la base descontada. En blanco: el IVA que elijas al subir. China: el IVA ya va en el valor.' },
 ] as const;
 
 export type ImportField = 'reference' | 'finish' | 'origin' | 'quantity' | 'gross' | 'discount' | 'tax';
@@ -98,7 +98,7 @@ function findColumns(rows: Cell[][]): Columns | null {
     const color = find((t) => ['COLOR', 'ACABADO', 'SURFACE'].includes(t) || t.startsWith('DESCRIP'));
     const quantity = find((t) => ['PERFILES', 'CANTIDAD', 'CANT', 'CANTTOTAL', 'CANTIDADPERFILES', 'QTY'].includes(t));
     const unit = find((t) => t.startsWith('PRECIOUNIT') || t.startsWith('VALORUNIT') || t.startsWith('COSTOUNIT'));
-    const gross = find((t) => t.startsWith('VALORBRUTO') || t === 'VALORTOTAL' || t === 'SUBTOTAL' || t === 'TOTALSINIVA');
+    const gross = find((t) => t.startsWith('VALORBRUTO') || t === 'VALORTOTAL' || t === 'SUBTOTAL' || t === 'TOTALSINIVA' || t === 'TOTALCONIVA' || t.startsWith('VALORCONIVA'));
     if (reference === null || color === null || quantity === null || (gross === null && unit === null)) continue;
     return {
       header: r,
@@ -154,7 +154,7 @@ export function parsePurchaseRows(rows: Cell[][]): ImportParseResult {
   if (!columns) {
     return {
       rows: [],
-      errors: ['No se encontró la fila de títulos: el Excel debe tener REF, COLOR, PERFILES y VALOR BRUTO SIN IVA o PRECIO UNITARIO SIN IVA. Descarga la plantilla y úsala.'],
+      errors: ['No se encontró la fila de títulos: el Excel debe tener REF, COLOR, PERFILES y VALOR BRUTO o PRECIO UNITARIO. Descarga la plantilla y úsala.'],
     };
   }
   const parsed: ImportRow[] = [];
@@ -216,7 +216,7 @@ export function parsePurchaseRows(rows: Cell[][]): ImportParseResult {
     } else if (unitRead.value !== null) {
       issues.push({ field: 'gross', message: `Precio unitario «${text(unitCell)}» no es un número`, blocking: true });
     } else {
-      issues.push({ field: 'gross', message: 'Falta el valor: llena VALOR BRUTO SIN IVA o PRECIO UNITARIO SIN IVA', blocking: true });
+      issues.push({ field: 'gross', message: 'Falta el valor: llena VALOR BRUTO o PRECIO UNITARIO', blocking: true });
     }
     if (grossAmount !== null && Number(grossAmount) === 0) issues.push({ field: 'gross', message: 'El valor bruto es 0: el costo por perfil quedaría en 0', blocking: true });
 
@@ -238,6 +238,10 @@ export function parsePurchaseRows(rows: Cell[][]): ImportParseResult {
     };
     const discountPercent = percentOf(at(row, columns.discount), 'discount', 'Descuento');
     const taxRatePercent = percentOf(at(row, columns.tax), 'tax', 'IVA');
+    // China (container): the value carries the VAT and there is no discount.
+    if (origin === 'CHINA' && discountPercent !== null && Number(discountPercent) > 0) {
+      issues.push({ field: 'discount', message: 'La compra China (contenedor) no lleva descuento: el valor va con el IVA incluido', blocking: true, suggestion: '0', suggestionLabel: 'Quitar el descuento' });
+    }
 
     if (!referenceText) issues.push({ field: 'reference', message: 'Falta la referencia (REF)', blocking: true });
     if (!colorText) issues.push({ field: 'finish', message: 'Falta el color', blocking: true });
@@ -391,13 +395,15 @@ export async function buildPurchaseTemplate(catalog: TemplateCatalog): Promise<B
     '1. Una fila por referencia y color, como en la factura del proveedor. No cambies los títulos de la fila 1.',
     '2. REF y COLOR: copia los códigos de las hojas «Referencias» y «Colores», o escríbelos como en el packing list.',
     '3. PERFILES: cantidad entera de perfiles del renglón.',
-    '4. Valor: llena VALOR BRUTO SIN IVA (total del renglón) o PRECIO UNITARIO SIN IVA (un perfil). No hace falta llenar los dos.',
-    '5. DESCUENTO % sobre el valor bruto (en blanco = 0). IVA % sobre la base ya descontada (en blanco = el IVA que elijas al subir).',
+    '4. Valor: llena VALOR BRUTO (total del renglón) o PRECIO UNITARIO (un perfil). No hace falta llenar los dos.',
+    '   China (contenedor): el valor CON el IVA ya incluido, sin descuento; DESCUENTO % e IVA % se dejan en blanco.',
+    '   Nacional: el valor SIN IVA, como en la factura.',
+    '5. Solo Nacional: DESCUENTO % sobre el valor bruto (en blanco = 0) e IVA % sobre la base ya descontada (en blanco = el IVA que elijas al subir).',
     '6. ORIGEN: China o Nacional (en blanco = el origen que elijas al subir).',
     `7. Hasta ${MAX_IMPORT_ROWS} renglones por compra.`,
     '',
     'Al subirlo, la aplicación muestra lo que reconoció y propone correcciones para lo que no. Nada se guarda hasta que guardes el borrador,',
-    'y la compra sigue en borrador hasta que la confirmes. Costo por perfil = (valor bruto − descuento + IVA) ÷ perfiles.',
+    'y la compra sigue en borrador hasta que la confirmes. Costo por perfil: China = valor con IVA ÷ perfiles; Nacional = (valor bruto − descuento + IVA) ÷ perfiles.',
   ];
   lines.forEach((line, index) => {
     const cell = help.getCell(index + 1, 1);

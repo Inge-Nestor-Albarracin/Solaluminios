@@ -4,7 +4,7 @@ import type { Page } from '../../api/types'
 import { ORIGIN_LABEL, formatMoney, formatUnitCost, type MaterialOrigin, type Supplier } from '../../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../../lib/forms'
 import { todayIso } from '../../lib/format'
-import { purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
+import { chinaTaxIncluded, purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
 import { queryString, useLoad } from '../../lib/useLoad'
 import { uuid } from '../../lib/uuid'
 import { useUnsavedWork } from '../../pwa/workGuard'
@@ -31,7 +31,8 @@ export interface PurchaseLineDetail {
   origin: MaterialOrigin
   // Current rule: gross WITHOUT VAT -> discount -> VAT on the discounted base.
   taxOnNet: boolean
-  // Previous rule: gross WITH VAT -> discount (VAT not separated).
+  // Gross WITH VAT -> discount (VAT not separated): China container lines,
+  // and national lines recorded with the previous rule.
   grossIncludesTax: boolean
   grossAmount: string
   lineDiscountValue: string
@@ -196,8 +197,9 @@ function LotPicker({
 
 // Purchases and acquisition cost (ADMIN), entered as on the invoice: gross
 // value without VAT, discount, VAT on the discounted base. Cost per profile =
-// (base + VAT) ÷ profiles. Sale prices are built on these lines in «Precios
-// de venta».
+// (base + VAT) ÷ profiles. China (container): value with VAT included, no
+// discount; cost per profile = value ÷ profiles. Sale prices are built on
+// these lines in «Precios de venta».
 export function PurchasesAdmin() {
   const { request } = useSession()
   // List filters: any combination, or none.
@@ -246,8 +248,9 @@ export function PurchasesAdmin() {
         catalog: { familyId: '', referenceId: line.referenceId, finishId: line.finishId },
         origin: line.origin,
         quantity: String(line.profiles || ''),
-        // Drafts recorded with earlier rules must be re-entered without VAT.
-        grossAmount: line.taxOnNet ? line.grossAmount : '',
+        // China: its value with VAT (any discount already taken). National
+        // drafts recorded with earlier rules must be re-entered without VAT.
+        grossAmount: chinaTaxIncluded(line.origin) ? (line.taxOnNet || line.grossIncludesTax ? line.costAmountCop : '') : line.taxOnNet ? line.grossAmount : '',
         discountPercent: line.taxOnNet ? line.lineDiscountValue : '0',
         taxRatePercent: line.taxOnNet && line.taxRatePercent !== null ? String(Number(line.taxRatePercent)) : '19',
         lotIds: line.lots.map((lot) => lot.id).join(','),
@@ -271,8 +274,9 @@ export function PurchasesAdmin() {
           origin: line.origin,
           quantity: Number(line.quantity),
           grossAmount: dec(line.grossAmount),
-          discountPercent: dec(line.discountPercent || '0'),
-          taxRatePercent: dec(line.taxRatePercent),
+          // China: VAT inside the value and no discount.
+          discountPercent: chinaTaxIncluded(line.origin) ? '0' : dec(line.discountPercent || '0'),
+          taxRatePercent: chinaTaxIncluded(line.origin) ? '0' : dec(line.taxRatePercent),
           lotIds: line.lotIds ? line.lotIds.split(',') : [],
         })),
       }
@@ -335,6 +339,8 @@ export function PurchasesAdmin() {
   const purchase = detail.data
   const legacy = purchase?.lines.some((line) => !line.taxOnNet && !line.grossIncludesTax) ?? false
   const taxIncluded = purchase?.lines.some((line) => line.grossIncludesTax) ?? false
+  // Every line with VAT included (a China container): totals without a VAT breakdown.
+  const allTaxIncluded = (purchase?.lines.length ?? 0) > 0 && (purchase?.lines.every((line) => line.grossIncludesTax) ?? false)
 
   return (
     <div className="admin-section">
@@ -410,15 +416,15 @@ export function PurchasesAdmin() {
           ) : null}
           {taxIncluded ? (
             <Notice kind="info">
-              Renglones registrados con la regla anterior: el valor bruto ya traía el IVA y el descuento se aplicó sobre ese
-              valor. Se conservan tal como se guardaron.
+              Renglones con IVA incluido: el valor ya trae el IVA, sin separarlo. Así se registran las compras China
+              (contenedor), sin descuento, y así quedaron los renglones nacionales de la regla anterior, con su descuento.
             </Notice>
           ) : null}
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>#</th><th>Material</th><th>Origen</th><th className="num">Perfiles</th><th className="num">Valor bruto sin IVA</th>
+                  <th>#</th><th>Material</th><th>Origen</th><th className="num">Perfiles</th><th className="num">{taxIncluded ? 'Valor bruto' : 'Valor bruto sin IVA'}</th>
                   <th className="num">Descuento</th><th className="num">Base después del descuento</th><th className="num">IVA de compra</th>
                   <th className="num">Total con IVA</th><th className="num">Costo por perfil (IVA incluido)</th><th>Lotes</th>
                 </tr>
@@ -430,7 +436,7 @@ export function PurchasesAdmin() {
                     <td data-label="Material">{line.reference.code} · {line.finish.description ?? line.finish.code}</td>
                     <td data-label="Origen">{ORIGIN_LABEL[line.origin]}</td>
                     <td className="num" data-label="Perfiles">{line.profiles}</td>
-                    <td className="num" data-label="Valor bruto sin IVA">
+                    <td className="num" data-label={line.grossIncludesTax ? 'Valor bruto con IVA' : 'Valor bruto sin IVA'}>
                       {line.taxOnNet ? formatMoney(line.grossAmount) : line.grossIncludesTax ? `${formatMoney(line.grossAmount)} (con IVA)` : '—'}
                     </td>
                     <td className="num" data-label="Descuento">
@@ -448,11 +454,18 @@ export function PurchasesAdmin() {
               </tbody>
             </table>
           </div>
-          {taxIncluded ? (
-            // Saved with the previous rule: its totals keep their meaning.
+          {allTaxIncluded ? (
+            // Every value with VAT included: no VAT breakdown.
             <p className="quote-totals">
               Valor bruto (IVA incluido) {formatMoney(purchase.grossTotal, purchase.currency)} · Descuentos {formatMoney(purchase.lineDiscountTotal, purchase.currency)} ·{' '}
               <strong>Costo total (IVA de compra incluido) {formatMoney(purchase.documentTotal, purchase.currency)}</strong>
+            </p>
+          ) : taxIncluded ? (
+            // Mixed: China values carry their VAT; the VAT shown is the separated one.
+            <p className="quote-totals">
+              Valor bruto {formatMoney(purchase.grossTotal, purchase.currency)} (renglones con IVA incluido sumados con su IVA) · Descuentos{' '}
+              {formatMoney(purchase.lineDiscountTotal, purchase.currency)} · IVA separado {formatMoney(purchase.taxTotal, purchase.currency)} ·{' '}
+              <strong>Total con IVA {formatMoney(purchase.documentTotal, purchase.currency)}</strong>
             </p>
           ) : (
             <p className="quote-totals">
@@ -481,7 +494,10 @@ export function PurchasesAdmin() {
       {form ? (
         <section className="card">
           <h2 className="subtitle">{editingId ? 'Editar compra' : 'Nueva compra'}</h2>
-          <p className="field-hint">Como en la factura: valor bruto sin IVA, el descuento sobre ese valor y el IVA sobre la base ya descontada.</p>
+          <p className="field-hint">
+            Nacional, como en la factura: valor bruto sin IVA, el descuento sobre ese valor y el IVA sobre la base ya descontada.
+            China (contenedor): el valor con el IVA ya incluido, sin descuento.
+          </p>
           <div className="form-grid">
             <Field label="Proveedor">
               <select value={form.supplierId} onChange={(e) => chooseSupplier(e.target.value)}>
@@ -494,7 +510,8 @@ export function PurchasesAdmin() {
           </div>
 
           {form.lines.map((line, index) => {
-            const amounts = purchaseLineCost(line)
+            const china = chinaTaxIncluded(line.origin)
+            const amounts = purchaseLineCost(line, china)
             return (
               <fieldset key={line.key} className="card quote-line">
                 <legend className="quote-line-title">Renglón {index + 1}</legend>
@@ -520,18 +537,31 @@ export function PurchasesAdmin() {
                   >
                     <input type="number" inputMode="numeric" min={1} value={line.quantity} onChange={(e) => setLine(index, { quantity: e.target.value, quantityFromLots: false })} />
                   </Field>
-                  <Field label="Valor bruto de compra — sin IVA" hint="Importe del renglón antes del descuento y sin el IVA.">
-                    <input inputMode="decimal" value={line.grossAmount} onChange={(e) => setLine(index, { grossAmount: e.target.value })} />
-                  </Field>
-                  <Field label="Descuento (%)" hint="Sobre el valor bruto, antes del IVA.">
-                    <input inputMode="decimal" value={line.discountPercent} onChange={(e) => setLine(index, { discountPercent: e.target.value })} />
-                  </Field>
-                  <Field label="IVA de compra (%)" hint="Sobre la base ya descontada. 0 si la compra no tiene IVA.">
-                    <input inputMode="decimal" value={line.taxRatePercent} onChange={(e) => setLine(index, { taxRatePercent: e.target.value })} />
-                  </Field>
+                  {china ? (
+                    <Field label="Valor de compra — IVA incluido" hint="Total del renglón con el IVA ya incluido. Contenedor China: sin descuento ni IVA aparte.">
+                      <input inputMode="decimal" value={line.grossAmount} onChange={(e) => setLine(index, { grossAmount: e.target.value })} />
+                    </Field>
+                  ) : (
+                    <>
+                      <Field label="Valor bruto de compra — sin IVA" hint="Importe del renglón antes del descuento y sin el IVA.">
+                        <input inputMode="decimal" value={line.grossAmount} onChange={(e) => setLine(index, { grossAmount: e.target.value })} />
+                      </Field>
+                      <Field label="Descuento (%)" hint="Sobre el valor bruto, antes del IVA.">
+                        <input inputMode="decimal" value={line.discountPercent} onChange={(e) => setLine(index, { discountPercent: e.target.value })} />
+                      </Field>
+                      <Field label="IVA de compra (%)" hint="Sobre la base ya descontada. 0 si la compra no tiene IVA.">
+                        <input inputMode="decimal" value={line.taxRatePercent} onChange={(e) => setLine(index, { taxRatePercent: e.target.value })} />
+                      </Field>
+                    </>
+                  )}
                 </div>
                 <div className="quote-line-info">
-                  {amounts ? (
+                  {amounts && china ? (
+                    <>
+                      <span>Total con IVA incluido: <strong>{formatMoney(amounts.total)}</strong></span>
+                      <span>Costo por perfil (IVA incluido): <strong>{formatUnitCost(amounts.unitCost.toFixed(6))}</strong></span>
+                    </>
+                  ) : amounts ? (
                     <>
                       <span>Descuento: <strong>{formatMoney(amounts.discount)}</strong></span>
                       <span>Base sin IVA: <strong>{formatMoney(amounts.net)}</strong></span>
@@ -540,7 +570,9 @@ export function PurchasesAdmin() {
                       <span>Costo por perfil (IVA incluido): <strong>{formatUnitCost(amounts.unitCost.toFixed(6))}</strong></span>
                     </>
                   ) : (
-                    <span className="field-hint">Escribe cantidad, valor bruto, descuento e IVA para ver el costo por perfil.</span>
+                    <span className="field-hint">
+                      {china ? 'Escribe cantidad y valor con IVA incluido para ver el costo por perfil.' : 'Escribe cantidad, valor bruto, descuento e IVA para ver el costo por perfil.'}
+                    </span>
                   )}
                   {form.lines.length > 1 ? (
                     <button type="button" className="text-button danger" onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}>Quitar renglón</button>

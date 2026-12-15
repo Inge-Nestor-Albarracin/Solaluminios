@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { ApiError, describeError } from '../../api/client'
 import { ORIGIN_LABEL, formatMoney, formatUnitCost, type MaterialOrigin, type Supplier } from '../../lib/commerce'
 import { todayIso } from '../../lib/format'
-import { PURCHASE_DECIMAL, purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
+import { PURCHASE_DECIMAL, chinaTaxIncluded, purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
 import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { DownloadButton } from '../DownloadPdfButton'
@@ -133,6 +133,11 @@ function problemsOf(row: Row, defaults: Defaults, supplier: Supplier | undefined
   const gross = purchaseDecimal(row.grossAmount)
   if (!pending('gross') && (!PURCHASE_DECIMAL.test(gross) || Number(gross) <= 0)) problems.push('Valor bruto: escribe un valor mayor que 0')
   const discount = purchaseDecimal(row.discountPercent || '0')
+  // China (container): the value carries the VAT; no discount nor VAT rate.
+  if (chinaTaxIncluded(origin)) {
+    if (!pending('discount') && Number(discount) !== 0) problems.push('China (contenedor): sin descuento; el valor va con el IVA incluido')
+    return problems
+  }
   if (!pending('discount') && (!PURCHASE_DECIMAL.test(discount) || Number(discount) > 100)) problems.push('Descuento: entre 0 y 100')
   const taxValue = purchaseDecimal(tax)
   if (!pending('tax') && (!PURCHASE_DECIMAL.test(taxValue) || Number(taxValue) > 100)) problems.push('IVA: entre 0 y 100 (o el IVA para filas sin IVA)')
@@ -217,12 +222,12 @@ export function PurchaseImport({
     () =>
       rows.reduce(
         (sum, row) => {
-          const cost = purchaseLineCost({ ...row, taxRatePercent: row.taxRatePercent || defaults.tax })
+          const cost = purchaseLineCost({ ...row, taxRatePercent: row.taxRatePercent || defaults.tax }, chinaTaxIncluded(row.origin || defaults.origin))
           return cost ? { gross: sum.gross + cost.gross, total: sum.total + cost.total, profiles: sum.profiles + Number(row.quantity) } : sum
         },
         { gross: 0, total: 0, profiles: 0 },
       ),
-    [rows, defaults.tax],
+    [rows, defaults.tax, defaults.origin],
   )
   const headerMissing = [!header.supplierId && 'el proveedor', !header.documentNumber.trim() && 'el número de documento', !header.documentDate && 'la fecha'].filter(Boolean)
 
@@ -236,15 +241,20 @@ export function PurchaseImport({
           supplierId: header.supplierId,
           documentNumber: header.documentNumber.trim(),
           documentDate: header.documentDate,
-          lines: rows.map((row) => ({
-            referenceId: row.referenceId,
-            finishId: row.finishId,
-            origin: row.origin || defaults.origin,
-            quantity: Number(row.quantity),
-            grossAmount: purchaseDecimal(row.grossAmount),
-            discountPercent: purchaseDecimal(row.discountPercent || '0'),
-            taxRatePercent: purchaseDecimal(row.taxRatePercent || defaults.tax),
-          })),
+          lines: rows.map((row) => {
+            const origin = row.origin || defaults.origin
+            const china = chinaTaxIncluded(origin)
+            return {
+              referenceId: row.referenceId,
+              finishId: row.finishId,
+              origin,
+              quantity: Number(row.quantity),
+              grossAmount: purchaseDecimal(row.grossAmount),
+              // China: the value carries the VAT; no discount.
+              discountPercent: china ? '0' : purchaseDecimal(row.discountPercent || '0'),
+              taxRatePercent: china ? '0' : purchaseDecimal(row.taxRatePercent || defaults.tax),
+            }
+          }),
         },
       })
       onSaved(data.id)
@@ -261,9 +271,9 @@ export function PurchaseImport({
         <h2 className="subtitle">Compra desde Excel</h2>
         <ol className="import-steps">
           <li>
-            <strong>Descarga la plantilla</strong> y llénala con una fila por referencia y color, como en la factura: perfiles,
-            valor bruto sin IVA (o precio unitario), descuento e IVA. Trae las hojas «Referencias» y «Colores» para copiar los
-            códigos.
+            <strong>Descarga la plantilla</strong> y llénala con una fila por referencia y color: perfiles y valor (o precio
+            unitario). China (contenedor): el valor con el IVA ya incluido, sin descuento. Nacional, como en la factura: valor sin
+            IVA, descuento e IVA. Trae las hojas «Referencias» y «Colores» para copiar los códigos.
             <div className="actions">
               <DownloadButton path="/purchases/import/template" fallbackName="plantilla-compra.xlsx" label="Descargar plantilla" busyLabel="Preparando plantilla…" />
             </div>
@@ -319,7 +329,7 @@ export function PurchaseImport({
             <option value="CHINA">China</option>
           </select>
         </Field>
-        <Field label="IVA para filas sin IVA (%)">
+        <Field label="IVA para filas nacionales sin IVA (%)">
           <input inputMode="decimal" value={defaults.tax} onChange={(e) => setDefaults({ ...defaults, tax: e.target.value })} />
         </Field>
       </div>
@@ -374,7 +384,7 @@ export function PurchaseImport({
       <div className="import-summary">
         <span><strong>{rows.length}</strong> {rows.length === 1 ? 'renglón' : 'renglones'}</span>
         <span><strong>{totals.profiles.toLocaleString('es-CO')}</strong> perfiles</span>
-        <span>Valor bruto sin IVA <strong>{formatMoney(totals.gross)}</strong></span>
+        <span>Valor bruto <strong>{formatMoney(totals.gross)}</strong> <small>(China con IVA, Nacional sin IVA)</small></span>
         <span>Total con IVA <strong>{formatMoney(totals.total)}</strong></span>
         <span className={withProblems > 0 ? 'stock-warning' : undefined}>
           <strong>{withProblems}</strong> con problemas
@@ -388,13 +398,14 @@ export function PurchaseImport({
         <table className="import-table">
           <thead>
             <tr>
-              <th>Fila</th><th>Referencia</th><th>Color</th><th>Origen</th><th className="num">Perfiles</th><th className="num">Valor bruto sin IVA</th>
+              <th>Fila</th><th>Referencia</th><th>Color</th><th>Origen</th><th className="num">Perfiles</th><th className="num">Valor bruto (China con IVA)</th>
               <th className="num">Desc. %</th><th className="num">IVA %</th><th className="num">Costo por perfil</th><th>Revisión</th><th />
             </tr>
           </thead>
           <tbody>
             {visible.map(({ row, index }) => {
-              const cost = purchaseLineCost({ ...row, taxRatePercent: row.taxRatePercent || defaults.tax })
+              const china = chinaTaxIncluded(row.origin || defaults.origin)
+              const cost = purchaseLineCost({ ...row, taxRatePercent: row.taxRatePercent || defaults.tax }, china)
               const rowProblems = problems[index]
               const warnings = row.issues.filter((issue) => !issue.blocking)
               const fixes = row.issues.filter((issue) => issue.suggestion !== undefined)
@@ -423,20 +434,24 @@ export function PurchaseImport({
                   <td className="num" data-label="Perfiles">
                     <input inputMode="numeric" value={row.quantity} onChange={(e) => setRow(index, 'quantity', e.target.value)} aria-label={`Perfiles de la fila ${row.rowNumber}`} />
                   </td>
-                  <td className="num" data-label="Valor bruto sin IVA">
+                  <td className="num" data-label={china ? 'Valor con IVA incluido' : 'Valor bruto sin IVA'}>
                     <input inputMode="decimal" value={row.grossAmount} onChange={(e) => setRow(index, 'gross', e.target.value)} aria-label={`Valor bruto de la fila ${row.rowNumber}`} />
                   </td>
                   <td className="num" data-label="Desc. %">
-                    <input inputMode="decimal" value={row.discountPercent} onChange={(e) => setRow(index, 'discount', e.target.value)} aria-label={`Descuento de la fila ${row.rowNumber}`} />
+                    {china && Number(purchaseDecimal(row.discountPercent || '0')) === 0 ? (
+                      '—'
+                    ) : (
+                      <input inputMode="decimal" value={row.discountPercent} onChange={(e) => setRow(index, 'discount', e.target.value)} aria-label={`Descuento de la fila ${row.rowNumber}`} />
+                    )}
                   </td>
                   <td className="num" data-label="IVA %">
-                    <input
+                    {china ? 'Incluido' : <input
                       inputMode="decimal"
                       value={row.taxRatePercent}
                       placeholder={defaults.tax}
                       onChange={(e) => setRow(index, 'tax', e.target.value)}
                       aria-label={`IVA de la fila ${row.rowNumber}`}
-                    />
+                    />}
                   </td>
                   <td className="num" data-label="Costo por perfil">{cost ? formatUnitCost(cost.unitCost.toFixed(6)) : '—'}</td>
                   <td data-label="Revisión" className="import-notes">

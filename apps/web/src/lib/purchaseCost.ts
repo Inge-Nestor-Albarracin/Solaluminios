@@ -3,6 +3,9 @@
 // gross − discount; VAT = base × VAT % / 100; total = base + VAT; cost per
 // profile = total ÷ profiles. Shared by the purchase form and the purchase
 // loaded from Excel.
+//
+// China container (taxIncluded): the value already carries the VAT and has no
+// discount; cost per profile = value ÷ profiles.
 
 export const purchaseDecimal = (value: string) => value.trim().replace(',', '.')
 export const PURCHASE_DECIMAL = /^\d{1,12}(\.\d{1,6})?$/
@@ -14,9 +17,17 @@ export interface PurchaseLineValues {
   taxRatePercent: string
 }
 
-export function purchaseLineCost(line: PurchaseLineValues) {
+// China profiles: value with VAT included, no discount nor separate VAT.
+export const chinaTaxIncluded = (origin: string | null | undefined) => origin === 'CHINA'
+
+export function purchaseLineCost(line: PurchaseLineValues, taxIncluded = false) {
   const quantity = Number(line.quantity)
   const gross = purchaseDecimal(line.grossAmount)
+  if (taxIncluded) {
+    if (!Number.isInteger(quantity) || quantity < 1 || !PURCHASE_DECIMAL.test(gross)) return null
+    const cents = Math.round(Number(gross) * 100)
+    return { gross: cents / 100, discount: 0, net: cents / 100, tax: 0, total: cents / 100, unitCost: cents / 100 / quantity }
+  }
   const discount = purchaseDecimal(line.discountPercent || '0')
   const tax = purchaseDecimal(line.taxRatePercent)
   if (!Number.isInteger(quantity) || quantity < 1 || !PURCHASE_DECIMAL.test(gross) || !PURCHASE_DECIMAL.test(discount) || !PURCHASE_DECIMAL.test(tax)) return null

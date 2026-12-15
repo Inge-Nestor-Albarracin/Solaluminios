@@ -134,7 +134,11 @@ describe('Purchase from Excel (e2e)', () => {
     const [a, b, c, d] = preview.rows;
     expect(a).toMatchObject({ rowNumber: 2, reference: { id: ids.ref }, finish: { id: ids.finish }, origin: 'NATIONAL', quantity: 10, grossAmount: '1000000', issues: [] });
     expect(b).toMatchObject({ reference: { id: ids.ref }, finish: { id: ids.finish }, origin: 'CHINA', grossAmount: '100000' });
-    expect(b.issues).toEqual([expect.objectContaining({ field: 'tax', blocking: false, suggestion: '19' })]);
+    // China (container): the value carries the VAT, so its 5 % discount blocks the row.
+    expect(b.issues).toEqual([
+      expect.objectContaining({ field: 'tax', blocking: false, suggestion: '19' }),
+      expect.objectContaining({ field: 'discount', blocking: true, suggestion: '0' }),
+    ]);
     expect(c.reference).toBeNull();
     expect(c.issues).toEqual(
       expect.arrayContaining([
@@ -182,6 +186,10 @@ describe('Purchase from Excel (e2e)', () => {
     const saved = await http().post('/purchases').set(as('OWNER')).send(body(150, 'A')).expect(201);
     expect(saved.body).toMatchObject({ status: 'DRAFT' });
     expect(saved.body.lines).toHaveLength(150);
+    // China: the value is saved with VAT included (no rate, no discount): 2.000 / 2 profiles.
+    expect(saved.body.lines[1]).toMatchObject({ grossIncludesTax: true, taxOnNet: false, taxRatePercent: null, taxAmount: '0', costAmountCop: '1000', unitCostCop: '500' });
+    const discounted = await http().post('/purchases').set(as('OWNER')).send({ ...body(1, 'D'), lines: [{ ...line(1), discountPercent: '5' }] }).expect(400);
+    expect(discounted.body.message).toBe('Renglón 1: la compra China (contenedor) no lleva descuento');
     await http().post('/purchases').set(as('OWNER')).send(body(301, 'B')).expect(400);
     // A China-only supplier refuses a «Nacional» line, said in Spanish.
     const wrong = await http()

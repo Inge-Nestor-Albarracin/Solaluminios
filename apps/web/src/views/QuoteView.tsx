@@ -89,6 +89,30 @@ const typedPesos = (cents: number) => (cents % 100 === 0 ? String(cents / 100) :
 const DECIMAL = /^\d{1,12}(\.\d{1,6})?$/
 // Manual price: pesos with up to 2 decimals (the API's rule).
 const MANUAL_PRICE = /^\d{1,12}(\.\d{1,2})?$/
+// The manual price is typed and shown WITH the line's sale VAT included; the
+// quote keeps it without VAT (the API's unit price, 2 decimals). Converting
+// back and forth gives the same price without VAT, so a saved authorisation
+// is kept when the quote is opened again.
+const rateOf = (rate: string) => {
+  const value = decimal(rate)
+  return DECIMAL.test(value) && Number(value) <= 100 ? Number(value) : null
+}
+function priceWithoutTax(withTax: string, rate: string): string | null {
+  const percent = rateOf(rate)
+  const price = parseMoney(withTax)
+  if (percent === null || !MANUAL_PRICE.test(price) || Number(price) <= 0) return null
+  const cents = Math.round(Math.round(Number(price) * 100) / (1 + percent / 100))
+  return cents > 0 ? (cents / 100).toFixed(2) : null
+}
+// A whole-peso price that gives back the same price without VAT is shown as
+// whole pesos (what the seller typed), not «12.000,99».
+function priceWithTax(withoutTax: string | number, rate: string): string {
+  const factor = 1 + (rateOf(rate) ?? 0) / 100
+  const cents = Math.round(Number(withoutTax) * 100)
+  const exact = Math.round(cents * factor)
+  const whole = Math.round(exact / 100) * 100
+  return typedPesos(Math.round(whole / factor) === cents ? whole : exact)
+}
 // Minimum explanation of a manual price (the API's rule).
 const PRICE_REASON_MIN = 10
 // Line discount a seller gives alone (the API's rule); more needs a manual
@@ -149,11 +173,11 @@ function lineDiscountError(line: LineDraft, isAdmin: boolean, authorisation: Dis
   return null
 }
 
-// Price used by the line: the manual one or the enabled one.
+// Price without VAT used by the line: the manual one (typed with VAT) or the
+// enabled one.
 function linePrice(line: LineDraft, enabled: string | null): string | null {
   if (!line.manual) return enabled
-  const price = parseMoney(line.manualPrice)
-  return MANUAL_PRICE.test(price) && Number(price) > 0 ? price : null
+  return priceWithoutTax(line.manualPrice, line.taxRatePercent)
 }
 
 // What an administrator authorised on a manual line (same fields as the
@@ -178,7 +202,7 @@ const draftKey = (line: LineDraft) =>
     origin: line.origin,
     supplierId: line.supplierId,
     quantity: Number(line.quantity),
-    unitPrice: parseMoney(line.manualPrice),
+    unitPrice: linePrice(line, null) ?? '',
     discountPercent: decimal(line.discountPercent || '0'),
     priceReason: line.priceReason,
     estimatedCost: parseMoney(line.estimatedCost),
@@ -270,6 +294,10 @@ function documentPreview(lines: Amounts[], globalPercent: number) {
 
 const REQUEST_PATH = { GLOBAL_DISCOUNT: 'discount-requests', MANUAL_PRICE: 'price-requests' } as const
 
+// Sale VAT of a saved line, and a price of that line (without VAT) shown with it.
+const lineRate = (quote: Quote, lineNo: number) => quote.lines.find((line) => line.lineNo === lineNo)?.taxRatePercent ?? '0'
+const moneyWithTax = (quote: Quote, lineNo: number, price: string) => formatMoney(priceWithTax(price, lineRate(quote, lineNo)).replace(',', '.'))
+
 // Open or answered requests of the quote to an administrator: global discount
 // above the seller's limit and manual prices. The administrator the seller
 // chose answers here (and may correct manual prices); the seller (or any
@@ -295,7 +323,7 @@ function DiscountRequests({ quote, onChanged }: { quote: Quote; onChanged: () =>
                 {r.kind === 'MANUAL_PRICE' && r.status === 'APPROVED'
                   ? (r.details?.lines ?? [])
                       .filter((item) => item.approvedUnitPrice && Number(item.approvedUnitPrice) !== Number(item.proposedUnitPrice))
-                      .map((item) => ` · renglón ${item.lineNo}: ${formatMoney(item.proposedUnitPrice)} → ${formatMoney(item.approvedUnitPrice)}`)
+                      .map((item) => ` · renglón ${item.lineNo}: ${moneyWithTax(quote, item.lineNo, item.proposedUnitPrice)} → ${moneyWithTax(quote, item.lineNo, item.approvedUnitPrice!)} con IVA`)
                       .join('')
                   : ''}
                 {r.resolution ? ` · «${r.resolution}»` : ''}
@@ -332,17 +360,21 @@ function ManualPriceRequest({ quote, pending, onChanged }: { quote: Quote; pendi
   const { user } = useSession()
   const { busy, error, act } = useRequestActions(quote, pending, onChanged)
   const items = pending.details?.lines ?? []
+  // Prices are shown and approved WITH the line's sale VAT; the API keeps them without VAT.
+  const rate = (lineNo: number) => lineRate(quote, lineNo)
+  const withTax = (lineNo: number, price: string) => moneyWithTax(quote, lineNo, price)
   // Prices the administrator approves (prefilled with the proposed ones).
-  const [prices, setPrices] = useState<Record<number, string>>(() => Object.fromEntries(items.map((item) => [item.lineNo, String(Number(item.proposedUnitPrice))])))
+  const [prices, setPrices] = useState<Record<number, string>>(() => Object.fromEntries(items.map((item) => [item.lineNo, priceWithTax(item.proposedUnitPrice, rate(item.lineNo))])))
   const [rejecting, setRejecting] = useState<string | null>(null)
   const approver = user?.id === pending.approver.id
-  const validPrice = (lineNo: number) => MANUAL_PRICE.test(parseMoney(prices[lineNo] ?? '')) && Number(parseMoney(prices[lineNo] ?? '')) > 0
+  const approvedPrice = (lineNo: number) => priceWithoutTax(prices[lineNo] ?? '', rate(lineNo))
+  const validPrice = (lineNo: number) => approvedPrice(lineNo) !== null
   const valid = items.every((item) => validPrice(item.lineNo))
   const approve = () =>
     void act('approve', {
       lines: items
-        .filter((item) => Number(parseMoney(prices[item.lineNo])) !== Number(item.proposedUnitPrice))
-        .map((item) => ({ lineNo: item.lineNo, unitPrice: parseMoney(prices[item.lineNo]) })),
+        .filter((item) => Number(approvedPrice(item.lineNo)) !== Number(item.proposedUnitPrice))
+        .map((item) => ({ lineNo: item.lineNo, unitPrice: approvedPrice(item.lineNo) })),
     })
 
   return (
@@ -360,8 +392,8 @@ function ManualPriceRequest({ quote, pending, onChanged }: { quote: Quote; pendi
         <table>
           <thead>
             <tr>
-              <th>#</th><th>Material</th><th className="num">Perfiles</th><th className="num">Propuesto</th><th className="num">Habilitado</th><th className="num">Costo est.</th><th className="num">Margen</th><th>Justificación</th>
-              {approver ? <th className="num">Precio aprobado</th> : null}
+              <th>#</th><th>Material</th><th className="num">Perfiles</th><th className="num">Propuesto (con IVA)</th><th className="num">Habilitado (con IVA)</th><th className="num">Costo est.</th><th className="num">Margen</th><th>Justificación</th>
+              {approver ? <th className="num">Precio aprobado (con IVA)</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -370,16 +402,28 @@ function ManualPriceRequest({ quote, pending, onChanged }: { quote: Quote; pendi
                 <td data-label="#">{item.lineNo}</td>
                 <td data-label="Material">{item.referenceCode} · {item.finishDescription ?? item.finishCode}</td>
                 <td className="num" data-label="Perfiles">{item.quantity}</td>
-                <td className="num" data-label="Propuesto">{formatMoney(item.proposedUnitPrice)}</td>
-                <td className="num" data-label="Habilitado">{item.enabledUnitPrice ? formatMoney(item.enabledUnitPrice) : 'Sin precio'}</td>
+                <td className="num" data-label="Propuesto (con IVA)">
+                  {withTax(item.lineNo, item.proposedUnitPrice)}
+                  <span className="cell-sub"> sin IVA {formatMoney(item.proposedUnitPrice)}</span>
+                </td>
+                <td className="num" data-label="Habilitado (con IVA)">
+                  {item.enabledUnitPrice ? (
+                    <>
+                      {withTax(item.lineNo, item.enabledUnitPrice)}
+                      <span className="cell-sub"> sin IVA {formatMoney(item.enabledUnitPrice)}</span>
+                    </>
+                  ) : (
+                    'Sin precio'
+                  )}
+                </td>
                 <td className="num" data-label="Costo est.">{item.estimatedUnitCost ? formatUnitCost(item.estimatedUnitCost) : '—'}</td>
-                <td className="num" data-label="Margen">{marginText(approver ? parseMoney(prices[item.lineNo] ?? '') : item.proposedUnitPrice, item.estimatedUnitCost) ?? '—'}</td>
+                <td className="num" data-label="Margen">{marginText(approver ? approvedPrice(item.lineNo) : item.proposedUnitPrice, item.estimatedUnitCost) ?? '—'}</td>
                 <td data-label="Justificación">{item.priceReason}</td>
                 {approver ? (
-                  <td className="num" data-label="Precio aprobado">
+                  <td className="num" data-label="Precio aprobado (con IVA)">
                     <input
                       inputMode="decimal"
-                      aria-label={`Precio aprobado del renglón ${item.lineNo}`}
+                      aria-label={`Precio aprobado con IVA del renglón ${item.lineNo}`}
                       value={prices[item.lineNo] ?? ''}
                       onChange={(e) => setPrices({ ...prices, [item.lineNo]: e.target.value })}
                     />
@@ -602,14 +646,21 @@ function LineEditor({
         <input
           type="checkbox"
           checked={line.manual}
-          onChange={(e) => set({ manual: e.target.checked, ...(e.target.checked && !line.manualPrice && enabledPrice ? { manualPrice: String(Number(enabledPrice)) } : {}) })}
+          onChange={(e) => set({ manual: e.target.checked, ...(e.target.checked && !line.manualPrice && enabledPrice ? { manualPrice: priceWithTax(enabledPrice, line.taxRatePercent) } : {}) })}
         />{' '}
         Precio manual (requiere autorización de un administrador)
       </label>
       {line.manual ? (
         <div className="manual-price">
           <div className="form-grid">
-            <Field label={`Precio manual sin IVA (por ${accessory ? 'unidad' : 'perfil'})`}>
+            <Field
+              label={`Precio manual con IVA incluido (por ${accessory ? 'unidad' : 'perfil'})`}
+              hint={
+                linePrice(line, null)
+                  ? `Sin IVA: ${formatMoney(linePrice(line, null)!)} (IVA ${line.taxRatePercent} %).`
+                  : `Lo que paga el cliente por ${accessory ? 'unidad' : 'perfil'}, con el IVA de venta.`
+              }
+            >
               <input inputMode="decimal" value={line.manualPrice} onChange={(e) => set({ manualPrice: e.target.value })} />
             </Field>
             <Field label="Costo de compra estimado (opcional)" hint="Por perfil; el administrador ve el margen.">
@@ -734,7 +785,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           discountPercent: line.discountPercent,
           taxRatePercent: line.taxRatePercent,
           manual: line.manualPrice,
-          manualPrice: line.manualPrice ? String(Number(line.unitPrice)) : '',
+          manualPrice: line.manualPrice ? priceWithTax(line.unitPrice, line.taxRatePercent) : '',
           priceReason: line.priceReason ?? '',
           estimatedCost: line.estimatedUnitCost ? String(Number(line.estimatedUnitCost)) : '',
         }))
@@ -927,7 +978,8 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       taxRatePercent: decimal(line.taxRatePercent),
       ...(line.manual
         ? {
-            manualUnitPrice: parseMoney(line.manualPrice),
+            // Typed with VAT; the quote keeps it without VAT.
+            manualUnitPrice: linePrice(line, null) ?? '',
             priceReason: line.priceReason.trim(),
             ...(line.estimatedCost.trim() ? { estimatedUnitCost: parseMoney(line.estimatedCost) } : {}),
           }

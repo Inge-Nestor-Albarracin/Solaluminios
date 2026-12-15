@@ -5464,6 +5464,87 @@ real: −260 pegado a la antena («Corta»), −540 a 2 m («Media») y −690 a
 
 **Sin migración. Commit: subido a main el 15/12/2026.**
 
+## IVA incluido: compras China y precio manual del vendedor (15/12/2026)
+
+Pedido del usuario. Compras China de contenedor: el valor siempre lleva el
+IVA incluido, no separado, y no hay descuento. Precio manual del vendedor:
+se escribe con el IVA incluido.
+
+- **Compras de perfiles de origen China**:
+  - `purchase-rows.ts` (`chinaTaxIncluded`): un renglón de perfiles CHINA se
+    guarda con la regla de IVA incluido (`grossIncludesTax`), que ya existía
+    en la base. Guarda `grossAmount` = valor con IVA, sin tarifa
+    (`taxRatePercent` null), IVA 0 y costo por perfil = valor ÷ perfiles.
+  - Un descuento mayor que 0 da 400 («la compra China (contenedor) no lleva
+    descuento»).
+  - Nacional y las compras de accesorios siguen igual: sin IVA → descuento →
+    IVA.
+  - Los precios de venta ya aceptaban renglones `grossIncludesTax`. No
+    cambia el contrato del endpoint: para China el `taxRatePercent` enviado
+    se ignora.
+- **Pantalla «Compras y costos»**:
+  - un renglón China pide un solo campo, «Valor de compra — IVA incluido»,
+    sin descuento ni IVA;
+  - al editar un borrador China, el valor vuelve con su IVA (`costAmountCop`);
+  - el detalle rotula «con IVA». Una compra toda con IVA incluido muestra el
+    costo total sin desglose; si es mixta, muestra el IVA separado aparte.
+- **Compra desde Excel**:
+  - columnas «VALOR BRUTO» y «PRECIO UNITARIO» (las plantillas viejas con
+    «SIN IVA» se siguen leyendo);
+  - instrucciones China/Nacional;
+  - una fila China con descuento se bloquea y propone «Quitar el
+    descuento»;
+  - en la revisión, las filas China muestran el IVA «Incluido» y su costo se
+    calcula con IVA incluido.
+- **Precio manual del vendedor (cotización)**: el campo es «Precio manual con
+  IVA incluido» y muestra debajo el valor sin IVA.
+  - El navegador lo convierte con el IVA del renglón y envía al API el
+    precio sin IVA, a 2 decimales. El API y la base no cambian.
+  - Al reabrir la cotización se ve el precio con IVA que se escribió, y
+    convertir ida y vuelta da el mismo precio sin IVA, así que la
+    autorización se conserva. Probado con 48.024 combinaciones de precio y
+    tarifa.
+  - La tabla del administrador que autoriza y el historial muestran los
+    precios con IVA (y sin IVA al lado). El precio aprobado se escribe con
+    IVA.
+- **Límite conocido**: la cotización guarda el precio unitario sin IVA con 2
+  decimales (`quote_lines.unitPrice` Decimal(18,2)).
+  - Cerca del 18 % de los precios enteros con IVA no tienen un equivalente
+    exacto. Ejemplo: 10 perfiles a 12.001 con IVA dan un total de
+    120.009,95, y no 120.010.
+  - La diferencia es como máximo unos $0,006 por perfil.
+  - Para que sea exacto, hay que guardar el precio con más decimales:
+    migración de `quote_lines` / `order_lines`, más el API de ventas.
+- **Pruebas**:
+  - API unitarias: 113/113 (18 archivos), con `purchase-rows.spec.ts` nuevo y casos China
+    en `purchase-import.spec`.
+  - e2e de compras, ventas, autorizaciones y accesorios: 45/45.
+  - Suite e2e completa: 307 pasan; fallaron 7 de `loose-profiles`,
+    `sales-returns` y `sales-returns-hardening`. Corridos solos, esos tres
+    archivos pasan 35/35: es la misma intermitencia por carga que ya
+    estaba documentada.
+  - Web: `tsc`, `oxlint`, 113 pruebas y build correctos.
+  - API: `tsc` mantiene solo el error previo de `test/load`, y el lint solo
+    los 2 avisos previos.
+- **Navegador** (api-test + web-alt, base de pruebas, sufijo `f993990b`):
+  - compra con un proveedor solo China: renglón «Valor de compra — IVA
+    incluido» de 1.190.000 por 100 perfiles da 11.900 por perfil. Guardada
+    como borrador con `grossIncludesTax`, la edición devuelve 1.190.000;
+  - cotización del vendedor de prueba con precio manual 12.001 con IVA:
+    muestra «Sin IVA: 10.084,87»; al reabrir sigue mostrando 12001;
+  - el administrador ve «Propuesto (con IVA) $12.001 · sin IVA $10.084,87»,
+    corrige a 11.900 con IVA y aprueba. El historial dice «$12.001 →
+    $11.900 con IVA», el total queda en 119.000 exacto y el renglón sigue
+    autorizado;
+  - sin errores de consola, salvo el primer intento de entrada mientras el
+    API arrancaba;
+  - datos borrados por ID: 2 usuarios, el proveedor, la compra, la
+    cotización con su solicitud y tarea, y sus eventos. Quedan 0.
+  - No se probó en el navegador la revisión del Excel (subir archivo); la
+    cubren las pruebas del API y `tsc` de la web.
+
+**Sin migración. Commit: subido a main el 15/12/2026.**
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean
