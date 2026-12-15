@@ -93,13 +93,15 @@ export class ChafonFrameParser {
 
 export interface TagRead {
   epc: string // upper-case hex, leading zeros kept
-  rssi: number // dBm
+  rssi: number // dBm, one decimal (e.g. -54.3)
 }
 
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()
 
-// Tag data after STATUS: RSSI(2, signed) ANT(1) CHANNEL(1) EPC_LEN(1) EPC.
+// Tag data after STATUS: RSSI(2, signed, tenths of dBm) ANT(1) CHANNEL(1)
+// EPC_LEN(1) EPC. Measured with a real H103: −260 with the chip on the
+// antenna, −540 at 2 m and −690 at 3 m, i.e. −26.0 / −54.0 / −69.0 dBm.
 // Barcodes (H103/H104 scan head) use the same command with RSSI 0, antenna 0
 // and data wrapped in 0x02 … 0x03 0x0D; they are not chips and are ignored.
 export function parseTag(frame: ChafonFrame): TagRead | null {
@@ -113,7 +115,7 @@ export function parseTag(frame: ChafonFrame): TagRead | null {
   const rssi = raw & 0x8000 ? raw - 0x10000 : raw
   const barcode = raw === 0 && d[2] === 0 && epc[0] === 0x02 && epc[epc.length - 2] === 0x03 && epc[epc.length - 1] === 0x0d
   if (barcode) return null
-  return { epc: hex(epc), rssi }
+  return { epc: hex(epc), rssi: rssi / 10 }
 }
 
 // --- Read range (RF output power) -------------------------------------

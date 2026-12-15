@@ -7,7 +7,7 @@ const hex = (u: Uint8Array) => Buffer.from(u).toString('hex');
 assert.equal(hex(c.startInventoryCommand()), 'cfff00010500000000' + '00f5b5');
 assert.equal(hex(c.stopInventoryCommand()).slice(0, 10), 'cfff000200');
 // 2. Tag frame per manual: CF 00 0001 LEN STATUS RSSI(2) ANT CH EPCLEN EPC CRC
-function tagFrame(epcHex: string, rssi = -32) {
+function tagFrame(epcHex: string, rssi = -320) {
   const epc = [...Buffer.from(epcHex, 'hex')];
   const r = rssi & 0xffff;
   const info = [0x00, r >> 8, r & 0xff, 0x01, 0x05, epc.length, ...epc];
@@ -16,12 +16,14 @@ function tagFrame(epcHex: string, rssi = -32) {
   return f;
 }
 const p = new c.ChafonFrameParser();
-const a = tagFrame('E28068940000501EC0B8D1A0', -32);
-const b = tagFrame('000000000000000000001234', -61);
+const a = tagFrame('E28068940000501EC0B8D1A0', -320);
+const b = tagFrame('000000000000000000001234', -615);
 const stream = new Uint8Array([0x11, 0xcf, 0x22, ...a, ...b]); // noise + fake head
 const out: c.TagRead[] = [];
 for (let i = 0; i < stream.length; i += 7) for (const fr of p.push(stream.slice(i, i + 7))) { const t = c.parseTag(fr); if (t) out.push(t); }
-assert.deepEqual(out, [{ epc: 'E28068940000501EC0B8D1A0', rssi: -32 }, { epc: '000000000000000000001234', rssi: -61 }]);
+assert.deepEqual(out, [{ epc: 'E28068940000501EC0B8D1A0', rssi: -32 }, { epc: '000000000000000000001234', rssi: -61.5 }]);
+// RSSI comes in tenths of dBm (real H103: −260 on the antenna = −26 dBm).
+assert.equal(c.parseTag(new c.ChafonFrameParser().push(tagFrame('E2000000000000000000CCCC', -260))[0])!.rssi, -26);
 // 3. Corrupted CRC is dropped, next valid frame still parsed.
 const bad = tagFrame('E2000000000000000000AAAA'); bad[bad.length - 1] ^= 0xff;
 const p2 = new c.ChafonFrameParser();

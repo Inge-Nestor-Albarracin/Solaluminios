@@ -3,10 +3,11 @@
 // The RSSI bounces off aluminium and racks: it says "closer / farther", not
 // an exact position. Pure functions, tested in scripts/proximity.test.mts.
 
-// Typical range of the handheld: about -75 dBm at a few metres, -35 dBm with
-// the antenna next to the chip. Outside it the bar is simply empty or full.
-export const RSSI_FAR = -75
-export const RSSI_NEAR = -35
+// Range measured with the real H103 (15/12/2026): −26 dBm with the chip on
+// the antenna (distance «Corta»), −54 dBm at 2 m («Media») and −69 dBm at
+// 3 m («Larga»). Outside it the bar is simply empty or full.
+export const RSSI_FAR = -70
+export const RSSI_NEAR = -30
 // Reads taken into account for the current signal (the strongest one wins:
 // reflections only make the signal weaker).
 export const WINDOW_MS = 700

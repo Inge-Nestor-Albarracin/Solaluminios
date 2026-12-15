@@ -226,11 +226,11 @@ export function FindChipView({ navigate, initialEpc }: { navigate: Navigate; ini
             <dl className="find-stats">
               <div>
                 <dt>Señal ahora</dt>
-                <dd>{signal !== null ? `${signal} dBm` : '—'}</dd>
+                <dd>{signal !== null ? `${Math.round(signal)} dBm` : '—'}</dd>
               </div>
               <div>
                 <dt>Mejor señal</dt>
-                <dd>{stats.best !== null ? `${stats.best} dBm` : '—'}</dd>
+                <dd>{stats.best !== null ? `${Math.round(stats.best)} dBm` : '—'}</dd>
               </div>
               <div>
                 <dt>Lecturas del chip</dt>

@@ -38,7 +38,7 @@ describe('Purchase from Excel (e2e)', () => {
   let prisma: PrismaService;
   const H: Record<string, Record<string, string>> = {};
   const U: Record<string, string> = {};
-  const ids = { ref: '', accessoryRef: '', family: '', finish: '', supplier: '' };
+  const ids = { ref: '', accessoryRef: '', family: '', finish: '', supplier: '', chinaSupplier: '' };
   const codes = { ref: `PIMP-REF-${S}`, accessory: `PIMP-ACC-${S}`, finish: `PIMP-C-${S}` };
   let ip = 0;
   const http = () => request(app.getHttpServer());
@@ -78,6 +78,7 @@ describe('Purchase from Excel (e2e)', () => {
     ids.accessoryRef = (await prisma.reference.create({ data: { code: codes.accessory, familyId: ids.family } })).id;
     ids.finish = (await prisma.finish.create({ data: { code: codes.finish, description: `Tono importación ${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `PIMP-${S}`, name: 'Proveedor importación', origins: ['NATIONAL', 'CHINA'] } })).id;
+    ids.chinaSupplier = (await prisma.supplier.create({ data: { code: `PIMP-CN-${S}`, name: 'Proveedor solo China', origins: ['CHINA'] } })).id;
   });
 
   afterAll(async () => {
@@ -85,7 +86,7 @@ describe('Purchase from Excel (e2e)', () => {
     if (prisma) {
       const users = Object.values(U);
       await prisma.purchase.deleteMany({ where: { createdById: { in: users } } });
-      await prisma.supplier.deleteMany({ where: { id: ids.supplier } });
+      await prisma.supplier.deleteMany({ where: { id: { in: [ids.supplier, ids.chinaSupplier] } } });
       await prisma.reference.deleteMany({ where: { id: { in: [ids.ref, ids.accessoryRef] } } });
       await prisma.productFamily.deleteMany({ where: { id: ids.family } });
       await prisma.finish.deleteMany({ where: { id: ids.finish } });
@@ -182,5 +183,12 @@ describe('Purchase from Excel (e2e)', () => {
     expect(saved.body).toMatchObject({ status: 'DRAFT' });
     expect(saved.body.lines).toHaveLength(150);
     await http().post('/purchases').set(as('OWNER')).send(body(301, 'B')).expect(400);
+    // A China-only supplier refuses a «Nacional» line, said in Spanish.
+    const wrong = await http()
+      .post('/purchases')
+      .set(as('OWNER'))
+      .send({ ...body(1, 'C'), supplierId: ids.chinaSupplier, lines: [{ ...line(1), origin: 'NATIONAL' }] })
+      .expect(400);
+    expect(wrong.body.message).toBe('El proveedor Proveedor solo China no está habilitado para material de origen Nacional');
   });
 });

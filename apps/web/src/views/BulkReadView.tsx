@@ -596,7 +596,7 @@ export function BulkReadView({
                     </span>
                   ) : null}
                   <small title="Veces que el lector vio este chip">
-                    {chip.reads}× {chip.rssi !== null ? `· ${chip.rssi} dBm` : ''}
+                    {chip.reads}× {chip.rssi !== null ? `· ${Math.round(chip.rssi)} dBm` : ''}
                   </small>
                   {operator ? (
                     <button type="button" className="text-button" onClick={() => remove(chip.epc)} aria-label={`Quitar ${chip.epc} de la lista`}>

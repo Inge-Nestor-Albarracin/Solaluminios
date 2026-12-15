@@ -92,10 +92,12 @@ function lotContents(totals: LotOption['totals']) {
   return parts.join(' + ')
 }
 
-const emptyLine = (): LineDraft => ({
+// `origin`: the supplier's, when it sells a single one (a China-only
+// supplier never gets a «Nacional» line by default).
+const emptyLine = (origin: MaterialOrigin = 'NATIONAL'): LineDraft => ({
   key: uuid(),
   catalog: EMPTY_CATALOG,
-  origin: 'NATIONAL',
+  origin,
   quantity: '',
   grossAmount: '',
   discountPercent: '0',
@@ -112,13 +114,23 @@ const lotProfiles = (lot: LotOption) => lot.totals.profiles + lot.totals.pending
 
 // `onChange` receives the selected lots and their profiles, so the line can
 // take its quantity from them.
-function LotPicker({ line, onChange }: { line: LineDraft; onChange: (lotIds: string, profiles: number) => void }) {
+// `onOrigin`: offered when this material has lots pending only in the other origin.
+function LotPicker({
+  line,
+  onChange,
+  onOrigin,
+}: {
+  line: LineDraft
+  onChange: (lotIds: string, profiles: number) => void
+  onOrigin?: (origin: MaterialOrigin) => void
+}) {
   const enc = encodeURIComponent
-  const lots = useLoad<Page<LotOption>>(
-    line.catalog.referenceId && line.catalog.finishId
-      ? `/lots?referenceId=${enc(line.catalog.referenceId)}&finishId=${enc(line.catalog.finishId)}&origin=${line.origin}&costPending=true&pageSize=50`
-      : null,
-  )
+  const material = line.catalog.referenceId && line.catalog.finishId ? `/lots?referenceId=${enc(line.catalog.referenceId)}&finishId=${enc(line.catalog.finishId)}` : null
+  const lots = useLoad<Page<LotOption>>(material ? `${material}&origin=${line.origin}&costPending=true&pageSize=50` : null)
+  // None in this origin: are there in the other one? (the usual mistake)
+  const other: MaterialOrigin = line.origin === 'CHINA' ? 'NATIONAL' : 'CHINA'
+  const elsewhere = useLoad<Page<LotOption>>(material && lots.data && lots.data.items.length === 0 ? `${material}&origin=${other}&costPending=true&pageSize=1` : null)
+  const elsewhereCount = elsewhere.data?.total ?? 0
   const chosen = line.lotIds ? line.lotIds.split(',') : []
   const items = lots.data?.items ?? []
   const selected = items.filter((lot) => chosen.includes(lot.id))
@@ -138,7 +150,23 @@ function LotPicker({ line, onChange }: { line: LineDraft; onChange: (lotIds: str
     <div className="field field-wide">
       <span className="field-label">Lotes que documenta (opcional)</span>
       {items.length === 0 ? (
-        <span className="field-hint">{lots.loading ? 'Cargando lotes…' : 'No hay lotes de ese material y origen con costo pendiente.'}</span>
+        <span className="field-hint">
+          {lots.loading ? (
+            'Cargando lotes…'
+          ) : elsewhereCount > 0 ? (
+            <>
+              No hay lotes de origen {ORIGIN_LABEL[line.origin]} con costo pendiente, pero hay {plural(elsewhereCount, 'lote', 'lotes')} de origen{' '}
+              {ORIGIN_LABEL[other]}.{' '}
+              {onOrigin ? (
+                <button type="button" className="link" onClick={() => onOrigin(other)}>
+                  Cambiar el renglón a {ORIGIN_LABEL[other]}
+                </button>
+              ) : null}
+            </>
+          ) : (
+            'No hay lotes de ese material y origen con costo pendiente.'
+          )}
+        </span>
       ) : (
         <ul className="check-list lot-check-list">
           {items.map((lot) => (
@@ -205,7 +233,7 @@ export function PurchasesAdmin() {
   const start = () => {
     setEditingId(null)
     setError(null)
-    setForm({ supplierId: '', documentNumber: '', documentDate: todayIso(), lines: [emptyLine()] })
+    setForm({ supplierId: '', documentNumber: '', documentDate: todayIso(), lines: [emptyLine(singleOrigin(''))] })
   }
 
   const edit = (purchase: PurchaseDetail) => {
@@ -277,6 +305,29 @@ export function PurchasesAdmin() {
 
   // Another material or origin: its lots no longer apply, nor a quantity taken from them.
   const clearLots = (line: LineDraft): Partial<LineDraft> => ({ lotIds: '', ...(line.quantityFromLots ? { quantity: '', quantityFromLots: false } : {}) })
+
+  // The origins a supplier sells (both while none is chosen); the line's own
+  // origin stays listed so a draft recorded before is shown as it is.
+  const originsOf = (supplierId: string, current?: MaterialOrigin): MaterialOrigin[] => {
+    const supplier = (suppliers.data ?? []).find((s) => s.id === supplierId)
+    const origins: MaterialOrigin[] = supplier ? supplier.origins : ['NATIONAL', 'CHINA']
+    return current && !origins.includes(current) ? [...origins, current] : origins
+  }
+  const singleOrigin = (supplierId: string): MaterialOrigin => {
+    const origins = originsOf(supplierId)
+    return origins.length === 1 ? origins[0] : 'NATIONAL'
+  }
+  // Choosing the supplier: lines of an origin it does not sell take its
+  // origin (when it sells one), dropping the lots chosen for the other one.
+  const chooseSupplier = (supplierId: string) => {
+    if (!form) return
+    const origins = originsOf(supplierId)
+    setForm({
+      ...form,
+      supplierId,
+      lines: form.lines.map((line) => (origins.length === 1 && line.origin !== origins[0] ? { ...line, origin: origins[0], ...clearLots(line) } : line)),
+    })
+  }
 
   const setLine = (index: number, patch: Partial<LineDraft>) =>
     form && setForm({ ...form, lines: form.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) })
@@ -433,7 +484,7 @@ export function PurchasesAdmin() {
           <p className="field-hint">Como en la factura: valor bruto sin IVA, el descuento sobre ese valor y el IVA sobre la base ya descontada.</p>
           <div className="form-grid">
             <Field label="Proveedor">
-              <select value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}>
+              <select value={form.supplierId} onChange={(e) => chooseSupplier(e.target.value)}>
                 <option value="">Elige…</option>
                 {activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
@@ -451,12 +502,14 @@ export function PurchasesAdmin() {
                   <CatalogSelectors mode="form" value={line.catalog} onChange={(catalog) => setLine(index, { catalog, ...clearLots(line) })} />
                   <Field label="Origen">
                     <select value={line.origin} onChange={(e) => setLine(index, { origin: e.target.value as MaterialOrigin, ...clearLots(line) })}>
-                      <option value="NATIONAL">Nacional</option>
-                      <option value="CHINA">China</option>
+                      {originsOf(form.supplierId, line.origin).map((origin) => (
+                        <option key={origin} value={origin}>{ORIGIN_LABEL[origin]}</option>
+                      ))}
                     </select>
                   </Field>
                   <LotPicker
                     line={line}
+                    onOrigin={originsOf(form.supplierId, line.origin).length > 1 ? (origin) => setLine(index, { origin, ...clearLots(line) }) : undefined}
                     onChange={(lotIds, profiles) =>
                       setLine(index, profiles > 0 ? { lotIds, quantity: String(profiles), quantityFromLots: true } : { lotIds, ...(line.quantityFromLots ? { quantity: '', quantityFromLots: false } : {}) })
                     }
@@ -496,7 +549,7 @@ export function PurchasesAdmin() {
               </fieldset>
             )
           })}
-          <button type="button" className="button button-secondary" onClick={() => setForm({ ...form, lines: [...form.lines, emptyLine()] })}>+ Renglón</button>
+          <button type="button" className="button button-secondary" onClick={() => setForm({ ...form, lines: [...form.lines, emptyLine(singleOrigin(form.supplierId))] })}>+ Renglón</button>
 
           <div className="actions">
             <button type="button" className="button" disabled={busy || !form.supplierId || !form.documentNumber.trim()} onClick={() => void save()}>

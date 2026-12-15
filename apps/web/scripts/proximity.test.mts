@@ -23,11 +23,17 @@ const test = (name: string, fn: () => void) => {
 };
 
 test('RSSI to 0..1, clamped', () => {
-  assert.equal(proximity(-75), 0);
+  assert.equal(proximity(-70), 0);
   assert.equal(proximity(-90), 0);
-  assert.equal(proximity(-35), 1);
+  assert.equal(proximity(-30), 1);
   assert.equal(proximity(-20), 1);
-  assert.equal(proximity(-55), 0.5);
+  assert.equal(proximity(-50), 0.5);
+});
+
+test('real H103 readings: on the antenna, 2 m and 3 m', () => {
+  assert.equal(heatOf(proximity(-26)), 'burning');
+  assert.equal(heatOf(proximity(-54)), 'warm');
+  assert.equal(heatOf(proximity(-69)), 'cold');
 });
 
 test('levels', () => {

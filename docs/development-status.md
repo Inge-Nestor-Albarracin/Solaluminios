@@ -5405,6 +5405,65 @@ al subirla, se sugieren las correcciones para hacerlas de una vez. Detalle en
 
 **Commit:** subido a main el 15/12/2026.
 
+## Revisión en producción: origen de compras y señal de «Buscar chip» (15/12/2026)
+
+**Plantilla que «no descarga»:** en local responde 200 y Excel abre el
+archivo sin errores. En producción se sospechó un API sin actualizar; se dio
+el comando de diagnóstico (401 = ruta nueva, 404 = API sin desplegar). Sin
+cambio de código.
+
+**Compra manual y «no hay lotes pendientes».** Revisado en producción con la
+sesión del usuario (pestaña nueva de Chrome, iniciada por él). Solo lectura,
+sin guardar nada:
+- único proveedor «Solualuminios», habilitado solo para China;
+- 291 lotes con costo pendiente, todos de origen China;
+- packing list #9 abierto, 160 filas;
+- el formulario ponía «Nacional» fijo en cada renglón. Por eso:
+  - el selector de lotes buscaba lotes nacionales y no había ninguno; con
+    China aparecieron (176 NP: LOT-000284, 000269 y 000233);
+  - al guardar, el API rechazaba el origen («…de origen NATIONAL»).
+- Arreglo (`components/admin/PurchasesAdmin.tsx`):
+  - al elegir el proveedor, los renglones toman su origen si vende uno solo
+    (y sueltan los lotes elegidos del otro origen);
+  - el selector de origen ofrece solo los orígenes del proveedor;
+  - los renglones nuevos nacen con ese origen;
+  - sin lotes en el origen elegido pero sí en el otro: «No hay lotes de
+    origen Nacional…, pero hay N de origen China» con «Cambiar el renglón a
+    China».
+- API (`supply/purchases.service.ts`): el error dice «China» o «Nacional».
+  `test/purchase-import.e2e-spec.ts` lo comprueba con un proveedor solo de
+  China.
+
+**«Buscar chip» nunca llegaba a caliente.** El usuario midió con la H103
+real: −260 pegado a la antena («Corta»), −540 a 2 m («Media») y −690 a 3 m
+(«Larga»).
+- La pistola envía el RSSI en **décimas de dBm**; la app lo tomaba como dBm
+  (−260 quedaba bajo la escala y siempre marcaba frío).
+- `lib/chafon.ts` (`parseTag`): `rssi / 10`. También corrige el valor
+  mostrado en Lectura masiva (redondeado).
+- `lib/proximity.ts`: escala de −70 a −30 dBm según esas medidas (−26 =
+  ¡Muy caliente!, −54 = Tibio, −69 = Frío).
+- Pruebas: `chafon.test.mts` con tramas en décimas (y la lectura real
+  −260 → −26); `proximity.test.mts` con las tres medidas.
+
+**Pruebas:**
+- **Web:** `tsc -b`, `oxlint`, pruebas (protocolo 7/7, proximidad 6/6) y
+  `build`.
+- **API:** unitarias 109/109; `purchase-import` e2e 4/4; lint (solo los 2
+  avisos previos); `tsc` (solo el error previo de `load-spec`).
+- **Navegador** (API de pruebas y web en 5174), con un lote chino pendiente
+  de prueba:
+  - sin proveedor y en Nacional sale el aviso de 1 lote de China;
+  - al elegir un proveedor solo de China, el renglón pasa a China, solo
+    ofrece China y lista el lote; el renglón nuevo también nace en China;
+  - sin errores en consola.
+- Datos temporales (usuario, proveedor y lote) borrados por ID: 0
+  restantes.
+
+**Pendiente:** probar «Buscar chip» con la pistola real tras desplegar.
+
+**Sin migración. Commit: subido a main el 15/12/2026.**
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

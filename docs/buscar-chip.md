@@ -26,7 +26,10 @@ inventario.
 - Cada lectura de la pistola trae la intensidad de señal (RSSI, en dBm).
 - La pantalla toma la más fuerte de los últimos 0,7 s del chip buscado. Las
   reflexiones solo debilitan la señal, por eso se usa la más fuerte.
-- De −75 dBm (lejos) a −35 dBm (al lado) la barra va de 0 a 100 %.
+- La pistola envía la señal en décimas de dBm (−260 = −26 dBm).
+- De −70 dBm (lejos) a −30 dBm (al lado) la barra va de 0 a 100 %. Medido
+  con la H103 real: −26 dBm pegado a la antena («Corta»), −54 dBm a 2 m
+  («Media», Tibio) y −69 dBm a 3 m («Larga», Frío).
 - Si no lo ve en 1,5 s, vuelve a «Sin señal». La «mejor señal» queda como
   referencia.
 
@@ -38,5 +41,5 @@ inventario.
 - Necesita Chrome en Android o computador, con HTTPS.
 - La pistola también pita con cada chip que lee. Eso es del equipo; el
   pitido del celular es solo del chip buscado (se puede apagar).
-- El rango −75 a −35 dBm es una estimación: falta ajustarlo con la pistola
-  real.
+- Con potencia baja («Corta») el chip responde más débil: a la misma distancia
+  marca menos que en «Larga».

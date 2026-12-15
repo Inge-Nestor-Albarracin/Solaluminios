@@ -102,7 +102,7 @@ export class PurchasesService {
         if (accessoryLine >= 0) throw new BadRequestException(`Renglón ${accessoryLine + 1}: la referencia ${ACCESSORY_CATALOG_ONLY}`);
         for (const line of dto.lines) {
           if (!supplier.origins.includes(line.origin)) {
-            throw new BadRequestException(`El proveedor ${supplier.name} no está habilitado para material de origen ${line.origin}`);
+            throw new BadRequestException(`El proveedor ${supplier.name} no está habilitado para material de origen ${line.origin === 'CHINA' ? 'China' : 'Nacional'}`);
           }
         }
         const { totals, rows } = purchaseRows(dto.lines, 'perfil');
