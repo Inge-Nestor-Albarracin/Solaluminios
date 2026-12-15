@@ -4,12 +4,14 @@ import type { Page } from '../../api/types'
 import { ORIGIN_LABEL, formatMoney, formatUnitCost, type MaterialOrigin, type Supplier } from '../../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../../lib/forms'
 import { todayIso } from '../../lib/format'
+import { purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
 import { queryString, useLoad } from '../../lib/useLoad'
 import { uuid } from '../../lib/uuid'
 import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { CatalogSelectors } from '../CatalogSelectors'
 import { Field, FilterPanel, Notice } from '../ui'
+import { PurchaseImport } from './PurchaseImport'
 
 interface PurchaseRow {
   id: string
@@ -103,26 +105,7 @@ const emptyLine = (): LineDraft => ({
   quantityFromLots: false,
 })
 
-const dec = (value: string) => value.trim().replace(',', '.')
-const DECIMAL = /^\d{1,12}(\.\d{1,6})?$/
-
-// Preview of the server's rule, in the order of the invoice (the server
-// recomputes with decimals on save): discount = gross × % / 100; base =
-// gross − discount; VAT = base × VAT % / 100; total = base + VAT; cost per
-// profile = total ÷ profiles.
-function preview(line: LineDraft) {
-  const quantity = Number(line.quantity)
-  const gross = dec(line.grossAmount)
-  const discount = dec(line.discountPercent || '0')
-  const tax = dec(line.taxRatePercent)
-  if (!Number.isInteger(quantity) || quantity < 1 || !DECIMAL.test(gross) || !DECIMAL.test(discount) || !DECIMAL.test(tax)) return null
-  const grossCents = Math.round(Number(gross) * 100)
-  const discountCents = Math.round((grossCents * Number(discount)) / 100)
-  const netCents = grossCents - discountCents
-  const taxCents = Math.round((netCents * Number(tax)) / 100)
-  const totalCents = netCents + taxCents
-  return { discount: discountCents / 100, net: netCents / 100, tax: taxCents / 100, total: totalCents / 100, unitCost: totalCents / 100 / quantity }
-}
+const dec = purchaseDecimal
 
 // Profiles a lot documents: what came in plus, for China, what is still announced.
 const lotProfiles = (lot: LotOption) => lot.totals.profiles + lot.totals.pendingProfiles
@@ -213,6 +196,8 @@ export function PurchasesAdmin() {
     lines: LineDraft[]
   } | null>(null)
   const [busy, setBusy] = useState(false)
+  // «Compra desde Excel» open (template, upload, review).
+  const [importing, setImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useUnsavedWork(form ? 'Compra con cambios sin guardar' : null)
@@ -303,10 +288,22 @@ export function PurchasesAdmin() {
   return (
     <div className="admin-section">
       {error ? <Notice kind="error">{error}</Notice> : null}
-      {!form ? (
+      {importing ? (
+        <PurchaseImport
+          suppliers={activeSuppliers}
+          onCancel={() => setImporting(false)}
+          onSaved={(id) => {
+            setImporting(false)
+            setEditingId(id)
+            purchases.reload()
+          }}
+        />
+      ) : null}
+      {!form && !importing ? (
         <section className="card">
           <div className="actions">
             <button type="button" className="button" onClick={start}>Nueva compra</button>
+            <button type="button" className="button button-secondary" onClick={() => { setForm(null); setEditingId(null); setImporting(true) }}>Compra desde Excel</button>
           </div>
           <FilterPanel activeCount={activeFilters} onClear={() => setFilters({ supplierId: '', dateFrom: '', dateTo: '', catalog: EMPTY_CATALOG })}>
             <Field label="Proveedor">
@@ -351,7 +348,7 @@ export function PurchasesAdmin() {
         </section>
       ) : null}
 
-      {purchase && !form ? (
+      {purchase && !form && !importing ? (
         <section className="card">
           <h2 className="subtitle">{purchase.documentNumber} · {purchase.supplier.name}</h2>
           {legacy ? (
@@ -446,7 +443,7 @@ export function PurchasesAdmin() {
           </div>
 
           {form.lines.map((line, index) => {
-            const amounts = preview(line)
+            const amounts = purchaseLineCost(line)
             return (
               <fieldset key={line.key} className="card quote-line">
                 <legend className="quote-line-title">Renglón {index + 1}</legend>

@@ -3127,6 +3127,121 @@ tr.subrow td:first-child {
   font-size: 13px;
 }
 
+/* Compra desde Excel (PurchaseImport). */
+.import-steps {
+  display: grid;
+  gap: 18px;
+  margin: 0 0 16px;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+.import-steps .actions {
+  margin-top: 10px;
+}
+
+.import-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.import-fixes {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.import-fixes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.import-fixes-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.import-fixes .field-hint {
+  margin: 0;
+}
+
+.import-fix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 340px);
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.import-fix small {
+  color: var(--muted);
+}
+
+.import-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.import-table input,
+.import-table select {
+  width: 100%;
+  min-width: 0;
+}
+
+.import-table td:nth-child(2) select,
+.import-table td:nth-child(3) select {
+  min-width: 150px;
+}
+
+.import-table td.num input {
+  min-width: 70px;
+  text-align: right;
+}
+
+.import-table tr.import-bad td {
+  background: #fff4f2;
+}
+
+.import-notes {
+  min-width: 200px;
+}
+
+.import-notes > * {
+  display: block;
+  margin: 2px 0;
+}
+
+.import-problem {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.import-warning {
+  color: #9a5b00;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .import-fix {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* «Buscar chip» (frío / caliente). */
 .find-target {
   display: grid;

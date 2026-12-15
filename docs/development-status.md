@@ -5334,6 +5334,77 @@ es una estimación) y que el pitido del celular se oye en bodega.
 
 **Sin migración.** Commit: subido a main el 15/12/2026.
 
+## Compra desde Excel (15/12/2026)
+
+Pedido del usuario: registrar compras y costos de muchas referencias (un
+packing list) con una carga tipo Excel. Primero se descarga la plantilla y,
+al subirla, se sugieren las correcciones para hacerlas de una vez. Detalle en
+`docs/compras-excel.md`.
+
+**Comportamiento:**
+- Compras y costos → «Compra desde Excel» (solo ADMIN con acceso a costos):
+  - **Descargar plantilla:** hojas Compra (con origen en lista),
+    Instrucciones, Referencias y Colores (catálogo activo, sin accesorios).
+  - **Revisar archivo:** el API lee el Excel sin guardar nada. Reconoce REF y
+    COLOR como el packing list, números a la colombiana y porcentajes con
+    formato `%`.
+  - Devuelve cada fila con sus problemas (bloqueantes o avisos) y una
+    corrección sugerida cuando la hay.
+  - Las referencias y colores desconocidos se agrupan: una elección corrige
+    todas las filas que los usan. Las opciones parecidas van primero, junto
+    con todo el catálogo.
+  - **Aplicar las N sugerencias** aplica de una vez las propuestas.
+  - Cada fila se puede editar o quitar.
+  - Origen e IVA generales para las filas que los dejan en blanco.
+  - Costo por perfil y totales en vivo, con la misma regla del formulario
+    (`lib/purchaseCost.ts`, extraída de `PurchasesAdmin`).
+  - **Guardar borrador** usa el `POST /purchases` de siempre; la compra se
+    revisa y confirma igual que una manual.
+- El límite de renglones por compra sube de 100 a 300 (`SavePurchaseDto`).
+
+**Archivos:**
+- API:
+  - nuevos: `supply/purchase-import.ts` (lectura, sugerencias, plantilla),
+    `supply/purchase-import.service.ts`, `supply/purchase-import.spec.ts`;
+  - cambiados: `supply.controller.ts` (`GET purchases/import/template`,
+    `POST purchases/import`), `supply.module.ts`, `dto/supply.dto.ts`.
+- Web:
+  - nuevos: `components/admin/PurchaseImport.tsx`, `lib/purchaseCost.ts`;
+  - cambiados: `components/admin/PurchasesAdmin.tsx`, `App.css`.
+- Prueba: `test/purchase-import.e2e-spec.ts` (nueva).
+- Documentación: `docs/compras-excel.md`.
+- Sin migración.
+
+**Pruebas:**
+- **API:**
+  - unitarias 109/109 (nuevas: purchase-import 7/7);
+  - `purchase-import` e2e 4/4: plantilla, permisos (403 para el
+    administrador sin costos y bodega, 401 sin sesión), lectura con
+    sugerencias sin escribir en la base, archivo inválido o sin títulos,
+    borrador de 150 renglones y 301 rechazado;
+  - e2e completa: 335/336. Falló `sales-orders-concurrency` y
+    `sales-returns-hardening` saltó 22 pruebas mientras corrían a la vez el
+    lint y el `tsc`; repetidos solos, 34/34;
+  - lint: solo los 2 avisos previos; `tsc`: solo el error previo de
+    `load-spec`.
+- **Web:** `tsc -b`, `oxlint`, pruebas y `build`.
+- **Navegador** (API de pruebas en 3101, web en 5174), con un Excel de 4 filas:
+  - 1 fila lista; «A-009» con «Usar A009» sugerido;
+  - IVA 0,19 con «¿19 %?»; valor «mil» con «precio × perfiles = 24.000»;
+  - color inventado sin parecidas, elegido de todo el catálogo;
+  - «Aplicar las 3 sugerencias» corrigió todo lo sugerido;
+  - con origen general Nacional, el borrador se guardó con los mismos
+    totales de la vista previa (2.694.160 con IVA);
+  - sin errores en consola; en 375 px la tabla se desplaza dentro de su
+    recuadro.
+- Datos temporales en la base de pruebas (usuario ADMIN, proveedor y la
+  compra en borrador) borrados por ID: 0 restantes. Antes se creó por error
+  un usuario sin proveedor (regla de código en mayúsculas); también se borró
+  por ID.
+- La descarga de la plantilla se probó en el e2e, no en el navegador.
+
+**Commit:** subido a main el 15/12/2026.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

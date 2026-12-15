@@ -427,8 +427,10 @@ export class SavePurchaseDto {
   @MaxLength(1000)
   notes?: string;
 
+  // Up to 300 lines: a purchase loaded from Excel (purchase-import.ts,
+  // MAX_IMPORT_ROWS) may hold a whole container.
   @IsArray()
-  @ArrayMaxSize(100)
+  @ArrayMaxSize(300)
   @ValidateNested({ each: true })
   @Type(() => PurchaseLineDto)
   lines!: PurchaseLineDto[];

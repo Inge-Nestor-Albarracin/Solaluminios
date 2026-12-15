@@ -9,8 +9,14 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  StreamableFile,
   UnauthorizedException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { CostAccess, Roles } from '../auth/auth.metadata.js';
 import { withAisleRack } from '../locations/aisle-rack.js';
@@ -37,10 +43,15 @@ import { CreateListPriceDto, ListPriceQueryDto, UpdateListPriceDto } from './dto
 import { InboundService } from './inbound.service.js';
 import { ListPricesService } from './list-prices.service.js';
 import { LotsService } from './lots.service.js';
+import { PurchaseImportService } from './purchase-import.service.js';
 import { PurchasesService } from './purchases.service.js';
 import { SalePricesService } from './sale-prices.service.js';
 import { SettingsService } from './settings.service.js';
 import { SuppliersService } from './suppliers.service.js';
+
+// A purchase Excel is a few dozen KB; 5 MB leaves room without letting a huge
+// file reach memory (same limit as the packing list).
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 function sessionUser(request: AuthenticatedRequest) {
   if (!request.user) throw new UnauthorizedException();
@@ -56,6 +67,7 @@ export class SupplyController {
     private readonly settings: SettingsService,
     private readonly lots: LotsService,
     private readonly purchases: PurchasesService,
+    private readonly purchaseImport: PurchaseImportService,
     private readonly salePrices: SalePricesService,
     private readonly listPrices: ListPricesService,
   ) {}
@@ -186,6 +198,31 @@ export class SupplyController {
   @Get('purchases')
   listPurchases(@Query() query: PurchaseQueryDto) {
     return this.purchases.list(query);
+  }
+
+  // Purchase from Excel (docs/compras-excel.md): the template to fill…
+  @Roles('ADMIN')
+  @CostAccess()
+  @Get('purchases/import/template')
+  async purchaseTemplate(@Res({ passthrough: true }) response: Response) {
+    const file = await this.purchaseImport.template();
+    response.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="plantilla-compra.xlsx"',
+      'Cache-Control': 'no-store',
+    });
+    return new StreamableFile(file);
+  }
+
+  // …and the reading of the filled file, with suggested fixes. Saves nothing:
+  // the draft is then saved with POST /purchases.
+  @Roles('ADMIN')
+  @CostAccess()
+  @Post('purchases/import')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMPORT_BYTES, files: 1, fields: 5 } }))
+  previewPurchaseImport(@UploadedFile() file: { buffer: Buffer } | undefined) {
+    return this.purchaseImport.preview(file);
   }
 
   @Roles('ADMIN')
