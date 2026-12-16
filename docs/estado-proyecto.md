@@ -10,7 +10,8 @@ Orden de lectura recomendado:
 1. `AGENTS.md` y `CLAUDE.md` (reglas de trabajo).
 2. Este documento.
 3. `docs/next-task.md` (la tarea siguiente, con detalle).
-4. `docs/ventas-por-medida.md` (el plan en curso).
+4. `docs/ventas-por-medida.md` (el plan en curso) y
+   `docs/ventas-por-medida-partes-3-4.md` (guía detallada de lo que falta).
 5. El final de `docs/development-status.md` (bitácora detallada, una
    sección por tarea con archivos, pruebas y limpieza).
 

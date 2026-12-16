@@ -173,6 +173,9 @@ en la parte 4.
 
 ### Parte 3 — Despacho: «de tira» o «de retal» · PENDIENTE
 
+Guía detallada (diseño, archivos, preguntas, pruebas):
+`docs/ventas-por-medida-partes-3-4.md`.
+
 - Decisión por renglón en la guía (`DispatchLineGuide.tsx`); en el servidor,
   piezas «de retal» liberan su reserva y no se preparan; la confirmación
   exige la decisión.

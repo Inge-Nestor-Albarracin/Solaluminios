@@ -35,6 +35,9 @@ bitácora. Pendiente de la parte 1: abrir un PDF real con piezas.
 
 ## Tarea siguiente: Ventas por medida, parte 3 (despacho «de tira» o «de retal»)
 
+**Guía detallada de las partes 3 y 4** (diseño, archivos, preguntas para el
+usuario, pruebas y revisión): `docs/ventas-por-medida-partes-3-4.md`.
+
 Regla del usuario: si la orden tiene un perfil vendido en pieza (menos de
 6 m), el bodeguero dice si lo sacó **de tira** (paquete o suelto) o **de
 retal**. Lo de retal no descuenta inventario.
