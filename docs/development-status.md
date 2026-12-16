@@ -5759,8 +5759,8 @@ SOLUALUMINIOS 2026.xlsx». Detalle en `docs/carga-clientes.md`.
   - borrado por ID: quedan 0.
   - Unitarias: 121/121, con `customer-import.spec` (datos inventados). `tsc`
     y lint sin errores nuevos.
-- **Pendiente**: ejecutarlo en el servidor tras desplegar (pasos en
-  `docs/carga-clientes.md`).
+- **En el servidor**: ejecutado; el usuario confirmó el 16/12/2026 que los
+  clientes ya están cargados.
 
 **Sin migración. Commit: subido a main el 16/12/2026.**
 
@@ -5969,6 +5969,113 @@ Parte 3 de 3 (`docs/ventas-por-sucursal.md`).
   reservas. Datos borrados por ID (quedan 0); servidores detenidos.
 
 **Sin migración. Commit: subido a main el 16/12/2026.**
+
+## Traspaso: estado del proyecto y plan de ventas por medida (16/12/2026)
+
+Pedido del usuario: documentar el estado de todo el proyecto, el plan con
+detalles y la línea gráfica en un archivo para otra sesión de Claude; reglas
+nuevas de la venta por metros.
+
+- **Clientes en producción**: el usuario confirmó que ya están cargados
+  (`docs/carga-clientes.md` actualizado).
+- **Nuevo `docs/estado-proyecto.md`**: qué es, arquitectura, qué está hecho
+  por área, último commit y verificación, pendientes (servidor y
+  desarrollo), entornos y comandos, forma de trabajar con el usuario,
+  detalles técnicos que muerden (fin de línea de `OrderView.tsx`, no usar
+  `prisma format`, migraciones en la base local, e2e con
+  `--maxWorkers=4`) y línea gráfica (colores, tipografía, componentes,
+  iconos permitidos, tono).
+- **`docs/ventas-por-medida.md`**: reglas confirmadas (6 m por defecto sin
+  que el vendedor escriba nada; mínimo 3 m en Detal y 1 m en Ventanería;
+  S369 y S351 no se venden por metros) y plan en 4 partes.
+- **`docs/next-task.md`** reescrito: la siguiente tarea es la parte 1 de las
+  ventas por medida. **`docs/project-context.md`**: aviso al inicio de que el
+  estado vigente está en `estado-proyecto.md`.
+
+**Sin migración. Commit: hecho el 16/12/2026 (sin push).**
+
+## Ventas por medida, parte 1: medida y precio proporcional (16/12/2026)
+
+Plan, reglas y estado en `docs/ventas-por-medida.md`. Pedido del usuario:
+todos los perfiles miden 6 m (por defecto, sin que el vendedor escriba
+nada); si vende una parte, pone la medida y se cobra el proporcional; mínimo
+3 m en Detal y 1 m en Ventanería; S369 y S351 no se venden por metros.
+
+- **Migración** `20261216200000_sale_by_length`: `lengthMeters` en
+  `quote_lines` y `sales_order_lines` (null = perfil completo; CHECK
+  0 < medida < 6); `references.soldByLength` (por defecto true; false para
+  S369 y S351). Aplicada en la base local y en la de pruebas.
+- **API**: precio por pieza (`pricing.piecePrice`: precio × medida ÷ 6 al
+  centavo; `lineAmounts` con medida); validación de la medida
+  (`pieceLength`: mínimos por modalidad, máximo 6 m, 2 decimales, solo
+  perfiles de referencias que se venden por metros); la orden copia la
+  medida; la clave de autorización del precio manual incluye la medida;
+  `GET /sales/price` devuelve `soldByLength`; `PATCH /catalog/references`
+  acepta `soldByLength`; PDF con precio de la pieza y «Piezas de N m»;
+  Excel con «Cantidad (piezas)», «Medida (m)» y «Precio del perfil de 6 m».
+- **Web**: cotización con «Medida por pieza (m)» (vacío = 6 m; oculto para
+  accesorios y referencias solo completas), avisos de mínimo, precio de la
+  pieza con y sin IVA, bloqueo de guardado con medida inválida; «2 × 3,50 m»
+  en la cotización y la orden; «Unitario: por perfil de 6 m · pieza $…»;
+  Referencias con columna y casilla «Se vende por metros».
+- **Reserva**: igual que antes, una pieza reserva un perfil entero.
+- **Pruebas**:
+  - unitarias 123/123 (nuevas de `piecePrice` y `lineAmounts` con medida);
+  - nueva `test/sales-by-length.e2e-spec.ts` (5/5): proporcional y 6 m =
+    completo; mínimos 3 m/1 m, máximo 6, 2 decimales; referencia solo
+    completa y su marca (SALES 403, ADMIN la cambia); precio manual
+    proporcional; la orden conserva medida y montos y reserva 2 perfiles;
+  - e2e completo: 341 pruebas en 50 archivos; la única falla fue
+    `sales-dispatch` #8 (compara exacto la respuesta del precio, que ahora
+    trae `soldByLength`): se actualizó y pasó 27/27;
+  - API `tsc` (solo el error previo de `load-spec`) y `oxlint` (solo las 2
+    advertencias previas); web `tsc`, `oxlint` y build correctos.
+- **Navegador** (base de pruebas, sufijo `f3225a23`): como vendedor, el campo
+  de medida aparece vacío; 2,5 m en Detal avisa el mínimo; 3,5 m muestra
+  «Cada pieza de 3,50 m vale el 58,3 % del perfil: $15.166,67 sin IVA» y
+  subtotal $30.333,34; el zócalo «solo completo» no muestra medida; guardada:
+  «2 × 3,50 m» y total $36.096,67 igual a la vista previa. Como
+  administrador: Referencias muestra «Solo perfil completo» y la casilla se
+  guarda. Datos borrados por ID (quedan 0); servidores detenidos.
+- **Falta**: abrir un PDF real con piezas; manual de ventas (parte 4).
+
+**Con migración. Commit: hecho el 16/12/2026 (sin push).**
+
+## Ventas por medida, parte 2: modalidad Retal (16/12/2026)
+
+Plan y estado en `docs/ventas-por-medida.md`. Pedido del usuario: una
+modalidad «Retal» para un pedazo encontrado por ahí, con precio
+proporcional sobre el precio normal, que no descuenta inventario.
+
+- **Decisiones aplicadas** (propuestas; el usuario dijo «sigue» sin
+  cambiarlas): cualquier medida de más de 0 y menos de 6 m; se confirma por
+  sucursal y la bodega de esa sucursal marca la entrega; solo perfiles; las
+  referencias solo completas (S369, S351) tampoco; sin mano de obra.
+- **Migración** `20261216210000_sale_type_offcut` (`SaleType.OFFCUT`),
+  aplicada en la base local y en la de pruebas.
+- **API**: medida obligatoria en Retal (`pieceLength`), mínimo 0,01 m,
+  `SALE_TYPE_NAME` para mensajes y Excel; mano de obra solo en Ventanería;
+  renglones de la orden Retal con `stockTracked: false`; tarea «Entregar
+  retal · OV-…» («Pedazos de retal…», «pedazos de N m») a un bodeguero de la
+  sucursal (`untracked-delivery.service.ts`, ahora por sucursal); al marcar
+  entregado, la orden se completa; el despacho rechaza renglones de retal.
+- **Web**: modalidad «Retal» en la cotización (sin accesorios, medida
+  obligatoria, «Pedazos», sin disponibilidad, aviso de que no toca
+  inventario); orden con insignia «Retal», texto de confirmación propio y
+  «Confirmada (por entregar)»; insignia en la lista de ventas.
+- **Pruebas**: `test/sales-by-length.e2e-spec.ts` 6/6 (caso Retal nuevo);
+  e2e completo **342/342** en 50 archivos; API unitarias 123/123, `tsc`
+  (solo el error previo de `load-spec`) y `oxlint` (solo las 2 advertencias
+  previas); web `tsc` y `oxlint` correctos.
+- **Navegador** (base de pruebas, sufijo `070f6d96`): como vendedor,
+  cotización Retal de 1 pedazo de 1,5 m: $6.500 sin IVA, $7.735 con IVA;
+  orden OV con «Modalidad: Retal» y «1 × 1,50 m»; confirmada por sucursal sin
+  botones de despacho. Como bodeguero: tarea «Entregar retal · OV-…» con
+  «pedazos de 1,50 m»; «Marcar entregado» la completó. En la base: orden
+  COMPLETED, 0 reservas, stock igual (22). Datos borrados por ID (quedan 0);
+  servidores detenidos.
+
+**Con migración. Commit: hecho el 16/12/2026 (sin push).**
 
 ## Pendiente
 

@@ -18,11 +18,24 @@ export interface SalesPdfLine {
   finishCode: string;
   finishDescription: string | null;
   quantity: number;
+  // Length of each piece (null/absent: whole 6 m profiles).
+  lengthMeters?: Amount | null;
   unitPrice: Amount;
   discountPercent: Amount;
   taxRatePercent: Amount;
   lineTotal: Amount;
 }
+
+// A piece shorter than the 6 m profile is charged in proportion (the same
+// rounding as pricing.piecePrice); the PDF shows the price of each piece.
+const pieceOf = (line: SalesPdfLine) => {
+  const length = line.lengthMeters ? Number(line.lengthMeters.toString()) : null;
+  if (!length) return { price: Number(line.unitPrice.toString()), text: null };
+  return {
+    price: Math.round((Number(line.unitPrice.toString()) * length * 100) / 6) / 100,
+    text: `Piezas de ${length.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`,
+  };
+};
 
 export interface SalesPdfData {
   title: 'COTIZACIÓN' | 'ORDEN DE VENTA';
@@ -147,12 +160,13 @@ export function renderSalesPdf(data: SalesPdfData): Promise<Buffer> {
 
   data.lines.forEach((line, index) => {
     const finish = line.finishDescription ?? line.finishCode;
-    const description = [line.referenceDescription, finish].filter(Boolean).join(' · ');
+    const piece = pieceOf(line);
+    const description = [line.referenceDescription, finish, piece.text].filter(Boolean).join(' · ');
     const cells: Record<(typeof COLUMNS)[number]['key'], string> = {
       no: String(line.lineNo),
       item: line.referenceCode,
       qty: line.quantity.toLocaleString('es-CO'),
-      price: money(line.unitPrice),
+      price: money(piece.price),
       disc: percent(line.discountPercent),
       tax: percent(line.taxRatePercent),
       total: money(line.lineTotal),

@@ -1,5 +1,5 @@
 import { dec } from '../../shared/money.js';
-import { NO_SERVICES, documentTotals, lineAmounts, servicesTotal, withGlobalDiscount } from './pricing.js';
+import { NO_SERVICES, documentTotals, lineAmounts, piecePrice, servicesTotal, withGlobalDiscount } from './pricing.js';
 
 describe('global discount of a quote', () => {
   // Line 1: 10 × 1.000 with 10 % line discount, VAT 19 % → base 9.000.
@@ -51,5 +51,25 @@ describe('global discount of a quote', () => {
     expect(windows.taxTotal.equals(plain.taxTotal)).toBe(true);
     expect(windows.total.minus(plain.total).toFixed(2)).toBe('200000.50');
     expect(servicesTotal({ assemblyAmount: '0', installationAmount: 0 }).toFixed(2)).toBe('0.00');
+  });
+});
+
+describe('pieces shorter than the 6 m profile', () => {
+  it('each piece costs the profile price in proportion to its length, rounded to cents', () => {
+    expect(piecePrice(dec('26000'), null).toFixed(2)).toBe('26000.00');
+    expect(piecePrice(dec('26000'), dec('3')).toFixed(2)).toBe('13000.00');
+    expect(piecePrice(dec('26000'), dec('3.5')).toFixed(2)).toBe('15166.67');
+    expect(piecePrice(dec('13000'), dec('1')).toFixed(2)).toBe('2166.67');
+  });
+
+  it('the line subtotal is pieces × price of each piece; discount and VAT on it', () => {
+    // 2 pieces of 3,5 m of a 26.000 profile: 2 × 15.166,67 = 30.333,34.
+    const line = lineAmounts(2, dec('26000'), dec('10'), dec('19'), dec('3.5'));
+    expect(line.lineSubtotal.toFixed(2)).toBe('30333.34');
+    expect(line.discountAmount.toFixed(2)).toBe('3033.33');
+    expect(line.taxAmount.toFixed(2)).toBe('5187.00');
+    expect(line.lineTotal.toFixed(2)).toBe('32487.01');
+    // Whole profiles: unchanged.
+    expect(lineAmounts(2, dec('26000'), dec('0'), dec('0')).lineSubtotal.toFixed(2)).toBe('52000.00');
   });
 });

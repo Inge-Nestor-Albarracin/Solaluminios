@@ -119,10 +119,11 @@ export class CatalogService {
       dto.supplierCode === undefined &&
       dto.brand === undefined &&
       dto.stockTracked === undefined &&
+      dto.soldByLength === undefined &&
       dto.epcCode === undefined
     ) {
       throw new BadRequestException(
-        'Debes enviar una descripción, un estado, una familia, una pista de familia, un código de proveedor, una marca o si se inventaría',
+        'Debes enviar una descripción, un estado, una familia, una pista de familia, un código de proveedor, una marca, si se inventaría o si se vende por metros',
       );
     }
 
@@ -165,6 +166,10 @@ export class CatalogService {
 
     if (dto.epcCode !== undefined) {
       data.epcCode = dto.epcCode;
+    }
+
+    if (dto.soldByLength !== undefined) {
+      data.soldByLength = dto.soldByLength;
     }
 
     let count: number;

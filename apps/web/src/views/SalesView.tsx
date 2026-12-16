@@ -18,7 +18,7 @@ interface QuoteRow {
   customerName: string
   status: 'DRAFT' | 'CONVERTED' | 'CANCELLED'
   total: string
-  saleType?: 'RETAIL' | 'WINDOWS'
+  saleType?: 'RETAIL' | 'WINDOWS' | 'OFFCUT'
   assemblyAmount?: string
   installationAmount?: string
   createdAt: string
@@ -250,6 +250,7 @@ export function SalesView({ navigate, initialTab = 'quotes' }: { navigate: Navig
                     <strong>
                       {quote.number}
                       {quote.saleType === 'WINDOWS' ? <span className="badge badge-windows">Ventanería{hasLabour(quote) ? ' · con mano de obra' : ''}</span> : null}
+                      {quote.saleType === 'OFFCUT' ? <span className="badge badge-muted">Retal</span> : null}
                     </strong>
                     <small>
                       {quote.customerName} · {quote._count.lines} renglones · {formatDateTime(quote.createdAt)}

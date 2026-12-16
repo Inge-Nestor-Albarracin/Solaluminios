@@ -113,9 +113,8 @@ Pendiente en el servidor de producción:
 
 - Desplegar y ejecutar `pnpm exec prisma migrate deploy` (migraciones de
   contenedor, inventario sin chip y ventas sin origen).
-- Cargar los clientes: `node scripts/import-customers.mjs --file
-  /tmp/clientes.xlsx --by <usuario de la app> --apply` y después borrar el
-  archivo (`sudo rm /tmp/clientes.xlsx`).
+- Clientes: ya cargados (confirmado el 16/12/2026). Falta borrar
+  `/tmp/clientes.xlsx` si aún existe (`sudo rm /tmp/clientes.xlsx`).
 
 Pendiente de documentación:
 

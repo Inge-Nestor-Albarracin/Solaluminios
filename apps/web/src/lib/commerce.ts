@@ -20,6 +20,13 @@ export const ORIGIN_LABEL: Record<MaterialOrigin | 'UNKNOWN', string> = {
 
 // Sales choose only reference and colour (16/12/2026): a line without origin
 // takes any origin. Lines saved before may still require one (or a supplier).
+// «2» or «2 × 3,50 m» (pieces shorter than the 6 m profile).
+export function piecesText(quantity: number, lengthMeters?: string | null): string {
+  const count = quantity.toLocaleString('es-CO')
+  if (!lengthMeters) return count
+  return `${count} × ${Number(lengthMeters).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`
+}
+
 export function originText(origin: MaterialOrigin | null): string {
   return origin ? ORIGIN_LABEL[origin] : 'Cualquiera'
 }
@@ -119,6 +126,9 @@ export interface QuoteLine {
   supplierId: string | null
   supplierName: string | null
   quantity: number
+  // Length of each piece in metres; null = whole 6 m profiles
+  // (docs/ventas-por-medida.md).
+  lengthMeters?: string | null
   // ADMIN only: the API removes them for sales.
   pricingMethod?: PricingMethod
   pricingPercent?: string | null
@@ -165,6 +175,7 @@ export interface ManualPriceItem {
   finishCode: string
   finishDescription: string | null
   quantity: number
+  lengthMeters?: string | null
   discountPercent: string
   proposedUnitPrice: string
   enabledUnitPrice: string | null
@@ -599,8 +610,10 @@ export function totalsParts(document: {
 }
 
 // Kind of sale of a quote / order.
-export type SaleType = 'RETAIL' | 'WINDOWS'
-export const SALE_TYPE_LABEL: Record<SaleType, string> = { RETAIL: 'Detal', WINDOWS: 'Ventanería' }
+// «Retal» (OFFCUT): pieces found loose, charged in proportion, never taken
+// from the stock (docs/ventas-por-medida.md).
+export type SaleType = 'RETAIL' | 'WINDOWS' | 'OFFCUT'
+export const SALE_TYPE_LABEL: Record<SaleType, string> = { RETAIL: 'Detal', WINDOWS: 'Ventanería', OFFCUT: 'Retal' }
 
 // Whether a quote / order charges labour (assembly or installation).
 export const hasLabour = (document: { assemblyAmount?: string; installationAmount?: string }) =>

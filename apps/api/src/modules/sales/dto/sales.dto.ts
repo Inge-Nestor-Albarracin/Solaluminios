@@ -145,6 +145,12 @@ export class QuoteLineDto {
   @Max(1000000)
   quantity!: number;
 
+  // Length of each piece in metres when less than the whole 6 m profile
+  // (docs/ventas-por-medida.md). Absent or 6: whole profiles.
+  @IsOptional()
+  @Matches(DECIMAL_PATTERN, { message: `lengthMeters ${DECIMAL_MESSAGE}` })
+  lengthMeters?: string;
+
   // No cost or profit fields: the line takes the sale price enabled by ADMIN
   // for its reference, finish and origin, unless the seller sets a manual
   // price, which needs an administrator's authorisation (any extra field is
@@ -206,9 +212,10 @@ export class SaveQuoteDto {
   @MaxLength(300)
   paymentTerms?: string;
 
-  // «Detal» (RETAIL, default) or «Ventanería» (WINDOWS).
+  // «Detal» (RETAIL, default), «Ventanería» (WINDOWS) or «Retal» (OFFCUT:
+  // pieces found loose, no stock; docs/ventas-por-medida.md).
   @IsOptional()
-  @IsEnum(SaleType, { message: 'La modalidad es Detal (RETAIL) o Ventanería (WINDOWS)' })
+  @IsEnum(SaleType, { message: 'La modalidad es Detal (RETAIL), Ventanería (WINDOWS) o Retal (OFFCUT)' })
   saleType?: SaleType;
 
   // Ventanería only: assembly in the workshop and installation, whole

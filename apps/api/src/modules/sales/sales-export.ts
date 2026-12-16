@@ -20,6 +20,8 @@ export interface ExportLine {
   origin: string;
   supplierName: string | null;
   quantity: number;
+  // Length of each piece (null/absent: whole 6 m profiles).
+  lengthMeters?: Amount | null;
   unitPrice: Amount;
   discountPercent: Amount;
   lineSubtotal: Amount;
@@ -195,8 +197,9 @@ const LINE_COLUMNS: Column[] = [
   { header: 'Descripción del color', key: 'finishDescription', width: 18 },
   { header: 'Origen', key: 'origin', width: 10 },
   { header: 'Proveedor', key: 'supplierName', width: 20 },
-  { header: 'Cantidad (perfiles)', key: 'quantity', width: 11 },
-  { header: 'Precio unitario', key: 'unitPrice', width: 15, style: { numFmt: MONEY } },
+  { header: 'Cantidad (piezas)', key: 'quantity', width: 11 },
+  { header: 'Medida (m)', key: 'lengthMeters', width: 10 },
+  { header: 'Precio del perfil de 6 m', key: 'unitPrice', width: 15, style: { numFmt: MONEY } },
   { header: 'Precio manual', key: 'manualPrice', width: 9 },
   { header: 'Descuento del renglón', key: 'discountPercent', width: 11, style: { numFmt: PERCENT } },
   { header: 'Valor antes de descuentos', key: 'lineSubtotal', width: 17, style: { numFmt: MONEY } },
@@ -286,6 +289,7 @@ export async function renderSalesExport(data: SalesExportData): Promise<Buffer> 
         origin: line.origin,
         supplierName: line.supplierName ?? '',
         quantity: line.quantity,
+        lengthMeters: line.lengthMeters ? num(line.lengthMeters) : 6,
         unitPrice: num(line.unitPrice),
         manualPrice: line.manualPrice ? 'Sí' : 'No',
         discountPercent: num(line.discountPercent),

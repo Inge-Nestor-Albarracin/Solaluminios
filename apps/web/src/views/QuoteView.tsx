@@ -7,6 +7,7 @@ import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import {
   DISCOUNT_REQUEST_STATUS_LABEL,
   ORIGIN_LABEL,
+  piecesText,
   restrictionText,
   PAYMENT_METHOD_LABEL,
   PAYMENT_TERMS_HINT,
@@ -49,6 +50,8 @@ type SalePrice = {
   available: boolean
   stockTracked?: boolean
   accessory?: boolean
+  // false: the reference is sold in whole 6 m profiles only (S369, S351).
+  soldByLength?: boolean
   message?: string
   unitPrice?: string
   chips?: { bundles: number; quantity: number }
@@ -62,6 +65,9 @@ interface LineDraft {
   origin: MaterialOrigin | null
   supplierId: string
   quantity: string
+  // Length of each piece in metres; '' = whole 6 m profiles (the default:
+  // sellers type nothing; docs/ventas-por-medida.md).
+  lengthMeters: string
   discountPercent: string
   taxRatePercent: string
   // Manual price (always possible; authorised by an administrator).
@@ -79,6 +85,7 @@ const newLine = (): LineDraft => ({
   origin: null,
   supplierId: '',
   quantity: '',
+  lengthMeters: '',
   discountPercent: '0',
   taxRatePercent: '19',
   manual: false,
@@ -91,6 +98,31 @@ const decimal = (value: string) => value.trim().replace(',', '.')
 // Cents as people type them here: «3453» or «3453,11» (read back by parseMoney).
 const typedPesos = (cents: number) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2).replace('.', ','))
 const DECIMAL = /^\d{1,12}(\.\d{1,6})?$/
+
+// Pieces shorter than the 6 m profile (docs/ventas-por-medida.md): '' or 6 =
+// whole profiles (null); undefined = not a valid length (0,01 to 6 m, up to
+// centimetres). Same rules as the API.
+const LENGTH = /^\d(\.\d{1,2})?$/
+const MIN_LENGTH: Record<SaleType, number> = { RETAIL: 3, WINDOWS: 1, OFFCUT: 0.01 }
+function pieceLength(line: LineDraft): number | null | undefined {
+  const value = decimal(line.lengthMeters)
+  if (!value) return null
+  if (!LENGTH.test(value)) return undefined
+  const length = Number(value)
+  if (length <= 0 || length > 6) return undefined
+  return length === 6 ? null : length
+}
+function lengthError(line: LineDraft, saleType: SaleType): string | null {
+  const length = pieceLength(line)
+  if (length === undefined) return 'Escribe la medida en metros, hasta 6 y con máximo 2 decimales (p. ej. 3,5).'
+  // Retal sells pieces only: the length is required (less than 6 m).
+  if (saleType === 'OFFCUT' && length === null) return 'En Retal escribe la medida del pedazo (menos de 6 m).'
+  if (length !== null && length < MIN_LENGTH[saleType]) return `En ${SALE_TYPE_LABEL[saleType]} la medida mínima es ${MIN_LENGTH[saleType]} m.`
+  return null
+}
+// Cents of one piece: the profile's price in proportion to its length.
+const pieceCents = (unitPrice: string, length: number | null) => Math.round((Number(unitPrice) * 100 * (length ?? 6)) / 6)
+const metres = (length: number) => length.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 // Manual price: pesos with up to 2 decimals (the API's rule).
 const MANUAL_PRICE = /^\d{1,12}(\.\d{1,2})?$/
 // The manual price is typed and shown WITH the line's sale VAT included; the
@@ -186,13 +218,14 @@ function linePrice(line: LineDraft, enabled: string | null): string | null {
 
 // What an administrator authorised on a manual line (same fields as the
 // API): if any changes, the authorisation is lost.
-function manualKey(line: { referenceId: string; finishId: string; origin: string | null; supplierId: string | null; quantity: number; unitPrice: string; discountPercent: string; priceReason: string; estimatedCost: string }) {
+function manualKey(line: { referenceId: string; finishId: string; origin: string | null; supplierId: string | null; quantity: number; lengthMeters: string; unitPrice: string; discountPercent: string; priceReason: string; estimatedCost: string }) {
   return JSON.stringify([
     line.referenceId,
     line.finishId,
     line.origin,
     line.supplierId || null,
     line.quantity,
+    line.lengthMeters,
     Number(line.unitPrice).toFixed(2),
     Number(line.discountPercent || '0').toFixed(4),
     line.priceReason.trim(),
@@ -206,6 +239,7 @@ const draftKey = (line: LineDraft) =>
     origin: line.origin,
     supplierId: line.supplierId,
     quantity: Number(line.quantity),
+    lengthMeters: pieceLength(line)?.toFixed(2) ?? '6',
     unitPrice: linePrice(line, null) ?? '',
     discountPercent: decimal(line.discountPercent || '0'),
     priceReason: line.priceReason,
@@ -218,6 +252,7 @@ const savedKey = (line: QuoteLine) =>
     origin: line.origin,
     supplierId: line.supplierId,
     quantity: line.quantity,
+    lengthMeters: line.lengthMeters ? Number(line.lengthMeters).toFixed(2) : '6',
     unitPrice: line.unitPrice,
     discountPercent: line.discountPercent,
     priceReason: line.priceReason ?? '',
@@ -246,8 +281,9 @@ function lineAmounts(line: LineDraft, unitPrice: string | null): Amounts | null 
   const quantity = Number(line.quantity)
   const discount = decimal(line.discountPercent || '0')
   const tax = decimal(line.taxRatePercent)
-  if (!unitPrice || !Number.isInteger(quantity) || quantity < 1 || !DECIMAL.test(discount) || !DECIMAL.test(tax)) return null
-  const cents = Math.round(Number(unitPrice) * 100) * quantity
+  const length = pieceLength(line)
+  if (!unitPrice || length === undefined || !Number.isInteger(quantity) || quantity < 1 || !DECIMAL.test(discount) || !DECIMAL.test(tax)) return null
+  const cents = pieceCents(unitPrice, length) * quantity
   const discountCents = percentOfCents(cents, discount)
   const taxCents = percentOfCents(cents - discountCents, tax)
   return { subtotal: cents / 100, discount: discountCents / 100, tax: taxCents / 100, total: (cents - discountCents + taxCents) / 100, taxRate: Number(tax) }
@@ -404,7 +440,10 @@ function ManualPriceRequest({ quote, pending, onChanged }: { quote: Quote; pendi
             {items.map((item) => (
               <tr key={item.lineNo}>
                 <td data-label="#">{item.lineNo}</td>
-                <td data-label="Material">{item.referenceCode} · {item.finishDescription ?? item.finishCode}</td>
+                <td data-label="Material">
+                  {item.referenceCode} · {item.finishDescription ?? item.finishCode}
+                  {item.lengthMeters ? <span className="cell-sub"> Piezas de {metres(Number(item.lengthMeters))} m (precios por perfil de 6 m)</span> : null}
+                </td>
                 <td className="num" data-label="Perfiles">{item.quantity}</td>
                 <td className="num" data-label="Propuesto (con IVA)">
                   {withTax(item.lineNo, item.proposedUnitPrice)}
@@ -536,12 +575,15 @@ function LineEditor({
   authorisedBy,
   discountAuthorisation,
   myBranch,
+  saleType,
   onChange,
   onPrice,
   onRemove,
 }: {
   line: LineDraft
   index: number
+  // Detal or Ventanería: the minimum length of a piece depends on it.
+  saleType: SaleType
   suppliers: Supplier[]
   // The seller's branch (where an order is normally reserved, in all its
   // warehouses and stores; docs/ventas-por-sucursal.md), if any.
@@ -608,7 +650,16 @@ function LineEditor({
   // Kept from a saved quote (the API still accepts it); not chosen by sales.
   const requiredSupplier = line.supplierId ? suppliers.find((s) => s.id === line.supplierId)?.name ?? 'proveedor exigido' : null
   const vatPercent = Number(decimal(line.taxRatePercent))
-  const unitWithVat = unitPrice && DECIMAL.test(decimal(line.taxRatePercent)) ? Math.round(Number(unitPrice) * (100 + vatPercent)) / 100 : null
+  // Shorter pieces (docs/ventas-por-medida.md): profiles of a reference sold
+  // by metres; the price shown is that of each piece.
+  const byLength = !accessory && priceData?.soldByLength !== false
+  // Retal: pieces found loose; no stock is shown nor reserved.
+  const retal = saleType === 'OFFCUT'
+  const length = pieceLength(line)
+  const lengthErr = byLength ? lengthError(line, saleType) : null
+  const wholeOnly = Boolean(referenceId && finishId && priceData && !accessory && priceData.soldByLength === false && length)
+  const pieceUnit = unitPrice && length !== undefined ? pieceCents(unitPrice, length) / 100 : null
+  const unitWithVat = pieceUnit !== null && DECIMAL.test(decimal(line.taxRatePercent)) ? Math.round(pieceUnit * (100 + vatPercent)) / 100 : null
   const amounts = lineAmounts(line, unitPrice)
 
   return (
@@ -619,13 +670,26 @@ function LineEditor({
         <CatalogSelectors
           mode="form"
           searchFamily
-          accessories={user?.role === 'ACCESSORIES' ? 'only' : 'include'}
+          accessories={user?.role === 'ACCESSORIES' ? 'only' : saleType === 'OFFCUT' ? 'exclude' : 'include'}
           value={line.catalog}
           onChange={(catalog) => set({ catalog })}
         />
-        <Field label={accessory ? 'Unidades' : 'Perfiles'}>
+        <Field label={accessory ? 'Unidades' : retal ? 'Pedazos' : length ? 'Piezas' : 'Perfiles'}>
           <input type="number" inputMode="numeric" min={1} value={line.quantity} onChange={(e) => set({ quantity: e.target.value })} />
         </Field>
+        {byLength ? (
+          <Field
+            label="Medida por pieza (m)"
+            hint={
+              saleType === 'OFFCUT'
+                ? 'Medida del pedazo de retal, menos de 6 m.'
+                : `Déjalo vacío para perfiles completos de 6 m. Si lleva menos, escribe la medida (mínimo ${MIN_LENGTH[saleType]} m en ${SALE_TYPE_LABEL[saleType]}).`
+            }
+          >
+            <input inputMode="decimal" placeholder={saleType === 'OFFCUT' ? 'Ej. 1,5' : '6 (perfil completo)'} value={line.lengthMeters} onChange={(e) => set({ lengthMeters: e.target.value })} />
+            {lengthErr ? <span className="field-error">{lengthErr}</span> : null}
+          </Field>
+        ) : null}
         <Field
           label={untracked ? 'Precio de lista sin IVA' : 'Precio habilitado sin IVA'}
           hint={
@@ -656,7 +720,7 @@ function LineEditor({
         <div className="manual-price">
           <div className="form-grid">
             <Field
-              label={`Precio manual con IVA incluido (por ${accessory ? 'unidad' : 'perfil'})`}
+              label={`Precio manual con IVA incluido (por ${accessory ? 'unidad' : 'perfil de 6 m'})`}
               hint={
                 linePrice(line, null)
                   ? `Sin IVA: ${formatMoney(linePrice(line, null)!)} (IVA ${line.taxRatePercent} %).`
@@ -698,7 +762,7 @@ function LineEditor({
             marcar la referencia «Se inventaría» y vuelve a guardar la cotización.
           </span>
         ) : null}
-        {availability.data && !untracked ? (
+        {availability.data && !untracked && !retal ? (
           <span>
             Disponible{line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}{line.supplierId ? ' de ese proveedor' : ''}
             {myPlace ? ` en ${myPlace.name} (tu sucursal)` : accessory ? ' en las canastas' : ''}: <strong>{available.toLocaleString('es-CO')}</strong> {units}
@@ -706,8 +770,8 @@ function LineEditor({
             {!myPlace && elsewhere.length > 0 ? ` (${elsewhereText})` : ''}
           </span>
         ) : null}
-        {availability.data && !untracked && myPlace && elsewhere.length > 0 ? <span>En otras sucursales: {elsewhereText}</span> : null}
-        {availability.data && !untracked && shortHere && myPlace ? (
+        {availability.data && !untracked && !retal && myPlace && elsewhere.length > 0 ? <span>En otras sucursales: {elsewhereText}</span> : null}
+        {availability.data && !untracked && !retal && shortHere && myPlace ? (
           <span className="stock-warning">
             En {myPlace.name} no alcanza para {shortHere.toLocaleString('es-CO')} perfiles.{' '}
             {elsewhere.length > 0
@@ -724,9 +788,27 @@ function LineEditor({
           </span>
         ) : null}
         {requiredSupplier ? <span>Proveedor exigido: {requiredSupplier}</span> : null}
+        {retal && referenceId && finishId ? (
+          <span>
+            <span className="badge badge-muted">Retal</span> No se reserva ni descuenta inventario: bodega entrega el pedazo y lo marca como entregado.
+          </span>
+        ) : null}
+        {wholeOnly ? (
+          <span className="stock-warning">
+            Esta referencia se vende solo en perfiles completos de 6 m.{' '}
+            <button type="button" className="text-button" onClick={() => set({ lengthMeters: '' })}>
+              Vender perfiles completos
+            </button>
+          </span>
+        ) : null}
+        {length && pieceUnit !== null ? (
+          <span>
+            Cada pieza de {metres(length)} m vale el {(Math.round((length / 6) * 1000) / 10).toLocaleString('es-CO')} % del perfil: <strong>{formatMoney(pieceUnit)}</strong> sin IVA
+          </span>
+        ) : null}
         {unitWithVat !== null ? (
           <span>
-            Precio unitario con IVA de venta: <strong>{formatMoney(unitWithVat)}</strong>
+            {length ? `Precio de cada pieza con IVA de venta: ` : 'Precio unitario con IVA de venta: '}<strong>{formatMoney(unitWithVat)}</strong>
           </span>
         ) : null}
         {amounts ? (
@@ -789,6 +871,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           origin: line.origin,
           supplierId: line.supplierId ?? '',
           quantity: String(line.quantity),
+          lengthMeters: line.lengthMeters ? String(Number(line.lengthMeters)).replace('.', ',') : '',
           discountPercent: line.discountPercent,
           taxRatePercent: line.taxRatePercent,
           manual: line.manualPrice,
@@ -914,6 +997,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   const unpricedLine = lines.findIndex((line) => line.catalog.referenceId && line.catalog.finishId && !line.manual && !prices[line.key])
   const discountApprovals = discountAuthorisations(quote?.lines ?? [], lines)
   const discountsValid = lines.every((line) => lineDiscountError(line, isAdmin, discountApprovals[line.key]) === null)
+  const lengthsValid = lines.every((line) => lengthError(line, saleType) === null)
   // Unauthorised manual lines as drafted vs. as saved (what an open request
   // covers): a difference means a new request (and losing the open one).
   const draftUnauthorised = lines
@@ -981,6 +1065,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       ...(line.origin ? { origin: line.origin } : {}),
       ...(line.supplierId ? { supplierId: line.supplierId } : {}),
       quantity: Number(line.quantity),
+      ...(pieceLength(line) ? { lengthMeters: String(pieceLength(line)) } : {}),
       discountPercent: decimal(line.discountPercent || '0'),
       taxRatePercent: decimal(line.taxRatePercent),
       ...(line.manual
@@ -1159,6 +1244,8 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
     ? 'Elige el cliente.'
     : !discountsValid
         ? 'Revisa el descuento de los renglones marcados.'
+        : !lengthsValid
+          ? 'Revisa la medida de los renglones marcados.'
         : !servicesValid
           ? 'Revisa los valores de ensamble e instalación.'
         : !globalValid
@@ -1217,7 +1304,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       <section className="card">
         <fieldset className="sale-type" disabled={!editable}>
           <legend>Modalidad</legend>
-          {(['RETAIL', 'WINDOWS'] as const).map((type) => (
+          {(['RETAIL', 'WINDOWS', 'OFFCUT'] as const).map((type) => (
             <label key={type} className={saleType === type ? 'sale-type-option selected' : 'sale-type-option'}>
               <input
                 type="radio"
@@ -1226,10 +1313,10 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                 onChange={() => {
                   setSaleType(type)
                   setDirty(true)
-                  if (type === 'RETAIL' && (assembly.trim() || installation.trim())) {
+                  if (type !== 'WINDOWS' && (assembly.trim() || installation.trim())) {
                     const shown = (text: string) => (serviceValue(text) !== null ? formatMoney(Number(serviceValue(text))) : text.trim())
                     const removed = [assembly.trim() ? `ensamble (${shown(assembly)})` : null, installation.trim() ? `instalación (${shown(installation)})` : null].filter(Boolean).join(' e ')
-                    setLabourCleared(`Se quitó ${removed}: en Detal no se cobra mano de obra.`)
+                    setLabourCleared(`Se quitó ${removed}: en ${SALE_TYPE_LABEL[type]} no se cobra mano de obra.`)
                     setAssembly('')
                     setInstallation('')
                   } else {
@@ -1239,7 +1326,13 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
               />
               <span>
                 <strong>{SALE_TYPE_LABEL[type]}</strong>
-                <small>{type === 'RETAIL' ? 'Materiales y accesorios.' : 'Materiales y accesorios, con ensamble e instalación si se cobran.'}</small>
+                <small>
+                  {type === 'RETAIL'
+                    ? 'Materiales y accesorios.'
+                    : type === 'WINDOWS'
+                      ? 'Materiales y accesorios, con ensamble e instalación si se cobran.'
+                      : 'Pedazos encontrados sueltos: precio proporcional a la medida; no descuenta inventario.'}
+                </small>
               </span>
             </label>
           ))}
@@ -1325,6 +1418,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
               authorisedBy={authorisedBy[line.key]}
               discountAuthorisation={discountApprovals[line.key]}
               myBranch={myBranch}
+              saleType={saleType}
               onChange={(next) => update(index, next)}
               onPrice={(price) => setPrices((current) => (current[line.key] === price ? current : { ...current, [line.key]: price }))}
               onRemove={lines.length > 1 ? () => { setDirty(true); setLines((current) => current.filter((_, i) => i !== index)) } : null}
@@ -1443,7 +1537,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                       {line.referenceCode} · {line.finishDescription ?? line.finishCode}
                       {restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
                     </td>
-                    <td className="num" data-label="Perfiles">{line.quantity}</td>
+                    <td className="num" data-label="Perfiles">{piecesText(line.quantity, line.lengthMeters)}</td>
                     <td data-label="Precio">
                       {line.manualPrice ? (
                         <>
@@ -1459,7 +1553,12 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                         </>
                       )}
                     </td>
-                    <td className="num" data-label="Unitario">{formatMoney(line.unitPrice)}</td>
+                    <td className="num" data-label="Unitario">
+                      {formatMoney(line.unitPrice)}
+                      {line.lengthMeters ? (
+                        <span className="cell-sub"> por perfil de 6 m · pieza {formatMoney(pieceCents(line.unitPrice, Number(line.lengthMeters)) / 100)}</span>
+                      ) : null}
+                    </td>
                     <td className="num" data-label="Desc.">
                       {formatMoney(line.discountAmount)}
                       {line.discountApprovedBy ? <span className="cell-sub"> {formatPercent(Number(line.discountPercent))} autorizado por {line.discountApprovedBy.name}</span> : null}

@@ -191,6 +191,10 @@ model Reference {
   // characters that name this reference in the EPC (e.g. 00E351 for S351).
   // Without one, the EPC code without its leading zeros is the reference code.
   epcCode      String?  @unique
+  // Sold by metres: a sale may take a piece shorter than the 6 m profile
+  // (minimum 3 m in Detal, 1 m in Ventanería). Off for S369 and S351, sold
+  // whole only (user, 16/12/2026; docs/ventas-por-medida.md).
+  soldByLength Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -958,11 +962,15 @@ enum PricingMethod {
   PRICE_LIST
 }
 
-// Kind of sale of a quote / order: «Detal» (materials) or «Ventanería»
-// (materials plus, optionally, assembly and installation services).
+// Kind of sale of a quote / order: «Detal» (materials), «Ventanería»
+// (materials plus, optionally, assembly and installation services) or
+// «Retal» (OFFCUT: pieces found loose, shorter than 6 m, charged in
+// proportion; never reserved nor taken from the stock: the warehouse marks
+// their delivery; docs/ventas-por-medida.md).
 enum SaleType {
   RETAIL
   WINDOWS
+  OFFCUT
 }
 
 // How the customer pays a quote / order (agreed terms, not a payment record).
@@ -1142,6 +1150,11 @@ model QuoteLine {
   origin               MaterialOrigin?
   supplierId           String?
   quantity             Int
+  // Length of each piece in metres (2 decimals). null = the whole profile of
+  // 6 m (the default; sellers type nothing). Shorter pieces are charged in
+  // proportion (price × length ÷ 6) and still take a whole profile from the
+  // stock (docs/ventas-por-medida.md). CHECK 0 < length < 6.
+  lengthMeters         Decimal?       @db.Decimal(4, 2)
   pricingMethod        PricingMethod
   pricingPercent       Decimal?       @db.Decimal(9, 4)
   costBasis            Decimal?       @db.Decimal(18, 6)
@@ -1301,6 +1314,11 @@ model SalesOrderLine {
   origin               MaterialOrigin?
   supplierId           String?
   quantity             Int
+  // Length of each piece in metres (2 decimals). null = the whole profile of
+  // 6 m (the default; sellers type nothing). Shorter pieces are charged in
+  // proportion (price × length ÷ 6) and still take a whole profile from the
+  // stock (docs/ventas-por-medida.md). CHECK 0 < length < 6.
+  lengthMeters         Decimal?       @db.Decimal(4, 2)
   unitPrice            Decimal        @db.Decimal(18, 2)
   discountPercent      Decimal        @db.Decimal(9, 4)
   taxRatePercent       Decimal        @db.Decimal(9, 4)

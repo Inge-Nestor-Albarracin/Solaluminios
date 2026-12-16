@@ -9,6 +9,7 @@ import {
   ORDER_STATUS_LABEL,
   ORIGIN_LABEL,
   leavesFrom,
+  piecesText,
   restrictionText,
   PAYMENT_STATUS_LABEL,
   formatMoney,
@@ -175,7 +176,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
       <PageHeader
         eyebrow="Ventas · Orden"
         title={data.number}
-        description={`${data.customerName} · ${ORDER_STATUS_LABEL[data.status]}${data.inventoryLocation ? ` · sale de la ${leavesFrom(data.inventoryLocation)}` : ''}`}
+        description={`${data.customerName} · ${data.saleType === 'OFFCUT' && data.status === 'CONFIRMED' ? 'Confirmada (por entregar)' : ORDER_STATUS_LABEL[data.status]}${data.inventoryLocation ? ` · sale de la ${leavesFrom(data.inventoryLocation)}` : ''}`}
         actions={
           <>
             <DownloadPdfButton path={`/sales-orders/${encodeURIComponent(data.id)}/pdf`} fallbackName={data.number} />
@@ -251,7 +252,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                     {line.stockTracked ? null : (
                       <span className="cell-sub">
                         {' '}
-                        <span className="badge badge-muted">Sin inventario</span>{' '}
+                        <span className="badge badge-muted">{data.saleType === 'OFFCUT' ? 'Retal' : 'Sin inventario'}</span>{' '}
                         {line.deliveredBy
                           ? `Entregado por ${line.deliveredBy.name}${line.deliveredAt ? ` · ${formatDateTime(line.deliveredAt)}` : ''}`
                           : data.status === 'CANCELLED'
@@ -262,7 +263,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                       </span>
                     )}
                   </td>
-                  <td className="num" data-label="Pedido">{line.quantity}</td>
+                  <td className="num" data-label="Pedido">{piecesText(line.quantity, line.lengthMeters)}</td>
                   <td className="num" data-label="Reservado">{line.reservedQuantity}</td>
                   <td className="num" data-label="En despachos">{line.authorisedQuantity}</td>
                   <td className="num" data-label="Entregado">{line.dispatchedQuantity}</td>
@@ -294,7 +295,9 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
         <section className="card">
           <h2 className="subtitle">Confirmar y reservar</h2>
           <p className="field-hint">
-            {data.lines.every((line) => !line.stockTracked)
+            {data.saleType === 'OFFCUT'
+              ? 'Venta de retal: elige la sucursal. No se reserva ni descuenta inventario; a bodega de esa sucursal le llega la tarea de entregar los pedazos.'
+              : data.lines.every((line) => !line.stockTracked)
               ? 'Todos los renglones se venden sin inventario: no se reserva nada y a bodega de la sucursal elegida le llega la tarea de entregarlos.'
               : `Elige la sucursal: se reserva la cantidad completa de cada renglón en sus bodegas y almacenes, o nada, y el sistema indica de dónde sacar cada paquete. Si falta material, la orden queda pendiente de abastecimiento.${
                   data.lines.some((line) => !line.stockTracked)

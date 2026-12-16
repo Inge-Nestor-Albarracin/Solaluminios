@@ -259,7 +259,7 @@ export class DispatchService {
             seen.add(line.id);
             // Sold without inventory: the warehouse marks it delivered (task).
             if (!line.stockTracked) {
-              throw new BadRequestException(`El renglón ${line.lineNo} se vendió sin inventario: no se despacha con chip; se marca como entregado en su tarea`);
+              throw new BadRequestException(`El renglón ${line.lineNo} es retal o se vendió sin inventario: no se despacha con chip; bodega lo marca como entregado en su tarea`);
             }
             const authorised = line.dispatchLines.filter((dl) => dl.dispatch.status !== 'CANCELLED').reduce((total, dl) => total + dl.quantity, 0);
             if (input.quantity > line.quantity - authorised) {

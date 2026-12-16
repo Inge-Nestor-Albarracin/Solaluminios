@@ -15,6 +15,7 @@ import type {
   QuoteLine,
   QuoteRequestKind,
   QuoteStatus,
+  SaleType,
   SalesOrder,
   SalesOrderStatus,
 } from '../../generated/prisma/client.js';
@@ -48,7 +49,10 @@ import type {
 } from './dto/sales.dto.js';
 import {
   GLOBAL_DISCOUNT_MIN,
+  MIN_PIECE_LENGTH_M,
   NO_SERVICES,
+  PROFILE_LENGTH_M,
+  SALE_TYPE_NAME,
   SELLER_GLOBAL_DISCOUNT_LIMIT,
   SELLER_LINE_DISCOUNT_LIMIT,
   documentTotals,
@@ -196,6 +200,7 @@ function manualKey(line: {
   origin: MaterialOrigin | null;
   supplierId: string | null;
   quantity: number;
+  lengthMeters: Decimal | null;
   unitPrice: Decimal;
   discountPercent: Decimal;
   priceReason: string | null;
@@ -207,6 +212,7 @@ function manualKey(line: {
     line.origin,
     line.supplierId ?? null,
     line.quantity,
+    line.lengthMeters ? dec(line.lengthMeters).toFixed(2) : '6',
     dec(line.unitPrice).toFixed(2),
     dec(line.discountPercent).toFixed(4),
     line.priceReason ?? '',
@@ -227,6 +233,8 @@ type ManualPriceItem = {
   origin: MaterialOrigin | null;
   supplierName: string | null;
   quantity: number;
+  // Length of each piece (null = whole 6 m profiles).
+  lengthMeters?: string | null;
   discountPercent: string;
   proposedUnitPrice: string;
   enabledUnitPrice: string | null;
@@ -307,12 +315,41 @@ const slug = (text: string) =>
 // Kind of sale and services of a quote being saved. «Detal» never carries
 // labour: amounts sent with it are refused, not silently dropped, so nothing
 // is charged that the screen does not show.
+// Length of each piece of a line (docs/ventas-por-medida.md): absent or 6 =
+// whole profiles (null). Shorter pieces: profiles only, of a reference sold
+// by metres, at least 3 m in Detal and 1 m in Ventanería, to the centimetre.
+// Retal sells pieces only: the length is required and below 6 m.
+function pieceLength(
+  value: string | undefined,
+  context: { lineNo: number; accessory: boolean; reference: { code: string; soldByLength: boolean }; saleType: SaleType },
+): Decimal | null {
+  const prefix = `Renglón ${context.lineNo}`;
+  if (context.saleType === 'OFFCUT' && (value === undefined || new Decimal(value).greaterThanOrEqualTo(PROFILE_LENGTH_M))) {
+    throw new BadRequestException(`${prefix}: en Retal escribe la medida del pedazo, menos de 6 m`);
+  }
+  if (value === undefined) return null;
+  const length = new Decimal(value);
+  if (length.decimalPlaces() > 2) throw new BadRequestException(`${prefix}: escribe la medida en metros con máximo 2 decimales (centímetros), p. ej. 3,5`);
+  if (length.greaterThan(PROFILE_LENGTH_M)) throw new BadRequestException(`${prefix}: la medida máxima es 6 m (un perfil completo)`);
+  if (length.equals(PROFILE_LENGTH_M)) return null;
+  if (context.accessory) throw new BadRequestException(`${prefix}: los accesorios se venden por unidades, sin medida`);
+  if (!context.reference.soldByLength) {
+    throw new BadRequestException(`${prefix}: la referencia ${context.reference.code} se vende solo en perfiles completos de 6 m`);
+  }
+  const minimum = MIN_PIECE_LENGTH_M[context.saleType];
+  if (length.lessThan(minimum)) {
+    throw new BadRequestException(`${prefix}: en ${SALE_TYPE_NAME[context.saleType]} la medida mínima es ${minimum.toString()} m`);
+  }
+  if (!length.greaterThan(0)) throw new BadRequestException(`${prefix}: la medida debe ser mayor que cero`);
+  return length;
+}
+
 function saleOf(dto: SaveQuoteDto) {
   const saleType = dto.saleType ?? 'RETAIL';
   const assemblyAmount = new Decimal(dto.assemblyAmount ?? '0');
   const installationAmount = new Decimal(dto.installationAmount ?? '0');
-  if (saleType === 'RETAIL' && (assemblyAmount.greaterThan(0) || installationAmount.greaterThan(0))) {
-    throw new BadRequestException('En Detal no se cobran ensamble ni instalación: cambia la modalidad a Ventanería o deja esos valores en 0');
+  if (saleType !== 'WINDOWS' && (assemblyAmount.greaterThan(0) || installationAmount.greaterThan(0))) {
+    throw new BadRequestException(`En ${SALE_TYPE_NAME[saleType]} no se cobran ensamble ni instalación: cambia la modalidad a Ventanería o deja esos valores en 0`);
   }
   return { saleType, assemblyAmount, installationAmount };
 }
@@ -424,10 +461,12 @@ export class SalesService {
     client: Tx | PrismaService,
     selection: { referenceId: string; finishId: string; origin: MaterialOrigin | null; supplierId?: string | null },
   ) {
-    const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { family: { select: { kind: true } } } });
+    const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { soldByLength: true, family: { select: { kind: true } } } });
     const accessory = reference?.family?.kind === 'ACCESSORY';
     const salePrice = await this.enabledPrice(client, selection);
-    return { stockTracked: true, accessory, unitPrice: salePrice?.unitPrice ?? null, salePrice };
+    // Profiles may be sold by metres unless the reference is whole-only.
+    const soldByLength = !accessory && (reference?.soldByLength ?? true);
+    return { stockTracked: true, accessory, soldByLength, unitPrice: salePrice?.unitPrice ?? null, salePrice };
   }
 
   async salePrice(query: SalePriceQueryDto) {
@@ -443,10 +482,11 @@ export class SalesService {
         available: false,
         stockTracked: true,
         accessory: price.accessory,
+        soldByLength: price.soldByLength,
         message: `Administración aún no habilitó un precio de venta para este ${price.accessory ? 'accesorio' : 'perfil'}${origin}. Usa precio manual.`,
       };
     }
-    return { available: true, stockTracked: true, accessory: price.accessory, unitPrice: price.unitPrice.toFixed(2) };
+    return { available: true, stockTracked: true, accessory: price.accessory, soldByLength: price.soldByLength, unitPrice: price.unitPrice.toFixed(2) };
   }
 
   availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
@@ -580,7 +620,7 @@ export class SalesService {
           createdById: user.id,
         },
       });
-      await this.writeQuoteLines(tx, quote.id, dto.lines, this.globalDiscount(dto.globalDiscountPercent), user, [], null);
+      await this.writeQuoteLines(tx, quote.id, dto.lines, this.globalDiscount(dto.globalDiscountPercent), user, [], null, saleOf(dto).saleType);
       return quote.id;
     });
     return this.getQuote(id, user);
@@ -613,7 +653,7 @@ export class SalesService {
           ...saleOf(dto),
         },
       });
-      const lost = await this.writeQuoteLines(tx, id, dto.lines, globalDiscount, user, previous, approval);
+      const lost = await this.writeQuoteLines(tx, id, dto.lines, globalDiscount, user, previous, approval, saleOf(dto).saleType);
       if (lost.length > 0) {
         await audit(tx, {
           entity: 'Quote',
@@ -673,6 +713,7 @@ export class SalesService {
     user: SafeUser,
     previous: QuoteLine[],
     approval: (GlobalApproval & { globalDiscountApprovedById: string | null }) | null,
+    saleType: SaleType,
   ) {
     const rows: Omit<Prisma.QuoteLineUncheckedCreateInput, keyof LineAmounts>[] = [];
     const bases: (LineAmounts & { taxRatePercent: Decimal })[] = [];
@@ -700,6 +741,7 @@ export class SalesService {
       if (!accessory && user.role === 'ACCESSORIES') throw new BadRequestException(`Renglón ${index + 1}: desde Accesorios solo se venden accesorios`);
       const finish = await tx.finish.findUnique({ where: { id: line.finishId } });
       if (!finish?.active) throw new BadRequestException(`Renglón ${index + 1}: el color no existe o está inactivo`);
+      const lengthMeters = pieceLength(line.lengthMeters, { lineNo: index + 1, accessory, reference, saleType });
       let supplierName: string | null = null;
       if (line.supplierId) {
         const supplier = await tx.supplier.findUnique({ where: { id: line.supplierId } });
@@ -745,6 +787,7 @@ export class SalesService {
         origin: line.origin ?? null,
         supplierId: line.supplierId ?? null,
         quantity: line.quantity,
+        lengthMeters,
       };
       let pricing: Pick<
         Prisma.QuoteLineUncheckedCreateInput,
@@ -823,7 +866,7 @@ export class SalesService {
           };
         }
       }
-      bases.push({ ...lineAmounts(line.quantity, unitPrice, discountPercent, taxRatePercent), taxRatePercent });
+      bases.push({ ...lineAmounts(line.quantity, unitPrice, discountPercent, taxRatePercent, lengthMeters), taxRatePercent });
       rows.push({
         ...identity,
         ...pricing,
@@ -878,7 +921,7 @@ export class SalesService {
     const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, select: { globalDiscountPercent: true } });
     const lines = await tx.quoteLine.findMany({ where: { quoteId }, orderBy: { lineNo: 'asc' } });
     const amounts = withGlobalDiscount(
-      lines.map((line) => ({ ...lineAmounts(line.quantity, line.unitPrice, line.discountPercent, line.taxRatePercent), taxRatePercent: line.taxRatePercent })),
+      lines.map((line) => ({ ...lineAmounts(line.quantity, line.unitPrice, line.discountPercent, line.taxRatePercent, line.lengthMeters), taxRatePercent: line.taxRatePercent })),
       quote.globalDiscountPercent,
     );
     for (const [index, line] of lines.entries()) await tx.quoteLine.update({ where: { id: line.id }, data: amounts[index] });
@@ -1201,6 +1244,7 @@ export class SalesService {
             origin: line.origin,
             supplierName: line.supplierName,
             quantity: line.quantity,
+            lengthMeters: line.lengthMeters ? line.lengthMeters.toFixed(2) : null,
             discountPercent: line.discountPercent.toString(),
             proposedUnitPrice: line.unitPrice.toFixed(2),
             enabledUnitPrice: enabled.unitPrice ? enabled.unitPrice.toFixed(2) : null,
@@ -1482,6 +1526,7 @@ export class SalesService {
                 origin: line.origin,
                 supplierId: line.supplierId,
                 quantity: line.quantity,
+                lengthMeters: line.lengthMeters,
                 unitPrice: line.unitPrice,
                 discountPercent: line.discountPercent,
                 taxRatePercent: line.taxRatePercent,
@@ -1501,7 +1546,9 @@ export class SalesService {
                 manualApprovedById: line.pricingMethod === 'MANUAL' ? line.manualApprovedById : null,
                 discountApprovedById: line.discountApprovedById,
                 discountApprovedAt: line.discountApprovedAt,
-                stockTracked: true,
+                // Retal: pieces found loose, never reserved nor taken from
+                // the stock; the warehouse marks their delivery.
+                stockTracked: quote.saleType !== 'OFFCUT',
                 listPriceId: line.listPriceId,
               })),
             },
@@ -1716,7 +1763,7 @@ export class SalesService {
         convertedBy: order.convertedBy?.name ?? null,
         customerName: order.customerName,
         customerTaxId: order.customer.taxId,
-        saleType: order.saleType === 'WINDOWS' ? 'Ventanería' : 'Detal',
+        saleType: SALE_TYPE_NAME[order.saleType],
         paymentMethod: order.paymentMethod ? PAYMENT_METHOD_LABEL[order.paymentMethod] : null,
         paymentTerms: order.paymentTerms,
         status: ORDER_STATUS[order.status],

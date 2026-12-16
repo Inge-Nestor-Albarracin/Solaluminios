@@ -37,6 +37,12 @@ export class UpdateReferenceDto {
   @IsBoolean()
   stockTracked?: boolean;
 
+  // Sold by metres (pieces shorter than the 6 m profile); false: whole
+  // profiles only, as S369 and S351 (docs/ventas-por-medida.md).
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  soldByLength?: boolean;
+
   // Omitted: keeps the family. null: removes it. ID: sets it.
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,

@@ -1,5 +1,10 @@
 # Solaluminios: contexto del proyecto
 
+> **Actualización 16/12/2026:** este archivo describe el estado al 20/11/2026.
+> El estado vigente, la forma de trabajar con el usuario y la línea gráfica
+> están en `docs/estado-proyecto.md`; la tarea siguiente en
+> `docs/next-task.md`. Donde choquen, manda `estado-proyecto.md`.
+
 Estado al **20 de noviembre de 2026**. Este archivo reemplaza la versión del
 13/10/2026 y es el que se debe leer primero, como indica `AGENTS.md`.
 

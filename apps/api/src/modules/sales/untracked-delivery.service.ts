@@ -1,7 +1,9 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, setLockTimeout, type Tx } from '../../shared/db.js';
+import type { SaleType } from '../../generated/prisma/client.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { sameScopeAs } from '../locations/branch-scope.js';
 import { enqueue } from '../notifications/outbox.js';
 import { completeOrderIfDelivered } from './order-completion.js';
 
@@ -13,13 +15,15 @@ const DELIVERY_HOURS = 24;
 // confirmed, a warehouse user of its location (in turn) gets a task listing
 // them; marking it delivered records who and when, and completes the order
 // if nothing else is pending. No stock moves: that material was never in the
-// inventory.
+// inventory. «Retal» (docs/ventas-por-medida.md) uses the same delivery:
+// pieces found loose, never in the stock.
 @Injectable()
 export class UntrackedDeliveryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Active WAREHOUSE user of the location, in turn after the last delivery
-  // task there. Without one: any active WAREHOUSE user in turn, then the
+  // Active WAREHOUSE user of the location's branch (any of its warehouses
+  // and stores, docs/ventas-por-sucursal.md), in turn after the last
+  // delivery task there. Without one: any active WAREHOUSE user in turn, then the
   // oldest active administrator, so the delivery is never lost.
   private async assignee(tx: Tx, inventoryLocationId: string): Promise<{ id: string; note: string | null }> {
     const inTurn = async (users: { id: string }[]) => {
@@ -32,10 +36,10 @@ export class UntrackedDeliveryService {
       return users[(index + 1) % users.length].id;
     };
     const order = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
-    const local = await tx.user.findMany({ where: { active: true, role: 'WAREHOUSE', defaultInventoryLocationId: inventoryLocationId }, select: { id: true }, orderBy: order });
+    const local = await tx.user.findMany({ where: { active: true, role: 'WAREHOUSE', defaultInventoryLocation: sameScopeAs(inventoryLocationId) }, select: { id: true }, orderBy: order });
     if (local.length > 0) return { id: await inTurn(local), note: null };
     const anyWarehouse = await tx.user.findMany({ where: { active: true, role: 'WAREHOUSE' }, select: { id: true }, orderBy: order });
-    if (anyWarehouse.length > 0) return { id: await inTurn(anyWarehouse), note: 'No hay un usuario de bodega en esa ubicación: la recibe otro de bodega.' };
+    if (anyWarehouse.length > 0) return { id: await inTurn(anyWarehouse), note: 'No hay un usuario de bodega en esa sucursal: la recibe otro de bodega.' };
     const admin = await tx.user.findFirst({ where: { active: true, role: 'ADMIN' }, select: { id: true }, orderBy: order });
     if (!admin) throw new ConflictException('No hay un usuario de bodega ni un administrador activo para entregar la venta sin inventario');
     return { id: admin.id, note: 'No hay un usuario de bodega activo: la recibe un administrador.' };
@@ -44,11 +48,11 @@ export class UntrackedDeliveryService {
   // Called when the order is confirmed (its location chosen): opens the
   // delivery task if lines sold without inventory wait to be delivered and
   // no task is open. The caller holds the order's lock.
-  async openTask(tx: Tx, order: { id: string; number: string; customerName: string }, inventoryLocationId: string, user: SafeUser) {
+  async openTask(tx: Tx, order: { id: string; number: string; customerName: string; saleType?: SaleType }, inventoryLocationId: string, user: SafeUser) {
     const lines = await tx.salesOrderLine.findMany({
       where: { salesOrderId: order.id, stockTracked: false, deliveredAt: null },
       orderBy: { lineNo: 'asc' },
-      select: { lineNo: true, referenceCode: true, referenceDescription: true, finishCode: true, finishDescription: true, quantity: true },
+      select: { lineNo: true, referenceCode: true, referenceDescription: true, finishCode: true, finishDescription: true, quantity: true, lengthMeters: true },
     });
     if (lines.length === 0) return;
     const existing = await tx.task.findUnique({ where: { salesOrderId_kind: { salesOrderId: order.id, kind: 'UNTRACKED_DELIVERY' } } });
@@ -57,12 +61,19 @@ export class UntrackedDeliveryService {
     const location = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: inventoryLocationId }, select: { name: true } });
     const now = new Date();
     const detail = lines
-      .map((line) => `Renglón ${line.lineNo}: ${line.quantity} × ${line.referenceCode}${line.referenceDescription ? ` ${line.referenceDescription}` : ''} · ${line.finishDescription ?? line.finishCode}`)
+      .map(
+        (line) =>
+          `Renglón ${line.lineNo}: ${line.quantity} × ${line.referenceCode}${line.referenceDescription ? ` ${line.referenceDescription}` : ''} · ${line.finishDescription ?? line.finishCode}` +
+          (line.lengthMeters ? ` · pedazos de ${line.lengthMeters.toFixed(2).replace('.', ',')} m` : ''),
+      )
       .join('\n');
+    const offcut = order.saleType === 'OFFCUT';
     const data = {
-      title: `Entregar venta sin inventario · ${order.number}`,
+      title: offcut ? `Entregar retal · ${order.number}` : `Entregar venta sin inventario · ${order.number}`,
       description:
-        `${order.customerName} · ${location.name}. Material vendido sin inventario (no se escanea): entrégalo y márcalo como entregado.\n${detail}` +
+        (offcut
+          ? `${order.customerName} · ${location.name}. Pedazos de retal (no están en el inventario, no se escanean): entrégalos y márcalos como entregados.\n${detail}`
+          : `${order.customerName} · ${location.name}. Material vendido sin inventario (no se escanea): entrégalo y márcalo como entregado.\n${detail}`) +
         (assignee.note ? `\n(${assignee.note})` : ''),
       dueAt: new Date(now.getTime() + DELIVERY_HOURS * 3_600_000),
       assigneeId: assignee.id,

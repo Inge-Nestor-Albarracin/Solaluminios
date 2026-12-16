@@ -21,6 +21,7 @@ interface Editing {
   familyHint: string
   supplierCode: string
   brand: string
+  soldByLength: boolean
 }
 
 // References (profiles): create, edit description/family, activate/deactivate.
@@ -80,6 +81,7 @@ export function ReferencesAdmin() {
     if ((current?.supplierCode ?? null) !== supplierCode) body.supplierCode = supplierCode
     const brand = editing.brand.trim() || null
     if ((current?.brand ?? null) !== brand) body.brand = brand
+    if ((current?.soldByLength ?? true) !== editing.soldByLength) body.soldByLength = editing.soldByLength
     if (Object.keys(body).length === 1) {
       setEditing(null)
       return
@@ -160,6 +162,7 @@ export function ReferencesAdmin() {
                   <th>Descripción</th>
                   <th>Familia</th>
                   <th>Estado</th>
+                  <th>Venta por metros</th>
                   <th>
                     <span className="sr-only">Acciones</span>
                   </th>
@@ -266,6 +269,26 @@ export function ReferencesAdmin() {
                           {reference.active ? 'Activa' : 'Inactiva'}
                         </span>
                       </td>
+                      {/* Profiles: a sale may take pieces shorter than 6 m
+                          (docs/ventas-por-medida.md) unless sold whole only. */}
+                      <td data-label="Venta por metros">
+                        {accessory ? (
+                          <span className="muted">No aplica</span>
+                        ) : isEditing ? (
+                          <label className="check">
+                            <input
+                              type="checkbox"
+                              checked={editing.soldByLength}
+                              onChange={(e) => setEditing({ ...editing, soldByLength: e.target.checked })}
+                            />{' '}
+                            Se vende por metros
+                          </label>
+                        ) : reference.soldByLength === false ? (
+                          <span className="badge badge-muted">Solo perfil completo</span>
+                        ) : (
+                          'Sí'
+                        )}
+                      </td>
                       <td className="no-label row-actions" data-label="Acciones">
                         {isEditing ? (
                           <>
@@ -302,6 +325,7 @@ export function ReferencesAdmin() {
                                   familyHint: reference.familyHint ?? '',
                                   supplierCode: reference.supplierCode ?? '',
                                   brand: reference.brand ?? '',
+                                  soldByLength: reference.soldByLength ?? true,
                                 })
                               }}
                             >

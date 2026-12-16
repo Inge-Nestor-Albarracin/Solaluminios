@@ -21,6 +21,20 @@ export const SELLER_GLOBAL_DISCOUNT_LIMIT = new Decimal(3);
 // manual price, which an administrator authorises together with its discount.
 export const SELLER_LINE_DISCOUNT_LIMIT = new Decimal(3);
 
+// Every profile is 6 m long (docs/ventas-por-medida.md). A line may sell
+// shorter pieces: each piece costs the whole profile's price in proportion
+// to its length, rounded to cents. null/undefined = the whole profile.
+export const PROFILE_LENGTH_M = new Decimal(6);
+// Minimum length of a piece by kind of sale: 3 m in Detal, 1 m in
+// Ventanería; Retal (pieces found loose) takes any length.
+export const MIN_PIECE_LENGTH_M = { RETAIL: new Decimal(3), WINDOWS: new Decimal(1), OFFCUT: new Decimal('0.01') } as const;
+export const SALE_TYPE_NAME = { RETAIL: 'Detal', WINDOWS: 'Ventanería', OFFCUT: 'Retal' } as const;
+
+export function piecePrice(unitPrice: Decimal, lengthMeters?: Decimal | null): Decimal {
+  if (!lengthMeters) return unitPrice;
+  return money(unitPrice.times(lengthMeters).dividedBy(PROFILE_LENGTH_M));
+}
+
 export interface LineAmounts {
   lineSubtotal: Decimal;
   discountAmount: Decimal;
@@ -29,10 +43,18 @@ export interface LineAmounts {
   lineTotal: Decimal;
 }
 
-// Quote/order line without global discount: subtotal = qty × price; discount
-// on the subtotal; tax on the discounted base; all rounded to 2 decimals.
-export function lineAmounts(quantity: number, unitPrice: Decimal, discountPercent: Decimal, taxRatePercent: Decimal): LineAmounts {
-  const lineSubtotal = money(unitPrice.times(quantity));
+// Quote/order line without global discount: subtotal = qty × price of each
+// piece (the profile's price, or its proportion for a shorter piece);
+// discount on the subtotal; tax on the discounted base; all rounded to 2
+// decimals.
+export function lineAmounts(
+  quantity: number,
+  unitPrice: Decimal,
+  discountPercent: Decimal,
+  taxRatePercent: Decimal,
+  lengthMeters?: Decimal | null,
+): LineAmounts {
+  const lineSubtotal = money(piecePrice(unitPrice, lengthMeters).times(quantity));
   const discountAmount = money(lineSubtotal.times(discountPercent).dividedBy(HUNDRED));
   return withGlobalDiscount([{ lineSubtotal, discountAmount, taxRatePercent }], ZERO)[0];
 }

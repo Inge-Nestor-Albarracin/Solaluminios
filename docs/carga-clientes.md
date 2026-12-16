@@ -1,7 +1,7 @@
 # Carga de clientes desde el software contable
 
 Estado al **16/12/2026**: script listo y probado en la base de pruebas.
-Falta ejecutarlo en el servidor.
+**Ejecutado en el servidor** (confirmado por el usuario el 16/12/2026). Recuerda borrar `/tmp/clientes.xlsx` del servidor si aún existe.
 
 Pedido del usuario: subir al servidor los clientes del archivo «CLIENTES
 SOLUALUMINIOS 2026.xlsx», exportado del software contable (hoja «Empresas y
