@@ -117,7 +117,13 @@ export class LotsService {
       ...(query.referenceId ? { referenceId: query.referenceId } : {}),
       ...(query.finishId ? { finishId: query.finishId } : {}),
       ...(query.origin ? { origin: query.origin } : {}),
-      ...(query.costPending === 'true' ? { unitCost: null } : query.costPending === 'false' ? { unitCost: { not: null } } : {}),
+      // Pending: a lot left empty (its bundles moved to a container lot, docs/
+      // compra-contenedor.md) has nothing left to cost.
+      ...(query.costPending === 'true'
+        ? { unitCost: null, OR: [{ bundles: { some: {} } }, { preRegistrations: { some: {} } }] }
+        : query.costPending === 'false'
+          ? { unitCost: { not: null } }
+          : {}),
     };
     const [total, items] = await this.prisma.$transaction([
       this.prisma.stockLot.count({ where }),

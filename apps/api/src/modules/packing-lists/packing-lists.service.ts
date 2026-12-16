@@ -172,8 +172,10 @@ export class PackingListsService {
   }
 
   async remove(id: string) {
-    const existing = await this.prisma.packingList.findUnique({ where: { id }, select: { id: true } });
+    const existing = await this.prisma.packingList.findUnique({ where: { id }, select: { id: true, purchase: { select: { documentNumber: true } } } });
     if (!existing) throw new NotFoundException('El packing list no existe');
+    // Its container purchase and lots point to it (docs/compra-contenedor.md).
+    if (existing.purchase) throw new ConflictException(`El packing list tiene su compra de contenedor (${existing.purchase.documentNumber}): no se puede quitar`);
     await this.prisma.packingList.delete({ where: { id } });
     return { removed: true };
   }

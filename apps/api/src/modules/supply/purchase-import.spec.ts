@@ -81,6 +81,27 @@ describe('purchase Excel', () => {
     expect(rows[2].issues).toEqual([]);
   });
 
+  it('reads the cost Excel of a container: cost per strip, public price rounded to the peso, and stops at the totals block', () => {
+    const result = parsePurchaseRows([
+      row('REF', 'COLOR', 'PCS', 'Length (meter)', 'Weight (kgs)', 'UNIT PRICE FOB (USD/KG)', 'Total Amount (usd)', 'PESO CHINA X TIRA', 'PRECIO CHINA X TIRA', 'SOLUALUMINIOS DISTRIBUIDOR', 'SOLUALUMINIOS PUBLICO', 'ACTUAL', 'DIF'),
+      row('3771', 'Negro', 101, 6, 407, 3.97, 1615.79, 4.0297, 75544.36659195692, 105762.11, 135224.41619960289, 135122, 102.41),
+      row('A009', 'Mate', 124, 6, 90, 4.19, 377.1, 0.7258, 13606.607995579148, 19049.25, 23811.56399226351, 26451, -2639.43),
+      row(null, null, null, null, 28030, 'TOTAL ALUMINIO', 114119.94, null, null, null, null, null, null),
+      row(null, null, null, null, 'ABONO 1', 30902.35, 100104069.81, 3239.36, null, null, null, null, null),
+      row(null, null, null, null, null, 'PRECIO POR KL', 18746.88, null, null, null, null, null, null),
+    ]);
+    expect(result.container).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[0]).toMatchObject({ referenceText: '3771', colorText: 'Negro', quantity: 101, grossAmount: '7629981.03', publicPrice: '135224', currentPrice: '135122', issues: [] });
+    expect(result.rows[1]).toMatchObject({ quantity: 124, grossAmount: '1687219.39', publicPrice: '23812', currentPrice: '26451' });
+    // The ordinary template is not a container.
+    expect(parsePurchaseRows([TITLES, row('S351', 'NP', 'China', 10, '119.000', null, null, null)]).container).toBe(false);
+    // A container row without its public price cannot be saved.
+    const missing = parsePurchaseRows([row('REF', 'COLOR', 'PCS', 'PRECIO CHINA X TIRA', 'SOLUALUMINIOS PUBLICO'), row('S351', 'NP', 10, 1000, null)]);
+    expect(missing.rows[0].issues).toEqual([{ field: 'publicPrice', message: 'Falta el precio público con IVA', blocking: true }]);
+  });
+
   it('refuses a sheet without the title row', () => {
     expect(parsePurchaseRows([row('a', 'b')]).errors[0]).toMatch(/No se encontró la fila de títulos/);
   });

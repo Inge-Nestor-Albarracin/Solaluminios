@@ -375,6 +375,12 @@ export class PurchaseLineDto {
   @ArrayUnique()
   @IsString({ each: true })
   lotIds?: string[];
+
+  // Container purchase only (docs/compra-contenedor.md): public sale price
+  // per profile WITH sales VAT, in whole pesos.
+  @IsOptional()
+  @Matches(/^[1-9]\d{0,11}$/, { message: 'publicPrice debe ser un valor en pesos enteros mayor que cero' })
+  publicPrice?: string;
 }
 
 // Filters of the purchase list; any combination, or none.
@@ -428,6 +434,21 @@ export class SavePurchaseDto {
   @IsString()
   @MaxLength(1000)
   notes?: string;
+
+  // Container purchase (docs/compra-contenedor.md): the packing list of the
+  // container and the chip fortnights (0MMHYY) of its bundles.
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  packingListId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @ArrayUnique()
+  @Matches(/^0(0[1-9]|1[0-2])[12]\d{2}$/, { each: true, message: 'containerFortnights: cada quincena va como en el chip, p. ej. 011126' })
+  containerFortnights?: string[];
 
   // Up to 300 lines: a purchase loaded from Excel (purchase-import.ts,
   // MAX_IMPORT_ROWS) may hold a whole container.

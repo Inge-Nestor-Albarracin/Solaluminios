@@ -68,6 +68,8 @@ describe('packing list Excel', () => {
 describe('packing list codes', () => {
   it('maps the packing list names like the chips', () => {
     expect(['P.Black', 'P.Negra', 'Silver', 'P.White', 'Crudo', 'Champagne', 'Champaña', 'Rojo'].map(colorChipCode)).toEqual(['C1', 'C1', 'C2', 'C3', 'C4', 'C5', 'C5', null]);
+    // The container cost Excel: Negro = NP, Blanco = BP, Mate = BM.
+    expect(['Negro', 'Blanco', 'Mate', 'Blanco mate'].map(colorChipCode)).toEqual(['C1', 'C3', 'C2', null]);
     expect(referenceCandidates('SLU1101')).toEqual(['SLU1101', '1101']);
     expect(referenceCandidates('slu82')).toEqual(['SLU82', '82']);
     expect(referenceCandidates('S391')).toEqual(['S391']);

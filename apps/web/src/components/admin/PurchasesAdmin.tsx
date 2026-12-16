@@ -4,7 +4,7 @@ import type { Page } from '../../api/types'
 import { ORIGIN_LABEL, formatMoney, formatUnitCost, type MaterialOrigin, type Supplier } from '../../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../../lib/forms'
 import { todayIso } from '../../lib/format'
-import { chinaTaxIncluded, purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
+import { chinaTaxIncluded, priceWithTaxPesos, publicPriceWithoutTax, purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
 import { queryString, useLoad } from '../../lib/useLoad'
 import { uuid } from '../../lib/uuid'
 import { useUnsavedWork } from '../../pwa/workGuard'
@@ -41,6 +41,10 @@ export interface PurchaseLineDetail {
   taxRatePercent: string | null
   taxAmount: string
   costAmountCop: string
+  // Container purchase: public price with VAT (whole pesos) and the sale
+  // prices created from the line when it was confirmed.
+  publicPrice: string | null
+  salePrices: { id: string; unitPrice: string; enabled: boolean }[]
   profiles: number
   unitCostCop: string | null
   reference: { code: string; description: string | null }
@@ -56,6 +60,28 @@ export interface PurchaseDetail extends PurchaseRow {
   taxTotal: string
   issues: string[]
   lines: PurchaseLineDetail[]
+  // Container purchase (docs/compra-contenedor.md).
+  packingListId: string | null
+  containerFortnights: string[]
+  packingList: { id: string; name: string } | null
+  container: ContainerSummary | null
+}
+
+interface Tally {
+  bundles: number
+  profiles: number
+}
+
+interface ContainerSummary {
+  fortnights: { code: string; label: string }[]
+  lines: {
+    lineId: string
+    inContainer: Tally
+    toTake: Tally
+    otherCost: Tally
+    otherProvenance: Tally
+    enabledPrice: { unitPrice: string; fromThisLine: boolean } | null
+  }[]
 }
 
 interface LineDraft {
@@ -70,6 +96,8 @@ interface LineDraft {
   // The quantity was filled from the selected lots (not typed): it follows
   // the selection until the user edits it.
   quantityFromLots: boolean
+  // Container purchase: public price with VAT, whole pesos.
+  publicPrice: string
 }
 
 interface LotOption {
@@ -106,6 +134,7 @@ const emptyLine = (origin: MaterialOrigin = 'NATIONAL'): LineDraft => ({
   taxRatePercent: '19',
   lotIds: '',
   quantityFromLots: false,
+  publicPrice: '',
 })
 
 const dec = purchaseDecimal
@@ -224,6 +253,8 @@ export function PurchasesAdmin() {
     documentNumber: string
     documentDate: string
     lines: LineDraft[]
+    // A container purchase keeps its packing list and fortnights when edited.
+    container: { packingListId: string; containerFortnights: string[] } | null
   } | null>(null)
   const [busy, setBusy] = useState(false)
   // «Compra desde Excel» open (template, upload, review).
@@ -235,7 +266,7 @@ export function PurchasesAdmin() {
   const start = () => {
     setEditingId(null)
     setError(null)
-    setForm({ supplierId: '', documentNumber: '', documentDate: todayIso(), lines: [emptyLine(singleOrigin(''))] })
+    setForm({ supplierId: '', documentNumber: '', documentDate: todayIso(), lines: [emptyLine(singleOrigin(''))], container: null })
   }
 
   const edit = (purchase: PurchaseDetail) => {
@@ -255,7 +286,9 @@ export function PurchasesAdmin() {
         taxRatePercent: line.taxOnNet && line.taxRatePercent !== null ? String(Number(line.taxRatePercent)) : '19',
         lotIds: line.lots.map((lot) => lot.id).join(','),
         quantityFromLots: false,
+        publicPrice: line.publicPrice ? String(Number(line.publicPrice)) : '',
       })),
+      container: purchase.packingListId ? { packingListId: purchase.packingListId, containerFortnights: purchase.containerFortnights } : null,
     })
   }
 
@@ -268,6 +301,7 @@ export function PurchasesAdmin() {
         supplierId: form.supplierId,
         documentNumber: form.documentNumber.trim(),
         documentDate: form.documentDate,
+        ...(form.container ?? {}),
         lines: form.lines.map((line) => ({
           referenceId: line.catalog.referenceId,
           finishId: line.catalog.finishId,
@@ -277,7 +311,8 @@ export function PurchasesAdmin() {
           // China: VAT inside the value and no discount.
           discountPercent: chinaTaxIncluded(line.origin) ? '0' : dec(line.discountPercent || '0'),
           taxRatePercent: chinaTaxIncluded(line.origin) ? '0' : dec(line.taxRatePercent),
-          lotIds: line.lotIds ? line.lotIds.split(',') : [],
+          lotIds: !form.container && line.lotIds ? line.lotIds.split(',') : [],
+          ...(form.container ? { publicPrice: line.publicPrice.trim() } : {}),
         })),
       }
       const { data } = await request<PurchaseDetail>(editingId ? `/purchases/${encodeURIComponent(editingId)}` : '/purchases', { method: editingId ? 'PATCH' : 'POST', body })
@@ -420,13 +455,21 @@ export function PurchasesAdmin() {
               (contenedor), sin descuento, y así quedaron los renglones nacionales de la regla anterior, con su descuento.
             </Notice>
           ) : null}
+          {purchase.container ? <ContainerNotice purchase={purchase} summary={purchase.container} /> : null}
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>#</th><th>Material</th><th>Origen</th><th className="num">Perfiles</th><th className="num">{taxIncluded ? 'Valor bruto' : 'Valor bruto sin IVA'}</th>
                   <th className="num">Descuento</th><th className="num">Base después del descuento</th><th className="num">IVA de compra</th>
-                  <th className="num">Total con IVA</th><th className="num">Costo por perfil (IVA incluido)</th><th>Lotes</th>
+                  <th className="num">Total con IVA</th><th className="num">Costo por perfil (IVA incluido)</th>
+                  {purchase.container ? (
+                    <>
+                      <th className="num">Precio público con IVA</th><th>Precio habilitado</th><th className="num">Paquetes del contenedor</th>
+                    </>
+                  ) : (
+                    <th>Lotes</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -448,7 +491,11 @@ export function PurchasesAdmin() {
                     </td>
                     <td className="num" data-label="Total con IVA">{formatMoney(line.costAmountCop)}</td>
                     <td className="num" data-label="Costo por perfil">{line.unitCostCop ? formatUnitCost(line.unitCostCop) : '—'}</td>
-                    <td data-label="Lotes">{line.lots.map((lot) => lot.code).join(', ') || '—'}</td>
+                    {purchase.container ? (
+                      <ContainerCells purchase={purchase} line={line} summary={purchase.container.lines.find((l) => l.lineId === line.id)} />
+                    ) : (
+                      <td data-label="Lotes">{line.lots.map((lot) => lot.code).join(', ') || '—'}</td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -486,7 +533,11 @@ export function PurchasesAdmin() {
               <button type="button" className="button button-secondary" onClick={() => edit(purchase)}>Editar borrador</button>
             </div>
           ) : (
-            <p className="field-hint">Compra confirmada: sus importes quedan fijos. Crea sus precios en «Precios de venta».</p>
+            <p className="field-hint">
+              {purchase.container
+                ? 'Compra confirmada: sus importes quedan fijos. Sus precios de venta ya se crearon; se revisan o cambian en «Precios de venta».'
+                : 'Compra confirmada: sus importes quedan fijos. Crea sus precios en «Precios de venta».'}
+            </p>
           )}
         </section>
       ) : null}
@@ -524,6 +575,14 @@ export function PurchasesAdmin() {
                       ))}
                     </select>
                   </Field>
+                  {form.container ? (
+                    <Field
+                      label="Precio público con IVA (por perfil)"
+                      hint="Pesos enteros. Al confirmar se crea el precio de venta; se habilita solo si es más caro que el habilitado."
+                    >
+                      <input inputMode="numeric" value={line.publicPrice} onChange={(e) => setLine(index, { publicPrice: e.target.value })} />
+                    </Field>
+                  ) : (
                   <LotPicker
                     line={line}
                     onOrigin={originsOf(form.supplierId, line.origin).length > 1 ? (origin) => setLine(index, { origin, ...clearLots(line) }) : undefined}
@@ -531,6 +590,7 @@ export function PurchasesAdmin() {
                       setLine(index, profiles > 0 ? { lotIds, quantity: String(profiles), quantityFromLots: true } : { lotIds, ...(line.quantityFromLots ? { quantity: '', quantityFromLots: false } : {}) })
                     }
                   />
+                  )}
                   <Field
                     label="Cantidad de perfiles"
                     hint={line.quantityFromLots ? 'Tomada de los lotes seleccionados; corrígela si la factura dice otra cantidad.' : undefined}
@@ -592,5 +652,55 @@ export function PurchasesAdmin() {
         </section>
       ) : null}
     </div>
+  )
+}
+
+const tallyText = (tally: Tally) =>
+  `${tally.bundles.toLocaleString('es-CO')} ${tally.bundles === 1 ? 'paquete' : 'paquetes'} (${tally.profiles.toLocaleString('es-CO')} perfiles)`
+
+// Container purchase (docs/compra-contenedor.md): its packing list, chip
+// fortnights and what confirming does (or did) with its bundles and prices.
+function ContainerNotice({ purchase, summary }: { purchase: PurchaseDetail; summary: ContainerSummary }) {
+  const sum = (pick: (line: ContainerSummary['lines'][number]) => Tally) =>
+    summary.lines.reduce((total, line) => ({ bundles: total.bundles + pick(line).bundles, profiles: total.profiles + pick(line).profiles }), { bundles: 0, profiles: 0 })
+  const inContainer = sum((line) => line.inContainer)
+  const toTake = sum((line) => line.toTake)
+  const otherCost = sum((line) => line.otherCost)
+  const otherProvenance = sum((line) => line.otherProvenance)
+  return (
+    <Notice kind="info">
+      Compra de contenedor · packing list <strong>{purchase.packingList?.name ?? '—'}</strong> · chips de {summary.fortnights.map((f) => f.label).join(' y ')}.
+      {purchase.status === 'DRAFT'
+        ? ` Al confirmar: ${tallyText(toTake)} con chip pasan al lote del contenedor con su costo, y los que se registren después lo toman solos. Se crean los precios de venta: se habilita el más caro.`
+        : ` En el lote del contenedor: ${tallyText(inContainer)}.${toTake.bundles > 0 ? ` Sin pasar todavía: ${tallyText(toTake)}.` : ''}`}
+      {otherCost.bundles > 0 ? ` No se tocan ${tallyText(otherCost)} cuyo costo ya confirmó otra compra.` : ''}
+      {otherProvenance.bundles > 0 ? ` No se tocan ${tallyText(otherProvenance)} de otro proveedor u origen.` : ''}
+    </Notice>
+  )
+}
+
+// Public price, the price that is (or will be) enabled, and its bundles.
+function ContainerCells({ purchase, line, summary }: { purchase: PurchaseDetail; line: PurchaseLineDetail; summary: ContainerSummary['lines'][number] | undefined }) {
+  let price = '—'
+  if (purchase.status === 'CONFIRMED') {
+    const created = line.salePrices.at(-1)
+    if (created) price = created.enabled ? 'Habilitado' : 'No habilitado: hay uno más caro'
+  } else if (line.publicPrice) {
+    const own = publicPriceWithoutTax(Number(line.publicPrice))
+    const enabled = summary?.enabledPrice ? Number(summary.enabledPrice.unitPrice) : null
+    price =
+      enabled === null
+        ? 'Se habilitará'
+        : own > enabled
+          ? `Se habilitará (sube de ${formatMoney(priceWithTaxPesos(enabled))})`
+          : `Se mantendrá ${formatMoney(priceWithTaxPesos(enabled))} (más caro)`
+  }
+  const bundles = purchase.status === 'DRAFT' ? summary?.toTake : summary?.inContainer
+  return (
+    <>
+      <td className="num" data-label="Precio público con IVA">{line.publicPrice ? formatMoney(line.publicPrice) : '—'}</td>
+      <td data-label="Precio habilitado">{price}</td>
+      <td className="num" data-label="Paquetes del contenedor">{bundles ? tallyText(bundles) : '—'}</td>
+    </>
   )
 }

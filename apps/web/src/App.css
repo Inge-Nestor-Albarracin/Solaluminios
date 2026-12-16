@@ -3158,6 +3158,21 @@ tr.subrow td:first-child {
   background: var(--surface-alt);
 }
 
+/* Container purchase: chip fortnights of its bundles. */
+.import-fortnights {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.import-fortnights legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
 .import-fixes-head {
   display: flex;
   flex-wrap: wrap;

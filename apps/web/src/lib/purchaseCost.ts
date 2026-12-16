@@ -17,6 +17,12 @@ export interface PurchaseLineValues {
   taxRatePercent: string
 }
 
+// Container purchase (docs/compra-contenedor.md): the public price comes
+// with sales VAT (19 %) in whole pesos; the sale price is kept without VAT.
+export const SALE_VAT_PERCENT = 19
+export const publicPriceWithoutTax = (publicPrice: number) => Math.round((publicPrice * 100) / (1 + SALE_VAT_PERCENT / 100)) / 100
+export const priceWithTaxPesos = (unitPrice: number) => Math.round(unitPrice * (1 + SALE_VAT_PERCENT / 100))
+
 // China profiles: value with VAT included, no discount nor separate VAT.
 export const chinaTaxIncluded = (origin: string | null | undefined) => origin === 'CHINA'
 

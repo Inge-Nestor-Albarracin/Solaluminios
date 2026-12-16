@@ -14,6 +14,8 @@ export interface PurchaseLineInput {
   grossAmount: string;
   discountPercent: string;
   taxRatePercent: string;
+  // Container purchase: public price with sales VAT, whole pesos.
+  publicPrice?: string;
 }
 
 // China container purchase of profiles: the value already carries the VAT
@@ -92,6 +94,7 @@ export function purchaseRows(lines: PurchaseLineInput[], unitName: 'perfil' | 'u
       costAmountCop: computed.costAmount,
       profiles: line.quantity,
       unitCostCop: computed.unitCost,
+      publicPrice: line.publicPrice ? dec(line.publicPrice) : null,
     };
   });
   return { totals, rows };

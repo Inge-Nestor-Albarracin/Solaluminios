@@ -5,18 +5,24 @@ import type { PackingPack } from './packing-list-excel.js';
 // per bundle (the QTY of the chip), so «16*6 + 1*5» is complete only with 16
 // bundles of 6 and one of 5.
 
-// Color names of the packing list → the chip color code (docs/chips-serializados.md).
-// Compared without dots, spaces, accents or case: «P.Black» = «pblack».
+// Color names of the packing list and of the container cost Excel → the chip
+// color code (docs/chips-serializados.md). Compared without dots, spaces,
+// accents or case: «P.Black» = «pblack». In the cost Excel (user, 16/12/2026):
+// Negro = NP (Negro pintura), Blanco = BP (Blanco pintura), Mate = BM (Blanco
+// mate).
 const COLOR_CHIP_CODES: Record<string, string> = {
   PBLACK: 'C1',
   PNEGRA: 'C1',
   PNEGRO: 'C1',
   BLACK: 'C1',
+  NEGRO: 'C1',
   SILVER: 'C2',
+  MATE: 'C2',
   PWHITE: 'C3',
   PBLANCA: 'C3',
   PBLANCO: 'C3',
   WHITE: 'C3',
+  BLANCO: 'C3',
   CRUDO: 'C4',
   CHAMPAGNE: 'C5',
   CHAMPANA: 'C5',

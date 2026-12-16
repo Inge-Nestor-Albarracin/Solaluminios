@@ -25,7 +25,7 @@ export const TEMPLATE_COLUMNS = [
   { title: 'IVA %', width: 10, note: 'Solo Nacional, sobre la base descontada. En blanco: el IVA que elijas al subir. China: el IVA ya va en el valor.' },
 ] as const;
 
-export type ImportField = 'reference' | 'finish' | 'origin' | 'quantity' | 'gross' | 'discount' | 'tax';
+export type ImportField = 'reference' | 'finish' | 'origin' | 'quantity' | 'gross' | 'discount' | 'tax' | 'publicPrice';
 
 export interface ImportIssue {
   field: ImportField;
@@ -48,6 +48,10 @@ export interface ImportRow {
   grossAmount: string | null;
   discountPercent: string | null;
   taxRatePercent: string | null;
+  // Cost Excel of a container (docs/compra-contenedor.md): public price with
+  // sales VAT rounded to the peso, and the price used today («ACTUAL»).
+  publicPrice: string | null;
+  currentPrice: string | null;
   issues: ImportIssue[];
 }
 
@@ -55,6 +59,10 @@ export interface ImportParseResult {
   rows: ImportRow[];
   // The file cannot be used (no title row, not an Excel…).
   errors: string[];
+  // It has a public price column: the cost Excel of a container.
+  container?: boolean;
+  // Name of the sheet read (the container Excel names it after the invoice).
+  sheetName?: string | null;
 }
 
 export interface Cell {
@@ -85,6 +93,8 @@ interface Columns {
   unit: number | null;
   discount: number | null;
   tax: number | null;
+  publicPrice: number | null;
+  currentPrice: number | null;
 }
 
 function findColumns(rows: Cell[][]): Columns | null {
@@ -96,8 +106,12 @@ function findColumns(rows: Cell[][]): Columns | null {
     };
     const reference = find((t) => ['REF', 'REFERENCIA', 'ITEMNO', 'CODIGO'].includes(t));
     const color = find((t) => ['COLOR', 'ACABADO', 'SURFACE'].includes(t) || t.startsWith('DESCRIP'));
-    const quantity = find((t) => ['PERFILES', 'CANTIDAD', 'CANT', 'CANTTOTAL', 'CANTIDADPERFILES', 'QTY'].includes(t));
-    const unit = find((t) => t.startsWith('PRECIOUNIT') || t.startsWith('VALORUNIT') || t.startsWith('COSTOUNIT'));
+    const quantity = find((t) => ['PERFILES', 'CANTIDAD', 'CANT', 'CANTTOTAL', 'CANTIDADPERFILES', 'QTY', 'PCS', 'PIEZAS', 'TIRAS'].includes(t));
+    // The container cost Excel: «PRECIO CHINA X TIRA» is the cost of one
+    // profile in pesos with everything (and VAT) included.
+    const unit = find(
+      (t) => t.startsWith('PRECIOUNIT') || t.startsWith('VALORUNIT') || t.startsWith('COSTOUNIT') || t.startsWith('PRECIOCHINAXTIRA') || t.startsWith('COSTOXTIRA') || t.startsWith('COSTOPORTIRA'),
+    );
     const gross = find((t) => t.startsWith('VALORBRUTO') || t === 'VALORTOTAL' || t === 'SUBTOTAL' || t === 'TOTALSINIVA' || t === 'TOTALCONIVA' || t.startsWith('VALORCONIVA'));
     if (reference === null || color === null || quantity === null || (gross === null && unit === null)) continue;
     return {
@@ -110,6 +124,8 @@ function findColumns(rows: Cell[][]): Columns | null {
       origin: find((t) => t === 'ORIGEN'),
       discount: find((t) => t.startsWith('DESCUENTO') || t === 'DCTO' || t === 'DTO'),
       tax: find((t) => t.startsWith('IVA')),
+      publicPrice: find((t) => t === 'SOLUALUMINIOSPUBLICO' || t === 'PUBLICO' || t.startsWith('PRECIOPUBLICO') || t.startsWith('PRECIOALPUBLICO')),
+      currentPrice: find((t) => t === 'ACTUAL' || t === 'PRECIOACTUAL'),
     };
   }
   return null;
@@ -243,13 +259,26 @@ export function parsePurchaseRows(rows: Cell[][]): ImportParseResult {
       issues.push({ field: 'discount', message: 'La compra China (contenedor) no lleva descuento: el valor va con el IVA incluido', blocking: true, suggestion: '0', suggestionLabel: 'Quitar el descuento' });
     }
 
+    // Container: public price with VAT, rounded to the peso (user decision,
+    // 16/12/2026); the current price only to compare.
+    let publicPrice: string | null = null;
+    if (columns.publicPrice !== null) {
+      const cell = at(row, columns.publicPrice);
+      const read = readNumber(cell);
+      if (read.value === null) issues.push({ field: 'publicPrice', message: 'Falta el precio público con IVA', blocking: true });
+      else if (Number.isNaN(read.value) || Math.round(read.value) < 1) issues.push({ field: 'publicPrice', message: `Precio público «${text(cell)}» no es un valor mayor que cero`, blocking: true });
+      else publicPrice = String(Math.round(read.value));
+    }
+    const current = columns.currentPrice === null ? { value: null } : readNumber(at(row, columns.currentPrice));
+    const currentPrice = current.value === null || Number.isNaN(current.value) ? null : decimalText(Math.round(current.value * 100) / 100);
+
     if (!referenceText) issues.push({ field: 'reference', message: 'Falta la referencia (REF)', blocking: true });
     if (!colorText) issues.push({ field: 'finish', message: 'Falta el color', blocking: true });
 
-    parsed.push({ rowNumber: r + 1, referenceText, colorText, originText, origin, quantity, grossAmount, discountPercent, taxRatePercent, issues });
+    parsed.push({ rowNumber: r + 1, referenceText, colorText, originText, origin, quantity, grossAmount, discountPercent, taxRatePercent, publicPrice, currentPrice, issues });
   }
   if (parsed.length === 0 && errors.length === 0) errors.push('El Excel no tiene renglones debajo de la fila de títulos');
-  return { rows: parsed, errors };
+  return { rows: parsed, errors, container: columns.publicPrice !== null };
 }
 
 // The first sheet that has the purchase table.
@@ -271,7 +300,7 @@ export async function readPurchaseWorkbook(buffer: Buffer): Promise<ImportParseR
       rows[number - 1] = cells;
     });
     for (let i = 0; i < rows.length; i++) rows[i] ??= [];
-    const result = parsePurchaseRows(rows);
+    const result = { ...parsePurchaseRows(rows), sheetName: sheet.name };
     if (result.rows.length > 0) return result;
     first ??= result;
   }

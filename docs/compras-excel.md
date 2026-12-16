@@ -4,6 +4,11 @@ Cargar una compra de muchas referencias (por ejemplo, un contenedor completo)
 desde un Excel, en vez de capturar renglón por renglón. Solo el administrador
 con acceso a costos (Administración → Compras y costos).
 
+El **Excel de costos de un contenedor** (columnas PCS, PRECIO CHINA X TIRA y
+SOLUALUMINIOS PUBLICO) se sube por el mismo botón y se reconoce solo: queda
+como compra del contenedor, ligada a su packing list y con su precio al
+público. Ver `docs/compra-contenedor.md`.
+
 ## Flujo
 
 1. **Compras y costos → Compra desde Excel → Descargar plantilla.**

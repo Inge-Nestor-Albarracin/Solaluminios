@@ -51,7 +51,7 @@ Igual a `PACKING CONTENEDOR NOVIEMBRE 2.xlsx` (162 filas, 160 renglones):
 - **Referencia:**
   - primero el código tal cual (S351, SLU82, 3771, T094);
   - si no existe, sin «SLU» (SLU1101 → 1101, SLU391 → 391 ENGANCHE 744).
-- **Color:** P.Black/P.Negra = C1, Silver = C2, P.White = C3, Crudo = C4,
+- **Color:** P.Black/P.Negra/Negro = C1, Silver/Mate = C2, P.White/Blanco = C3, Crudo = C4,
   Champagne = C5. Se busca el color del catálogo con ese código de chip
   (`finishes.epcCode`). También se acepta el código o nombre del catálogo (NP,
   Negro pintura).

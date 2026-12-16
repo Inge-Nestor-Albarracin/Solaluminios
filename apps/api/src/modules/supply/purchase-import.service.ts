@@ -122,6 +122,12 @@ export class PurchaseImportService {
       return result;
     });
 
+    // Container cost Excel: the enabled China sale prices (without VAT), to
+    // show which public prices would be enabled (the most expensive stays).
+    const enabledPrices = parsed.container
+      ? await this.prisma.salePrice.findMany({ where: { enabled: true, origin: 'CHINA' }, select: { referenceId: true, finishId: true, unitPrice: true } })
+      : [];
+
     return {
       rows,
       unknownReferences: [...unknownReferences.values()],
@@ -129,6 +135,9 @@ export class PurchaseImportService {
       // To choose by hand when no suggestion fits.
       catalog: { references: referenceOptions, finishes: finishOptions },
       notices: parsed.errors,
+      container: parsed.container === true,
+      sheetName: parsed.sheetName ?? null,
+      enabledPrices,
     };
   }
 

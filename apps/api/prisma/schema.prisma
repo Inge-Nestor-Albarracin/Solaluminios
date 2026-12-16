@@ -608,6 +608,9 @@ enum LotKind {
   // Lot of an accessory basket: only its origin (a basket is refilled by many
   // purchases of one origin; no supplier nor cost here).
   ACCESSORY_BASKET
+  // Lot of one container (docs/compra-contenedor.md): the bundles of its
+  // packing list for one reference and finish, costed by its purchase.
+  CONTAINER
 }
 
 // Accessory vouchers: an entry (purchase put in the baskets, with its
@@ -637,6 +640,8 @@ model StockLot {
   shipmentId      String?
   entryKey        String?
   purchaseLineId  String?
+  // CONTAINER lots: the packing list of the container (CHECK).
+  packingListId   String?
   unitCost        Decimal?       @db.Decimal(18, 6)
   costConfirmedAt DateTime?      @db.Timestamptz(3)
   notes           String?
@@ -649,12 +654,14 @@ model StockLot {
   supplier         Supplier?                @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   shipment         InboundShipment?         @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
   purchaseLine     PurchaseLine?            @relation(fields: [purchaseLineId], references: [id], onDelete: Restrict)
+  packingList      PackingList?             @relation(fields: [packingListId], references: [id], onDelete: Restrict)
   createdBy        User                     @relation("LotCreator", fields: [createdById], references: [id], onDelete: Restrict)
   bundles          Bundle[]
   preRegistrations InboundPreRegistration[]
 
   @@unique([shipmentId, referenceId, finishId])
   @@unique([entryKey, referenceId, finishId])
+  @@unique([packingListId, referenceId, finishId])
   @@index([referenceId, finishId, origin, supplierId])
   @@index([purchaseLineId])
   @@map("stock_lots")
@@ -741,10 +748,16 @@ model Purchase {
   createdById             String
   confirmedById           String?
   confirmedAt             DateTime?      @db.Timestamptz(3)
+  // Container purchase (docs/compra-contenedor.md): its packing list (one
+  // purchase per packing list) and the chip fortnights (0MMHYY, e.g. 011126)
+  // of its bundles. Confirming moves those bundles to the container lots.
+  packingListId           String?        @unique
+  containerFortnights     String[]       @default([])
   createdAt               DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt               DateTime       @updatedAt @db.Timestamptz(3)
 
   supplier    Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  packingList PackingList?     @relation(fields: [packingListId], references: [id], onDelete: Restrict)
   createdBy   User             @relation("PurchaseCreator", fields: [createdById], references: [id], onDelete: Restrict)
   confirmedBy User?            @relation("PurchaseConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict)
   lines       PurchaseLine[]
@@ -794,6 +807,10 @@ model PurchaseLine {
   // per profile = (base + VAT) / profiles. Never true together with
   // grossIncludesTax (CHECK purchase_lines_one_cost_rule).
   taxOnNet             Boolean        @default(false)
+  // Container purchase: the public sale price per profile WITH sales VAT,
+  // rounded to the peso, as on the cost Excel. Confirming creates the sale
+  // price from it (the most expensive price stays enabled).
+  publicPrice          Decimal?       @db.Decimal(18, 2)
 
   purchase   Purchase    @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   reference  Reference   @relation(fields: [referenceId], references: [id], onDelete: Restrict)
@@ -2010,6 +2027,9 @@ model PackingList {
   closedBy   User?               @relation("PackingListCloser", fields: [closedById], references: [id], onDelete: Restrict)
   lines      PackingListLine[]
   bundles    PackingListBundle[]
+  // Container purchase (docs/compra-contenedor.md) and its lots.
+  purchase   Purchase?
+  lots       StockLot[]
 
   @@index([arrivalYear, arrivalMonth, arrivalHalf])
   @@index([uploadedById])

@@ -5545,6 +5545,110 @@ se escribe con el IVA incluido.
 
 **Sin migración. Commit: subido a main el 15/12/2026.**
 
+## Compra de contenedor desde su Excel de costos (16/12/2026)
+
+Pedido del usuario: subir la compra de un contenedor con el Excel de costos
+que ya usan («Costo contenedor #9.xlsx»), que trae el costo por tira y el
+precio al público. Detalle y decisiones en `docs/compra-contenedor.md`.
+
+- **Análisis del Excel #9**:
+  - 160 renglones (como el PACKING LIST #9), 62 referencias y 14.571 tiras;
+  - costo del contenedor: $525.475.106, que da $18.746,88 por kilo;
+  - costo por tira = kilos × precio por kilo, comprobado en los 160
+    renglones;
+  - precio público = costo + un % por renglón.
+- **Decisiones del usuario (16/12/2026)**:
+  - se toma el costo por tira del Excel tal cual;
+  - se habilita el precio PUBLICO; los precios traen IVA y se redondean al
+    peso; el DISTRIBUIDOR se ignora;
+  - la lista de precios (sin inventario) no se toca;
+  - entre contenedores se vende al más caro y el precio nunca baja solo;
+  - el costo se asigna por packing list; los chips del #9 son de la 2.ª
+    quincena de noviembre y la 1.ª de diciembre;
+  - los paquetes que se registren después toman el costo solos.
+- **Hallazgo** (contenedor 1 frente a contenedor 2):
+  - los lotes se crean por grupo de registro, no por contenedor;
+  - el selector de lotes de la compra no mostraba el contenedor;
+  - hay un solo precio habilitado por referencia y color.
+  - La compra de contenedor resuelve la asignación del costo: lote =
+    contenedor.
+- **Migración nueva** `20261216120000_container_purchases`, que solo agrega
+  columnas:
+  - `LotKind.CONTAINER`;
+  - `stock_lots.packingListId`;
+  - `purchases.packingListId` y `containerFortnights`;
+  - `purchase_lines.publicPrice`;
+  - CHECK de consistencia.
+  - Aplicada en la base de pruebas. `prisma migrate diff` contra el esquema
+    solo muestra una columna `packing_lists.extraChipDates` que la base de
+    pruebas ya tenía y que ninguna migración crea; queda sin tocar.
+- **API**:
+  - `container-purchase.ts`: candidatos por quincena, referencia y color,
+    paso al lote del contenedor con auditoría, asignación al registrar y
+    precio con la regla del más caro;
+  - `purchases.service.ts`: validaciones, resumen del contenedor en el
+    detalle y confirmación;
+  - lectura del Excel de costos en `purchase-import.ts`, y vista previa con
+    los precios habilitados;
+  - registro de paquetes y recepción China asignan el costo del contenedor;
+  - lotes vacíos fuera de «costo pendiente»;
+  - un packing list con compra no se quita.
+- **Web**:
+  - «Compra desde Excel» pasa a modo contenedor: packing list, quincenas,
+    costo por tira, precio público, ACTUAL con diferencia, precio que queda
+    habilitado y tiras del packing list;
+  - el detalle de la compra muestra el contenedor, el precio público, el
+    precio habilitado y los paquetes;
+  - «Editar borrador» conserva el contenedor.
+- **Pruebas**:
+  - API unitarias: 117/117.
+  - e2e nuevo `container-purchase`: 4/4.
+  - Suite e2e completa en paralelo: 24 a 26 fallos, en archivos distintos
+    en cada corrida.
+    - La causa es `TooManyConnections` (P2037): el PostgreSQL local se queda
+      sin conexiones con 47 archivos en paralelo. Los fallos vienen de
+      errores 500 sin conexión.
+    - Con `--maxWorkers=4`: 339/340, sin errores de conexión. El único fallo,
+      en `epc-serial`, esperaba el código de origen `FF` desconocido y
+      `serialized-batch` lo había creado al azar en ese momento.
+    - Corrido solo, junto con `container-purchase`: 8/8.
+    - Antes, corridos aparte: 43/43 (sales-dispatch y concurrency) y 67/67
+      (ventas, pagos y devoluciones).
+    - Para la suite completa en este equipo:
+      `pnpm exec vitest run --config ./vitest.config.e2e.ts --maxWorkers=4`.
+  - El Excel real del #9 se leyó con el código nuevo: 160 renglones, sin
+    problemas; la suma de costos es igual al total del contenedor.
+  - Web: `tsc`, `oxlint`, sus pruebas y build correctos. API: `tsc` mantiene
+    solo el error previo de `test/load`, y el lint solo sus 2 avisos previos.
+- **Navegador** (base de pruebas, sufijo `13f540fe`), con un Excel de costos
+  con el mismo formato que el #9, un packing list y 4 paquetes con chip de
+  dos quincenas:
+  - se reconoce como «Compra de contenedor»; el número sale de la hoja;
+  - se ven la quincena del packing list y la 1.ª de diciembre con sus
+    paquetes;
+  - cada renglón muestra costo por tira, precio público, ACTUAL con −10 %,
+    «Se habilita» y 20 tiras con chip;
+  - el borrador anuncia 4 paquetes (40 perfiles);
+  - al confirmar, los 4 paquetes pasan a lotes CONTAINER con su costo, y los
+    precios quedan habilitados en 113.633,61 y 20.267,23 sin IVA;
+  - sin errores de consola, salvo el primer intento de entrada mientras el
+    API arrancaba;
+  - datos borrados por ID: quedan 0.
+- **Colores del Excel de costos** (usuario, mismo día): Negro = NP, Blanco =
+  BP (Blanco pintura), Mate = BM (Blanco mate).
+  - Se agregaron a los nombres de color que se reconocen solos
+    (`packing-list-compare.ts`: NEGRO → C1, BLANCO → C3, MATE → C2), que
+    también usa el packing list.
+  - Prueba unitaria nueva en `packing-list.spec`.
+  - Con el Excel real y el catálogo de desarrollo (solo lectura), los 5
+    colores se reconocen (NP, BM, BP, CR, CH) y las 62 referencias existen.
+- **Pendiente**:
+  - desplegar la migración;
+  - antes de subir el #9 en producción, comprobar que sus 62 referencias
+    están en el catálogo.
+
+**Migración nueva `20261216120000_container_purchases`. Commit: subido a main el 16/12/2026.**
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

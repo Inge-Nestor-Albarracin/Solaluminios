@@ -21,6 +21,7 @@ import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { bundleListInclude, requirePlace, storeOpeningReason } from '../inventory/inventory.shared.js';
 import type { CreateShipmentDto, PreRegisterDto, PreRegistrationQueryDto, ReceiveDto } from './dto/supply.dto.js';
+import { assignContainerOnRegistration } from './container-purchase.js';
 import { LotsService } from './lots.service.js';
 
 const preRegistrationInclude = {
@@ -312,6 +313,8 @@ export class InboundService {
               operationKey: movementKey,
             },
           });
+          // A chip of a container whose purchase is confirmed takes its cost.
+          await assignContainerOnRegistration(tx, bundle.id, user.id);
           if (place.loose) {
             await tx.inventoryMovement.create({
               data: {

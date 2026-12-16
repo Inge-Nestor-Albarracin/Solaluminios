@@ -7,10 +7,19 @@ import {
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, isUniqueViolation, setLockTimeout, type Tx } from '../../shared/db.js';
+import { dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { ACCESSORY_CATALOG_ONLY } from '../catalog/catalog-kind.js';
+import {
+  containerCandidates,
+  createContainerSalePrice,
+  fortnightLabel,
+  moveToContainer,
+  priceWithoutTax,
+  type ContainerCandidate,
+} from './container-purchase.js';
 import { computePurchase } from './costing.js';
-import type { LinkLotsDto, PurchaseQueryDto, SavePurchaseDto } from './dto/supply.dto.js';
+import type { LinkLotsDto, PurchaseLineDto, PurchaseQueryDto, SavePurchaseDto } from './dto/supply.dto.js';
 import { purchaseRows } from './purchase-rows.js';
 
 const purchaseInclude = {
@@ -21,8 +30,10 @@ const purchaseInclude = {
       reference: { select: { id: true, code: true, description: true } },
       finish: { select: { id: true, code: true, description: true } },
       lots: { select: { id: true, code: true, unitCost: true, _count: { select: { bundles: true } } } },
+      salePrices: { select: { id: true, unitPrice: true, enabled: true }, orderBy: { createdAt: 'asc' } },
     },
   },
+  packingList: { select: { id: true, name: true, arrivalYear: true, arrivalMonth: true, arrivalHalf: true, closedAt: true } },
   charges: { orderBy: { createdAt: 'asc' } },
   createdBy: { select: { id: true, name: true } },
   confirmedBy: { select: { id: true, name: true } },
@@ -40,6 +51,10 @@ const purchaseInclude = {
 // value with VAT, no discount, cost = value ÷ profiles. Lines recorded
 // with earlier rules (grossIncludesTax, or the first itemised definition)
 // keep their stored amounts.
+//
+// A container purchase (packingListId, docs/compra-contenedor.md) costs the
+// bundles of its packing list instead of chosen lots, and creates its sale
+// prices when confirmed.
 @Injectable()
 export class PurchasesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -73,7 +88,74 @@ export class PurchasesService {
   async get(id: string) {
     const purchase = await this.prisma.purchase.findUnique({ where: { id }, include: purchaseInclude });
     if (!purchase) throw new NotFoundException('La compra no existe');
-    return { ...purchase, issues: this.issuesOf(purchase) };
+    return { ...purchase, issues: this.issuesOf(purchase), container: await this.containerSummary(purchase) };
+  }
+
+  // Container purchase (docs/compra-contenedor.md): for each line, its
+  // bundles already in the container lot, the ones confirming would move and
+  // the ones left out; and the enabled sale price today.
+  private async containerSummary(purchase: Prisma.PurchaseGetPayload<{ include: typeof purchaseInclude }>) {
+    if (!purchase.packingListId) return null;
+    const candidates = await containerCandidates(this.prisma, {
+      id: purchase.id,
+      supplierId: purchase.supplierId,
+      packingListId: purchase.packingListId,
+      containerFortnights: purchase.containerFortnights,
+      lines: purchase.lines,
+    });
+    const enabled = await this.prisma.salePrice.findMany({
+      where: { enabled: true, origin: 'CHINA', OR: purchase.lines.map((l) => ({ referenceId: l.referenceId, finishId: l.finishId })) },
+      select: { referenceId: true, finishId: true, unitPrice: true, purchaseLineId: true },
+    });
+    const tally = (list: ContainerCandidate[]) => ({ bundles: list.length, profiles: list.reduce((sum, c) => sum + c.quantity, 0) });
+    return {
+      fortnights: purchase.containerFortnights.map((code) => ({ code, label: fortnightLabel(code) })),
+      lines: purchase.lines.map((line) => {
+        const own = candidates.filter((c) => c.referenceId === line.referenceId && c.finishId === line.finishId);
+        const price = enabled.find((p) => p.referenceId === line.referenceId && p.finishId === line.finishId) ?? null;
+        return {
+          lineId: line.id,
+          inContainer: tally(own.filter((c) => c.status === 'IN_CONTAINER')),
+          toTake: tally(own.filter((c) => c.status === 'TAKE')),
+          otherCost: tally(own.filter((c) => c.status === 'OTHER_COST')),
+          otherProvenance: tally(own.filter((c) => c.status === 'OTHER_PROVENANCE')),
+          enabledPrice: price ? { unitPrice: price.unitPrice, fromThisLine: price.purchaseLineId === line.id } : null,
+        };
+      }),
+    };
+  }
+
+  // A container purchase: its packing list, chip fortnights and public
+  // prices; every line Chinese, priced above its cost and a material once.
+  private async containerData(tx: Tx, id: string | null, dto: SavePurchaseDto, rows: { unitCostCop: Prisma.Decimal | null }[]) {
+    const fortnights = dto.containerFortnights ?? [];
+    if (!dto.packingListId) {
+      if (fortnights.length > 0) throw new BadRequestException('Las quincenas de los chips solo aplican a una compra de contenedor');
+      const priced = dto.lines.findIndex((line: PurchaseLineDto) => line.publicPrice !== undefined);
+      if (priced >= 0) throw new BadRequestException(`Renglón ${priced + 1}: el precio público solo aplica a una compra de contenedor`);
+      return { packingListId: null, containerFortnights: [] as string[] };
+    }
+    const list = await tx.packingList.findUnique({ where: { id: dto.packingListId }, select: { id: true, name: true, purchase: { select: { id: true } } } });
+    if (!list) throw new NotFoundException('El packing list no existe');
+    if (list.purchase && list.purchase.id !== id) throw new ConflictException(`El packing list «${list.name}» ya tiene su compra de contenedor`);
+    if (fortnights.length === 0) throw new BadRequestException('Elige las quincenas de los chips del contenedor');
+    const seen = new Map<string, number>();
+    dto.lines.forEach((line: PurchaseLineDto, index: number) => {
+      const n = index + 1;
+      if (line.origin !== 'CHINA') throw new BadRequestException(`Renglón ${n}: una compra de contenedor es de origen China`);
+      if (!line.publicPrice) throw new BadRequestException(`Renglón ${n}: falta el precio público con IVA`);
+      if (line.lotIds?.length) throw new BadRequestException(`Renglón ${n}: en una compra de contenedor los paquetes se asignan por el packing list, no eligiendo lotes`);
+      const key = `${line.referenceId}|${line.finishId}`;
+      const first = seen.get(key);
+      if (first !== undefined) throw new BadRequestException(`Renglón ${n}: repite la referencia y el color del renglón ${first}; en un contenedor van en un solo renglón`);
+      seen.set(key, n);
+      const cost = rows[index].unitCostCop;
+      const price = priceWithoutTax(dec(line.publicPrice));
+      if (cost && !price.greaterThan(cost)) {
+        throw new BadRequestException(`Renglón ${n}: el precio público sin IVA (${price.toFixed(2)}) no supera el costo por perfil (${cost.toFixed(2)})`);
+      }
+    });
+    return { packingListId: list.id, containerFortnights: [...fortnights].sort() };
   }
 
   create(dto: SavePurchaseDto, user: SafeUser) {
@@ -114,6 +196,7 @@ export class PurchasesService {
           documentDate: new Date(`${dto.documentDate}T00:00:00.000Z`),
           notes: dto.notes || null,
           ...totals,
+          ...(await this.containerData(tx, id, dto, rows)),
         };
         let purchaseId = id;
         if (purchaseId) {
@@ -132,7 +215,11 @@ export class PurchasesService {
       });
       return this.get(saved);
     } catch (error) {
-      if (isUniqueViolation(error)) throw new ConflictException('Ya existe una compra de ese proveedor con ese número de documento');
+      if (isUniqueViolation(error)) {
+        const target = JSON.stringify((error as { meta?: unknown }).meta ?? '');
+        if (target.includes('packingListId')) throw new ConflictException('Ese packing list ya tiene su compra de contenedor');
+        throw new ConflictException('Ya existe una compra de ese proveedor con ese número de documento');
+      }
       throw error;
     }
   }
@@ -206,6 +293,17 @@ export class PurchasesService {
       }
       const now = new Date();
       await tx.purchase.update({ where: { id }, data: { status: 'CONFIRMED', confirmedById: user.id, confirmedAt: now } });
+      if (purchase.packingListId) {
+        // Container: its bundles go to the container lots with their cost, and
+        // its sale prices are created (the most expensive stays enabled).
+        const container = { id: purchase.id, supplierId: purchase.supplierId, packingListId: purchase.packingListId };
+        const candidates = await containerCandidates(tx, { ...container, containerFortnights: purchase.containerFortnights, lines: purchase.lines });
+        for (const line of purchase.lines) {
+          const take = candidates.filter((c) => c.status === 'TAKE' && c.referenceId === line.referenceId && c.finishId === line.finishId);
+          await moveToContainer(tx, container, line, take, user.id, 'CONTAINER_COST_ASSIGNED', now);
+          await createContainerSalePrice(tx, line, user.id, now);
+        }
+      }
       for (const line of purchase.lines) {
         for (const lot of line.lots) {
           await tx.stockLot.update({ where: { id: lot.id }, data: { unitCost: line.unitCostCop, costConfirmedAt: now } });

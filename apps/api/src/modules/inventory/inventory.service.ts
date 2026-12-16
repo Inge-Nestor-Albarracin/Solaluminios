@@ -11,6 +11,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { lockEpc } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
+import { assignContainerOnRegistration } from '../supply/container-purchase.js';
 import { LotsService } from '../supply/lots.service.js';
 import { EpcSerialService } from './epc-serial.service.js';
 import {
@@ -310,6 +311,9 @@ export class InventoryService {
         },
       });
     }
+    // A chip of a container whose purchase is already confirmed takes its
+    // cost (docs/compra-contenedor.md).
+    await assignContainerOnRegistration(tx, bundle.id, user.id);
 
     return bundle.id;
   }
