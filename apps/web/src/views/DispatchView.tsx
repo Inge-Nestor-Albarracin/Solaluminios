@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, describeError } from '../api/client'
 import { FixedReaderPanel } from '../components/FixedReaderPanel'
 import { IconScan } from '../components/icons'
-import { LooseProfilesNotice } from '../components/LooseProfilesNotice'
-import { Field, Kpi, Loading, Notice, PageHeader } from '../components/ui'
+import { DispatchLineGuide } from '../components/DispatchLineGuide'
+import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import type { TagRead } from '../lib/chafon'
-import { DISPATCH_STATUS_LABEL, ORIGIN_LABEL, type DispatchDetail } from '../lib/commerce'
-import { aisleLabel, formatDateTime } from '../lib/format'
+import { DISPATCH_STATUS_LABEL, leavesFrom, type DispatchDetail } from '../lib/commerce'
+import { pendingWork } from '../lib/dispatchGuide'
+import { formatDateTime } from '../lib/format'
 import { useChafonReader } from '../lib/useChafonReader'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
@@ -214,13 +215,16 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
   if (!data) return null
 
   const openIncidents = data.incidents.filter((incident) => incident.status === 'OPEN')
+  const work = pendingWork(data)
+  const remaining = data.progress.authorised - data.progress.prepared
+  const plural = (count: number, one: string, many: string) => `${count.toLocaleString('es-CO')} ${count === 1 ? one : many}`
 
   return (
     <>
       <PageHeader
         eyebrow={`Despacho · ${DISPATCH_STATUS_LABEL[data.status]}`}
         title={data.number}
-        description={`Orden ${data.salesOrder.number} · ${data.salesOrder.customerName} · sale de ${data.inventoryLocation.name} · responsable ${data.assignee.name} · plazo ${formatDateTime(data.dueAt)}`}
+        description={`Orden ${data.salesOrder.number} · ${data.salesOrder.customerName} · sale de la ${leavesFrom(data.inventoryLocation)} · responsable ${data.assignee.name} · plazo ${formatDateTime(data.dueAt)}`}
         actions={
           <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'dispatches' })}>
             Despachos
@@ -231,70 +235,55 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
       {data.status === 'CONFIRMED' ? <Notice kind="success">Salida confirmada {data.confirmedAt ? formatDateTime(data.confirmedAt) : ''}{data.confirmedBy ? ` por ${data.confirmedBy.name}` : ''}.</Notice> : null}
       {data.status === 'CANCELLED' ? <Notice kind="warning">Despacho cancelado: {data.cancelReason}</Notice> : null}
 
-      {/* Main instruction first: loose profiles assigned to this dispatch. */}
-      <LooseProfilesNotice dispatch={data} executor={open && executor} onChanged={detail.reload} />
-
-      <div className="kpis">
-        <Kpi label="Autorizado" value={data.progress.authorised} hint="perfiles" dark />
-        <Kpi label="Preparado" value={data.progress.prepared} hint="perfiles" />
-        <Kpi label="Entregado" value={data.progress.dispatched} hint="perfiles" />
-        <Kpi label="Incidencias" value={data.progress.openIncidents} hint="abiertas" />
-      </div>
-
+      {/* What is left, in one sentence, before anything else. */}
+      {open ? (
+        <section className={`guide-summary${data.progress.readyToConfirm ? ' ready' : openIncidents.length > 0 ? ' blocked' : ''}`} aria-live="polite">
+          {data.progress.readyToConfirm ? (
+            <>
+              <p className="guide-summary-title">✓ TODO PREPARADO</p>
+              <p className="guide-summary-sub">Revisa y confirma la salida física al final de la página.</p>
+            </>
+          ) : (
+            <>
+              <p className="guide-summary-title">FALTAN {plural(remaining, 'PERFIL', 'PERFILES')}</p>
+              <ul className="guide-summary-list">
+                {work.bundles > 0 ? <li>Leer {plural(work.bundles, 'paquete', 'paquetes')} con la pistola</li> : null}
+                {work.openings > 0 ? <li>Abrir {plural(work.openings, 'paquete', 'paquetes')} y sacar lo indicado</li> : null}
+                {work.loose > 0 ? <li>🖐 Retirar {plural(work.loose, 'perfil suelto', 'perfiles sueltos')}</li> : null}
+                {work.chipless > 0 ? <li>🏷 Retirar {plural(work.chipless, 'perfil sin chip', 'perfiles sin chip')} (contar a mano)</li> : null}
+                {work.unassigned > 0 ? <li className="warn">⚠️ {plural(work.unassigned, 'perfil', 'perfiles')} sin material en esta bodega</li> : null}
+                {openIncidents.length > 0 ? <li className="warn">⛔ Resolver {plural(openIncidents.length, 'incidencia', 'incidencias')} (abajo)</li> : null}
+              </ul>
+            </>
+          )}
+          <p className="guide-summary-count">
+            Preparado {data.progress.prepared} de {data.progress.authorised} perfiles
+          </p>
+        </section>
+      ) : (
+        <p className="guide-summary-closed">
+          Autorizado {data.progress.authorised} · entregado {data.progress.dispatched} perfiles
+        </p>
+      )}
 
       {data.lines.map((line) => (
-        <section key={line.id} className="card dispatch-line">
-          <header className="dispatch-line-head">
-            <strong>
-              {line.authorised} perfiles · {line.referenceCode} {line.finishDescription ?? line.finishCode}
-            </strong>
-            <span className={`badge ${line.origin === 'CHINA' ? 'badge-china' : 'badge-national'}`}>
-              {ORIGIN_LABEL[line.origin]}{line.supplierRequired ? ` · solo ${line.supplierRequired}` : ''}
-            </span>
-            <small>{data.status === 'CANCELLED' ? 'Sin salida' : line.pending > 0 ? `Faltan ${line.pending}` : 'Completo'}</small>
-          </header>
-          {line.picks.length > 0 ? (
-            <ul className="pick-list">
-              {line.picks.map((pick) => (
-                <li key={pick.bundleId}>
-                  {pick.loose ? <strong>Sueltos del almacén</strong> : <span className="mono">{pick.epc}</span>}
-                  <small>
-                    {pick.origin ? ORIGIN_LABEL[pick.origin] : '—'}{pick.supplier ? ` · ${pick.supplier}` : ''} · lote {pick.lot ?? '—'}
-                    {pick.aisle !== null ? ` · ${aisleLabel(pick.aisle)}` : ''}
-                    {pick.loose ? ` · paquete abierto ${pick.epc}` : ` · paquete de ${pick.bundleQuantity}`}
-                  </small>
-                  {open && executor ? (
-                    <span className="pick-qty">
-                      <input
-                        type="number"
-                        min={0}
-                        max={pick.bundleQuantity}
-                        aria-label={`Perfiles del paquete ${pick.epc}`}
-                        value={edits[pick.bundleId] ?? String(pick.quantity)}
-                        onChange={(e) => {
-                          // Back to the saved value: nothing left to apply.
-                          const { [pick.bundleId]: _previous, ...rest } = edits
-                          setEdits(e.target.value === String(pick.quantity) ? rest : { ...rest, [pick.bundleId]: e.target.value })
-                        }}
-                      />
-                      {edits[pick.bundleId] !== undefined ? (
-                        <button type="button" className="text-button" disabled={busy} onClick={() => void setPick(pick.bundleId, Number(edits[pick.bundleId]))}>Aplicar</button>
-                      ) : null}
-                      <button type="button" className="text-button danger" disabled={busy} onClick={() => void setPick(pick.bundleId, 0)}>Quitar</button>
-                    </span>
-                  ) : (
-                    <strong>{pick.quantity}</strong>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {open && line.suggested.length > 0 ? (
-            <p className="field-hint">
-              Sugeridos: {line.suggested.map((s) => `${s.epc}${s.aisle !== null ? ` (${aisleLabel(s.aisle).toLowerCase()})` : ''} ${s.quantity}`).join(' · ')}
-            </p>
-          ) : null}
-        </section>
+        <DispatchLineGuide
+          key={line.id}
+          dispatch={data}
+          line={line}
+          executor={open && executor}
+          edits={edits}
+          busy={busy}
+          onEdit={(bundleId, value) =>
+            setEdits((current) => {
+              // Back to the saved value: nothing left to apply.
+              const { [bundleId]: _previous, ...rest } = current
+              return value === null ? rest : { ...rest, [bundleId]: value }
+            })
+          }
+          onSetPick={(bundleId, quantity) => void setPick(bundleId, quantity)}
+          onChanged={detail.reload}
+        />
       ))}
 
       {open && executor ? (

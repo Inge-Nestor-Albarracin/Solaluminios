@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
-import { ORIGIN_LABEL, formatMoney } from '../lib/commerce'
+import { formatMoney, originText } from '../lib/commerce'
 import {
   RETURN_REASONS,
   SETTLEMENTS,
@@ -152,7 +152,7 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
                     {line.referenceCode} · {line.finishDescription ?? line.finishCode}
                     {line.referenceDescription ? <small className="cell-sub">{line.referenceDescription}</small> : null}
                   </td>
-                  <td data-label="Origen">{ORIGIN_LABEL[line.origin]}</td>
+                  <td data-label="Origen">{originText(line.origin)}</td>
                   <td className="num" data-label="Entregado">
                     {line.delivered} de {line.quantity}
                   </td>

@@ -26,7 +26,8 @@ export interface DispatchLineRequirement {
   finishId: string;
   referenceCode: string;
   finishLabel: string;
-  origin: MaterialOrigin;
+  // null: any origin (sales lines since 16/12/2026).
+  origin: MaterialOrigin | null;
   supplierId: string | null;
   supplierName: string | null;
   // Authorised for this dispatch minus what other bundles already cover.
@@ -41,10 +42,12 @@ const ORIGIN_ADJECTIVE: Record<MaterialOrigin, string> = { CHINA: 'de origen Chi
 const ORIGIN_NAME: Record<MaterialOrigin, string> = { CHINA: 'China', NATIONAL: 'Nacional' };
 
 function requirementText(line: DispatchLineRequirement) {
-  return `${line.pending} perfiles ${ORIGIN_ADJECTIVE[line.origin]} de referencia ${line.referenceCode}, ${line.finishLabel}`;
+  return `${line.pending} perfiles ${line.origin ? `${ORIGIN_ADJECTIVE[line.origin]} ` : ""}de referencia ${line.referenceCode}, ${line.finishLabel}`;
 }
 
-export function matchBundle(bundle: ScannedBundle, lines: DispatchLineRequirement[], dispatchLocationId: string, dispatchLocationLabel: string): MatchResult {
+// `dispatchLocationIds`: where the dispatch may take bundles from (every
+// warehouse and store of the branch for profiles, docs/ventas-por-sucursal.md).
+export function matchBundle(bundle: ScannedBundle, lines: DispatchLineRequirement[], dispatchLocationIds: readonly string[], dispatchLocationLabel: string): MatchResult {
   const sameMaterial = lines.filter((line) => line.referenceId === bundle.referenceId && line.finishId === bundle.finishId);
   if (sameMaterial.length === 0) {
     const wanted = lines.map((line) => `${line.referenceCode} ${line.finishLabel}`).join('; ');
@@ -62,7 +65,7 @@ export function matchBundle(bundle: ScannedBundle, lines: DispatchLineRequiremen
       message: `No coincide: el paquete leído no tiene procedencia registrada (origen desconocido). Este despacho requiere ${requirementText(sameMaterial[0])}.`,
     };
   }
-  const sameOrigin = sameMaterial.filter((line) => line.origin === bundle.origin);
+  const sameOrigin = sameMaterial.filter((line) => line.origin === null || line.origin === bundle.origin);
   if (sameOrigin.length === 0) {
     return {
       ok: false,
@@ -80,7 +83,7 @@ export function matchBundle(bundle: ScannedBundle, lines: DispatchLineRequiremen
       message: `No coincide: el renglón exige el proveedor ${sameOrigin[0].supplierName ?? ''}; el paquete leído es del proveedor ${bundle.supplierName ?? 'sin registrar'}.`,
     };
   }
-  if (bundle.inventoryLocationId !== dispatchLocationId) {
+  if (!dispatchLocationIds.includes(bundle.inventoryLocationId)) {
     return {
       ok: false,
       kind: 'WRONG_LOCATION',
@@ -91,8 +94,11 @@ export function matchBundle(bundle: ScannedBundle, lines: DispatchLineRequiremen
   if (bundle.quantity <= 0) {
     return { ok: false, kind: 'INSUFFICIENT', line: allowed[0], message: 'El paquete leído está agotado (0 perfiles).' };
   }
-  // Lines that still need profiles first; a restricted line before an open one.
-  const open = allowed.filter((line) => line.pending > 0).sort((a, b) => Number(!!b.supplierId) - Number(!!a.supplierId) || a.lineNo - b.lineNo);
+  // Lines that still need profiles first; a restricted line (supplier, then
+  // origin) before an open one.
+  const open = allowed
+    .filter((line) => line.pending > 0)
+    .sort((a, b) => Number(!!b.supplierId) - Number(!!a.supplierId) || Number(!!b.origin) - Number(!!a.origin) || a.lineNo - b.lineNo);
   if (open.length === 0) {
     return { ok: false, kind: 'OTHER', line: allowed[0], message: 'Ese renglón ya tiene preparada toda la cantidad autorizada; el paquete no se agrega.' };
   }

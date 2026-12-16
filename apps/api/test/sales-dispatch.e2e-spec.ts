@@ -35,7 +35,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
   const H = {} as Record<Role, Record<string, string>>;
   const U = {} as Record<Role, string>;
   const ids = {
-    branch: '', locA: '', locB: '', aisleA: '', aisleB: '', rackA: '', rackB: '',
+    branch: '', branchB: '', locA: '', locB: '', aisleA: '', aisleB: '', rackA: '', rackB: '',
     r1730: '', r1739: '', bm: '', np: '',
     cn: '', n1: '', n2: '', n3: '', shipment: '', customer: '',
     purchaseF: '', lineF1730: '', lineF1739: '',
@@ -98,10 +98,13 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     await user('CHINA', 'CHINA_OPERATOR', S);
     await user('CHINA2', 'CHINA_OPERATOR', `${S}2`);
 
+    // A and B in different branches: a profile order takes stock from its
+    // whole branch (docs/ventas-por-sucursal.md), so B must be another one.
     const branch = await prisma.branch.create({ data: { code: `E2E-SD-${S}`, name: 'Sucursal ventas' } });
     ids.branch = branch.id;
+    ids.branchB = (await prisma.branch.create({ data: { code: `E2E-SDB-${S}`, name: 'Sucursal B' } })).id;
     for (const key of ['A', 'B'] as const) {
-      const loc = await prisma.inventoryLocation.create({ data: { branchId: branch.id, code: `E2E-SD${key}-${S}`, name: `Bodega ${key}` } });
+      const loc = await prisma.inventoryLocation.create({ data: { branchId: key === 'A' ? ids.branch : ids.branchB, code: `E2E-SD${key}-${S}`, name: `Bodega ${key}` } });
       const aisle = await prisma.aisle.create({ data: { inventoryLocationId: loc.id, number: 1 } });
       const rack = await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } });
       ids[`loc${key}`] = loc.id;
@@ -160,7 +163,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
         ['racks', () => prisma.rack.deleteMany({ where: { id: { in: [ids.rackA, ids.rackB] } } })],
         ['aisles', () => prisma.aisle.deleteMany({ where: { id: { in: [ids.aisleA, ids.aisleB] } } })],
         ['locations', () => prisma.inventoryLocation.deleteMany({ where: { id: { in: [ids.locA, ids.locB] } } })],
-        ['branch', () => prisma.branch.deleteMany({ where: { id: ids.branch } })],
+        ['branch', () => prisma.branch.deleteMany({ where: { id: { in: [ids.branch, ids.branchB] } } })],
       ];
       const removed: Record<string, number> = {};
       for (const [name, step] of steps) removed[name] = (await step()).count;
@@ -344,10 +347,10 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     // filtered, only that location; unfiltered, the locations add up to the
     // group and the location's share equals the filtered figure.
     type Totals = { bundles: number; physical: number; reserved: number; available: number };
-    type Group = Totals & { origin: string; supplier: { code: string } | null; locations: (Totals & { id: string; name: string; type: string })[] };
+    type Group = Totals & { origin: string; supplier: { code: string } | null; locations: (Totals & { id: string; name: string; type: string; branch: { id: string; name: string } })[] };
     const filtered = availability.body as Group[];
     for (const group of filtered) {
-      expect(group.locations).toEqual([{ id: ids.locA, name: 'Bodega A', type: 'WAREHOUSE', bundles: group.bundles, physical: group.physical, reserved: group.reserved, available: group.available }]);
+      expect(group.locations).toEqual([{ id: ids.locA, name: 'Bodega A', type: 'WAREHOUSE', branch: { id: ids.branch, name: 'Sucursal ventas' }, bundles: group.bundles, physical: group.physical, reserved: group.reserved, available: group.available }]);
     }
     const everywhere = (await http().get(`/sales/availability?referenceId=${ids.r1730}&finishId=${ids.bm}`).set(as('SALES')).expect(200)).body as Group[];
     for (const group of everywhere) {

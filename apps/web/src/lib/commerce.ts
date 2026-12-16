@@ -4,10 +4,28 @@
 
 export type MaterialOrigin = 'CHINA' | 'NATIONAL'
 
+export type LocationType = 'WAREHOUSE' | 'RETAIL_STORE' | 'ACCESSORY_WAREHOUSE'
+
+// Where a dispatch or an order leaves from: the whole branch for profiles
+// (docs/ventas-por-sucursal.md), the accessories warehouse for accessories.
+export function leavesFrom(location: { name: string; type: LocationType; branch: { name: string } }): string {
+  return location.type === 'ACCESSORY_WAREHOUSE' ? location.name : `sucursal ${location.branch.name}`
+}
+
 export const ORIGIN_LABEL: Record<MaterialOrigin | 'UNKNOWN', string> = {
   CHINA: 'China',
   NATIONAL: 'Nacional',
   UNKNOWN: 'Origen desconocido',
+}
+
+// Sales choose only reference and colour (16/12/2026): a line without origin
+// takes any origin. Lines saved before may still require one (or a supplier).
+export function originText(origin: MaterialOrigin | null): string {
+  return origin ? ORIGIN_LABEL[origin] : 'Cualquiera'
+}
+export function restrictionText(origin: MaterialOrigin | null, supplierName: string | null): string | null {
+  if (!origin && !supplierName) return null
+  return `Solo ${[origin ? ORIGIN_LABEL[origin] : null, supplierName].filter(Boolean).join(' · ')}`
 }
 
 export interface Supplier {
@@ -35,11 +53,34 @@ export interface AvailabilityGroup {
   physical: number
   reserved: number
   available: number
-  // The same stock by location: an order reserves in one location only.
-  locations: { id: string; name: string; type: 'WAREHOUSE' | 'RETAIL_STORE'; bundles: number; physical: number; reserved: number; available: number }[]
+  // The same stock by location, with its branch: a profile order reserves
+  // in every warehouse and store of ONE branch (docs/ventas-por-sucursal.md).
+  locations: {
+    id: string
+    name: string
+    type: 'WAREHOUSE' | 'RETAIL_STORE' | 'ACCESSORY_WAREHOUSE'
+    branch: { id: string; name: string }
+    bundles: number
+    physical: number
+    reserved: number
+    available: number
+  }[]
 }
 
 // Available profiles per location of the given groups, most stock first.
+// Available by branch: what an order confirmed in that branch can reserve.
+export function availableByBranch(groups: AvailabilityGroup[]): { id: string; name: string; available: number }[] {
+  const places = new Map<string, { id: string; name: string; available: number }>()
+  for (const group of groups) {
+    for (const location of group.locations) {
+      const place = places.get(location.branch.id) ?? { id: location.branch.id, name: location.branch.name, available: 0 }
+      place.available += location.available
+      places.set(location.branch.id, place)
+    }
+  }
+  return [...places.values()].sort((a, b) => b.available - a.available || a.name.localeCompare(b.name))
+}
+
 export function availableByLocation(groups: AvailabilityGroup[]): { id: string; name: string; available: number }[] {
   const places = new Map<string, { id: string; name: string; available: number }>()
   for (const group of groups) {
@@ -73,7 +114,8 @@ export interface QuoteLine {
   lineNo: number
   referenceId: string
   finishId: string
-  origin: MaterialOrigin
+  // null: any origin (lines since 16/12/2026).
+  origin: MaterialOrigin | null
   supplierId: string | null
   supplierName: string | null
   quantity: number
@@ -353,7 +395,8 @@ export interface SalesOrder {
   taxTotal: string
   total: string
   createdAt: string
-  inventoryLocation: { id: string; code: string; name: string } | null
+  // Main location of the branch the profiles leave from.
+  inventoryLocation: { id: string; code: string; name: string; type: LocationType; branch: { id: string; name: string } } | null
   // Accessories warehouse of its accessory lines (set when confirmed).
   accessoryLocationId?: string | null
   quote: { id: string; number: string } | null
@@ -395,7 +438,7 @@ export interface Shortage {
   lineNo: number
   referenceCode: string
   finishCode: string
-  origin: MaterialOrigin
+  origin: MaterialOrigin | null
   required: number
   available: number
   missing: number
@@ -406,11 +449,15 @@ export interface DispatchPick {
   epc: string
   // From an opened bundle: loose profiles of the warehouse.
   loose: boolean
+  // Stock without chip (docs/inventario-sin-chip.md): counted by hand.
+  chipless: boolean
   quantity: number
   bundleQuantity: number
   lot: string | null
   origin: MaterialOrigin | null
   supplier: string | null
+  // Warehouse or store of the branch where the bundle is.
+  location: string
   aisle: number | null
   rack: number | null
 }
@@ -422,14 +469,22 @@ export interface DispatchLine {
   referenceDescription: string | null
   finishCode: string
   finishDescription: string | null
-  origin: MaterialOrigin
+  origin: MaterialOrigin | null
   supplierRequired: string | null
   authorised: number
   prepared: number
   pending: number
   dispatched: number
   // Loose profiles ASSIGNED to this line (its reservations on opened bundles).
-  loose: { assigned: number; prepared: number; toTake: number; missing: number; places: string[] }
+  loose: {
+    assigned: number
+    prepared: number
+    toTake: number
+    missing: number
+    places: string[]
+    // Where each assigned loose profile is, and whether it never had a chip.
+    items: { bundleId: string; code: string; chipless: boolean; assigned: number; toTake: number; location: string; aisle: number | null; rack: number | null }[]
+  }
   // Closed bundles reserved for the line and not read yet.
   suggested: {
     bundleId: string
@@ -437,6 +492,7 @@ export interface DispatchLine {
     quantity: number
     bundleQuantity: number
     needsOpening: boolean
+    location: string
     aisle: number | null
     rack: number | null
   }[]
@@ -465,7 +521,8 @@ export interface DispatchDetail {
   confirmedAt: string | null
   cancelReason: string | null
   salesOrder: { id: string; number: string; customerName: string; status: OrderStatus }
-  inventoryLocation: { id: string; code: string; name: string }
+  // Main location; the dispatch takes bundles from its whole branch.
+  inventoryLocation: { id: string; code: string; name: string; type: LocationType; branch: { id: string; name: string } }
   assignee: { id: string; name: string }
   createdBy: { id: string; name: string }
   confirmedBy: { id: string; name: string } | null
@@ -481,7 +538,7 @@ export interface DispatchListItem {
   dueAt: string
   partial: boolean
   salesOrder: { id: string; number: string; customerName: string }
-  inventoryLocation: { id: string; code: string; name: string }
+  inventoryLocation: { id: string; code: string; name: string; type: LocationType; branch: { id: string; name: string } }
   assignee: { id: string; name: string }
   _count: { incidents: number }
 }

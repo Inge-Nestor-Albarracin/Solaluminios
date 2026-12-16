@@ -3,12 +3,13 @@ import type { InventoryLocationType, MaterialOrigin, Prisma } from '../../genera
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { Tx } from '../../shared/db.js';
 
-// What an order line requires from a bundle. The supplier is a restriction
-// only when the line names one.
+// What an order line requires from a bundle. The origin and the supplier are
+// restrictions only when the line names them: since 16/12/2026 sales lines
+// have no origin (any origin serves); older lines keep theirs.
 export interface MaterialRequirement {
   referenceId: string;
   finishId: string;
-  origin: MaterialOrigin;
+  origin: MaterialOrigin | null;
   supplierId: string | null;
 }
 
@@ -28,22 +29,30 @@ interface StockTotals {
 export interface AvailabilityGroup extends StockTotals {
   origin: MaterialOrigin | 'UNKNOWN';
   supplier: { id: string; code: string; name: string } | null;
-  locations: (StockTotals & { id: string; name: string; type: InventoryLocationType })[];
+  // Each location with its branch: a profile order takes stock from the
+  // whole branch (docs/ventas-por-sucursal.md).
+  locations: (StockTotals & { id: string; name: string; type: InventoryLocationType; branch: { id: string; name: string } })[];
 }
 
-// Eligible stock: same reference and finish, a lot with the required origin
-// (and supplier when required), in the given location, with profiles.
-// Bundles without a lot (origin unknown) are never eligible.
-export function eligibleWhere(requirement: MaterialRequirement, inventoryLocationId: string): Prisma.BundleWhereInput {
+// Eligible stock: same reference and finish, with a lot (of the required
+// origin and supplier, when the line requires them), in the given locations
+// (the branch scope of a profile order, locations/branch-scope.ts), with
+// profiles. Bundles without a lot (origin unknown) are never eligible.
+export function eligibleWhere(requirement: MaterialRequirement, locationIds: string[]): Prisma.BundleWhereInput {
   return {
     referenceId: requirement.referenceId,
     finishId: requirement.finishId,
-    inventoryLocationId,
+    inventoryLocationId: { in: locationIds },
     quantity: { gt: 0 },
-    lot: {
-      origin: requirement.origin,
-      ...(requirement.supplierId ? { supplierId: requirement.supplierId } : {}),
-    },
+    lotId: { not: null },
+    ...(requirement.origin || requirement.supplierId
+      ? {
+          lot: {
+            ...(requirement.origin ? { origin: requirement.origin } : {}),
+            ...(requirement.supplierId ? { supplierId: requirement.supplierId } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -75,8 +84,8 @@ export class ReservationsService {
     await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ANY(${sorted}::text[]) ORDER BY id FOR UPDATE`;
   }
 
-  async candidateIds(tx: Tx, requirement: MaterialRequirement, inventoryLocationId: string): Promise<string[]> {
-    const rows = await tx.bundle.findMany({ where: eligibleWhere(requirement, inventoryLocationId), select: { id: true } });
+  async candidateIds(tx: Tx, requirement: MaterialRequirement, locationIds: string[]): Promise<string[]> {
+    const rows = await tx.bundle.findMany({ where: eligibleWhere(requirement, locationIds), select: { id: true } });
     return rows.map((row) => row.id);
   }
 
@@ -99,13 +108,13 @@ export class ReservationsService {
   async plan(
     tx: Tx,
     requirement: MaterialRequirement,
-    inventoryLocationId: string,
+    locationIds: string[],
     quantity: number,
     taken: Map<string, number> = new Map(),
     locked?: ReadonlySet<string>,
   ): Promise<{ allocations: Allocation[]; shortage: number; available: number }> {
     const bundles = await tx.bundle.findMany({
-      where: { ...eligibleWhere(requirement, inventoryLocationId), ...(locked ? { id: { in: [...locked] } } : {}) },
+      where: { ...eligibleWhere(requirement, locationIds), ...(locked ? { id: { in: [...locked] } } : {}) },
       select: { id: true, quantity: true },
       orderBy: USE_ORDER,
     });
@@ -127,16 +136,16 @@ export class ReservationsService {
 
   // Availability summary by provenance for quoting and order screens
   // (no costs). Unknown-origin stock is shown separately and never counts
-  // as China or National. Each group is also broken down by location: an
-  // order reserves in ONE location, so a seller must see where the profiles
-  // are (e.g. 18 in a store are not available in the warehouse).
+  // as China or National. Each group is also broken down by location (with
+  // its branch): a profile order reserves in ONE branch, so a seller must see
+  // where the profiles are (e.g. 18 in another branch are not available).
   async availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
     const bundles = await this.prisma.bundle.findMany({
       where: { referenceId, finishId, quantity: { gt: 0 }, ...(inventoryLocationId ? { inventoryLocationId } : {}) },
       select: {
         id: true,
         quantity: true,
-        inventoryLocation: { select: { id: true, name: true, type: true } },
+        inventoryLocation: { select: { id: true, name: true, type: true, branch: { select: { id: true, name: true } } } },
         lot: { select: { origin: true, supplier: { select: { id: true, code: true, name: true } } } },
       },
     });

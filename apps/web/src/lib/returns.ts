@@ -48,7 +48,7 @@ export interface ReturnableLine {
   referenceDescription: string | null
   finishCode: string
   finishDescription: string | null
-  origin: 'CHINA' | 'NATIONAL'
+  origin: 'CHINA' | 'NATIONAL' | null
   quantity: number
   delivered: number
   returned: number
@@ -89,7 +89,7 @@ export interface SalesReturnLine {
   referenceDescription: string | null
   finishCode: string
   finishDescription: string | null
-  origin: 'CHINA' | 'NATIONAL'
+  origin: 'CHINA' | 'NATIONAL' | null
   orderedQuantity: number
   quantity: number
   goodQuantity: number | null

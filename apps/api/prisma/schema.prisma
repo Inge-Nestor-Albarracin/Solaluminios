@@ -1137,7 +1137,9 @@ model QuoteLine {
   lineNo               Int
   referenceId          String
   finishId             String
-  origin               MaterialOrigin
+  // null: any origin (user, 16/12/2026: sales pick only reference and
+  // colour; the most expensive enabled price is used). Older lines keep theirs.
+  origin               MaterialOrigin?
   supplierId           String?
   quantity             Int
   pricingMethod        PricingMethod
@@ -1294,7 +1296,9 @@ model SalesOrderLine {
   lineNo               Int
   referenceId          String
   finishId             String
-  origin               MaterialOrigin
+  // null: any origin (user, 16/12/2026: sales pick only reference and
+  // colour; the most expensive enabled price is used). Older lines keep theirs.
+  origin               MaterialOrigin?
   supplierId           String?
   quantity             Int
   unitPrice            Decimal        @db.Decimal(18, 2)

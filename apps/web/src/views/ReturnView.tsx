@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ApiError, describeError } from '../api/client'
 import { IconScan } from '../components/icons'
 import { Field, Kpi, Loading, Notice, PageHeader } from '../components/ui'
-import { ENTITY_PLACEHOLDER, ORIGIN_LABEL, formatMoney, type TransferEntity } from '../lib/commerce'
+import { ENTITY_PLACEHOLDER, formatMoney, originText, type TransferEntity } from '../lib/commerce'
 import { formatDateTime } from '../lib/format'
 import { RETURN_STATUS_BADGE, RETURN_STATUS_LABEL, profiles, type SalesReturn } from '../lib/returns'
 import { useLoad } from '../lib/useLoad'
@@ -149,7 +149,7 @@ export function ReturnView({ id, navigate, onChanged }: { id: string; navigate: 
                       </small>
                     ) : null}
                   </td>
-                  <td data-label="Origen">{ORIGIN_LABEL[line.origin]}</td>
+                  <td data-label="Origen">{originText(line.origin)}</td>
                   <td className="num" data-label="Pedido a devolver">
                     {line.quantity} de {line.orderedQuantity}
                   </td>

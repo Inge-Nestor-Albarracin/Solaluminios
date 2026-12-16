@@ -48,6 +48,7 @@ import type { AuthenticatedRequest, SafeUser } from '../auth/auth.types.js';
 import { DispatchModule } from '../dispatch/dispatch.module.js';
 import { DispatchService } from '../dispatch/dispatch.service.js';
 import { EPC_PATTERN, normalizeEpc } from '../inventory/dto/register-bundle.dto.js';
+import { inSameScope, sameScopeAs } from '../locations/branch-scope.js';
 
 // PHASE 2 — fixed RFID readers / portal.
 //
@@ -231,15 +232,16 @@ export class ReadersService {
     return { id, active };
   }
 
-  // Active readers of the dispatch location, for the dispatch screen. Same
-  // location rule as opening a session; another location reads as not found.
+  // Active readers of the dispatch's branch (any of its warehouses and
+  // stores, docs/ventas-por-sucursal.md), for the dispatch screen. Same rule
+  // as opening a session; another branch reads as not found.
   async forDispatch(dispatchId: string, user: SafeUser) {
     const dispatch = await this.prisma.dispatch.findUnique({ where: { id: dispatchId }, select: { inventoryLocationId: true } });
-    if (!dispatch || (user.role === 'WAREHOUSE' && user.defaultInventoryLocationId !== dispatch.inventoryLocationId)) {
+    if (!dispatch || (user.role === 'WAREHOUSE' && !(await inSameScope(this.prisma, user.defaultInventoryLocationId, dispatch.inventoryLocationId)))) {
       throw new NotFoundException('El despacho no existe');
     }
     const readers = await this.prisma.readerDevice.findMany({
-      where: { active: true, inventoryLocationId: dispatch.inventoryLocationId },
+      where: { active: true, inventoryLocation: sameScopeAs(dispatch.inventoryLocationId) },
       select: {
         id: true,
         code: true,
@@ -262,8 +264,8 @@ export class ReadersService {
     }
     const dispatch = await this.prisma.dispatch.findUnique({ where: { id: dto.dispatchId } });
     if (!dispatch || dispatch.status !== 'OPEN') throw new ConflictException('El despacho no existe o no está abierto');
-    if (dispatch.inventoryLocationId !== device.inventoryLocationId) {
-      throw new ConflictException('El lector y el despacho están en ubicaciones distintas');
+    if (!(await inSameScope(this.prisma, dispatch.inventoryLocationId, device.inventoryLocationId))) {
+      throw new ConflictException('El lector y el despacho están en sucursales distintas');
     }
     try {
       return await this.prisma.readerSession.create({ data: { deviceId, dispatchId: dto.dispatchId, openedById: user.id } });
@@ -290,7 +292,7 @@ export class ReadersService {
     if (!session || session.deviceId !== device.id || session.status !== 'OPEN') {
       throw new ConflictException('Sesión de lectura inexistente o cerrada: no se registró nada');
     }
-    if (session.dispatch.status !== 'OPEN' || session.dispatch.inventoryLocationId !== device.inventoryLocationId) {
+    if (session.dispatch.status !== 'OPEN' || !(await inSameScope(this.prisma, session.dispatch.inventoryLocationId, device.inventoryLocationId))) {
       throw new ConflictException('El despacho de la sesión no está abierto en la ubicación del lector');
     }
     await this.prisma.readerDevice.update({ where: { id: device.id }, data: { lastSeenAt: new Date() } });

@@ -8,6 +8,8 @@ import {
   DISPATCH_STATUS_LABEL,
   ORDER_STATUS_LABEL,
   ORIGIN_LABEL,
+  leavesFrom,
+  restrictionText,
   PAYMENT_STATUS_LABEL,
   formatMoney,
   paymentLabel,
@@ -21,6 +23,7 @@ import {
 import { EMPTY_LOCATION, type LocationValue } from '../lib/forms'
 import { formatDateTime, todayIso } from '../lib/format'
 import { RETURN_STATUS_BADGE, RETURN_STATUS_LABEL } from '../lib/returns'
+import { useMyBranch } from '../lib/myBranch'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
@@ -46,16 +49,24 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
   // executed by Accesorios); otherwise the profiles (warehouse staff).
   const [dispatchForm, setDispatchForm] = useState<{ assigneeId: string; date: string; time: string; partial: boolean; accessories: boolean; quantities: Record<string, string> } | null>(null)
   const dispatchKey = useRef<string | null>(null)
-  const data = order.data
+  const data = order.data
   // Profiles (and lines sold without inventory) need the location they leave
   // from; accessories always leave the accessories warehouse.
   const needsLocation = (data?.lines ?? []).some((line) => !line.accessory)
   const pendingAccessoriesAny = (data?.lines ?? []).some((line) => line.accessory)
-  // Dispatches leave from the location where the order was reserved (or the
+  // Sales choose only the branch (docs/ventas-por-sucursal.md): the seller's
+  // own by default.
+  const myBranch = useMyBranch()
+  const branch: LocationValue = location.branchId ? location : { ...EMPTY_LOCATION, branchId: myBranch?.id ?? '' }
+  // Dispatches leave from the branch where the order was reserved (or the
   // one chosen for a partial delivery of an unreserved order).
-  const dispatchLocation = dispatchForm?.accessories ? (data?.accessoryLocationId ?? '') : (data?.inventoryLocation?.id ?? location.inventoryLocationId)
+  const dispatchLocation = dispatchForm?.accessories ? (data?.accessoryLocationId ?? '') : (data?.inventoryLocation?.id ?? '')
   const assignees = useLoad<{ id: string; name: string }[]>(
-    dispatchForm && dispatchLocation ? `/dispatches/eligible-assignees?inventoryLocationId=${enc(dispatchLocation)}` : null,
+    dispatchForm && dispatchLocation
+      ? `/dispatches/eligible-assignees?inventoryLocationId=${enc(dispatchLocation)}`
+      : dispatchForm && !dispatchForm.accessories && branch.branchId
+        ? `/dispatches/eligible-assignees?branchId=${enc(branch.branchId)}`
+        : null,
   )
 
   useUnsavedWork(dispatchForm ? 'Despacho de una orden sin crear' : cancelReason ? 'Cancelación de orden sin confirmar' : null)
@@ -86,7 +97,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
         method: 'POST',
         // Accessories go from the accessories warehouse: an order of
         // accessories only does not choose a location.
-        body: needsLocation ? { inventoryLocationId: location.inventoryLocationId } : {},
+        body: needsLocation ? { branchId: branch.branchId } : {},
       })
       setShortages(result.confirmed ? null : result.shortages)
       order.reload()
@@ -119,7 +130,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             dueAt: `${dispatchForm.date}T${dispatchForm.time}:00-05:00`,
             lines,
             ...(dispatchForm.partial
-              ? { partial: true, ...(dispatchForm.accessories || data.inventoryLocation ? {} : { inventoryLocationId: location.inventoryLocationId }) }
+              ? { partial: true, ...(dispatchForm.accessories || data.inventoryLocation ? {} : { branchId: branch.branchId }) }
               : {}),
           },
         })
@@ -164,7 +175,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
       <PageHeader
         eyebrow="Ventas · Orden"
         title={data.number}
-        description={`${data.customerName} · ${ORDER_STATUS_LABEL[data.status]}${data.inventoryLocation ? ` · sale de ${data.inventoryLocation.name}` : ''}`}
+        description={`${data.customerName} · ${ORDER_STATUS_LABEL[data.status]}${data.inventoryLocation ? ` · sale de la ${leavesFrom(data.inventoryLocation)}` : ''}`}
         actions={
           <>
             <DownloadPdfButton path={`/sales-orders/${encodeURIComponent(data.id)}/pdf`} fallbackName={data.number} />
@@ -221,7 +232,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
           <table>
             <thead>
               <tr>
-                <th>#</th><th>Material</th><th>Origen</th><th className="num">Pedido</th><th className="num">Reservado</th><th className="num">En despachos</th><th className="num">Entregado</th><th className="num">Total</th>
+                <th>#</th><th>Material</th><th className="num">Pedido</th><th className="num">Reservado</th><th className="num">En despachos</th><th className="num">Entregado</th><th className="num">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -230,6 +241,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                   <td data-label="#">{line.lineNo}</td>
                   <td data-label="Material">
                     {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                    {restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
                     {line.accessory ? <span className="cell-sub"> Accesorio (unidades)</span> : null}
                     {line.manualPrice ? (
                       <span className="cell-sub" title={line.priceReason ?? undefined}>
@@ -250,7 +262,6 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                       </span>
                     )}
                   </td>
-                  <td data-label="Origen">{ORIGIN_LABEL[line.origin]}{line.supplierName ? ` · solo ${line.supplierName}` : ''}</td>
                   <td className="num" data-label="Pedido">{line.quantity}</td>
                   <td className="num" data-label="Reservado">{line.reservedQuantity}</td>
                   <td className="num" data-label="En despachos">{line.authorisedQuantity}</td>
@@ -284,17 +295,17 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
           <h2 className="subtitle">Confirmar y reservar</h2>
           <p className="field-hint">
             {data.lines.every((line) => !line.stockTracked)
-              ? 'Todos los renglones se venden sin inventario: no se reserva nada y a bodega de la ubicación elegida le llega la tarea de entregarlos.'
-              : `Se reserva la cantidad completa de cada renglón en la ubicación elegida, o nada. Si falta material, la orden queda pendiente de abastecimiento.${
+              ? 'Todos los renglones se venden sin inventario: no se reserva nada y a bodega de la sucursal elegida le llega la tarea de entregarlos.'
+              : `Elige la sucursal: se reserva la cantidad completa de cada renglón en sus bodegas y almacenes, o nada, y el sistema indica de dónde sacar cada paquete. Si falta material, la orden queda pendiente de abastecimiento.${
                   data.lines.some((line) => !line.stockTracked)
-                    ? ' Los renglones sin inventario no se reservan: a bodega de esa ubicación le llega la tarea de entregarlos.'
+                    ? ' Los renglones sin inventario no se reservan: a bodega de esa sucursal le llega la tarea de entregarlos.'
                     : ''
                 }`}
           </p>
           {pendingAccessoriesAny ? <p className="field-hint">Los accesorios se reservan en la bodega de accesorios.</p> : null}
           {needsLocation ? (
             <div className="form-grid">
-              <LocationSelectors value={location} onChange={setLocation} mode="form" depth="location" />
+              <LocationSelectors value={branch} onChange={setLocation} mode="form" depth="branch" />
             </div>
           ) : null}
           {shortages ? (
@@ -303,7 +314,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
               <ul>
                 {shortages.map((s) => (
                   <li key={s.lineNo}>
-                    Renglón {s.lineNo} ({s.referenceCode} {s.finishCode}, {ORIGIN_LABEL[s.origin]}): requiere {s.required}, disponibles {s.available}, faltan <strong>{s.missing}</strong>
+                    Renglón {s.lineNo} ({s.referenceCode} {s.finishCode}{s.origin ? `, ${ORIGIN_LABEL[s.origin]}` : ''}): requiere {s.required}, disponibles {s.available}, faltan <strong>{s.missing}</strong>
                   </li>
                 ))}
               </ul>
@@ -313,7 +324,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             </Notice>
           ) : null}
           <div className="actions">
-            <button type="button" className="button" disabled={busy || (needsLocation && !location.inventoryLocationId)} onClick={() => void confirm()}>
+            <button type="button" className="button" disabled={busy || (needsLocation && !branch.branchId)} onClick={() => void confirm()}>
               Confirmar orden
             </button>
           </div>
@@ -360,14 +371,14 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             ) : null}
             {dispatchForm.partial && !dispatchForm.accessories && !data.inventoryLocation ? (
               <div className="form-grid">
-                <LocationSelectors value={location} onChange={setLocation} mode="form" depth="location" />
+                <LocationSelectors value={branch} onChange={setLocation} mode="form" depth="branch" />
               </div>
             ) : null}
             <div className="form-grid">
               {data.lines.filter((line) => line.unauthorisedQuantity > 0 && Boolean(line.accessory) === dispatchForm.accessories).map((line) => (
                 <Field
                   key={line.id}
-                  label={`Renglón ${line.lineNo}: ${line.referenceCode} ${ORIGIN_LABEL[line.origin]}`}
+                  label={`Renglón ${line.lineNo}: ${line.referenceCode}${line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}`}
                   hint={`Hasta ${line.unauthorisedQuantity} ${line.accessory ? 'unidades' : 'perfiles'}`}
                 >
                   <input

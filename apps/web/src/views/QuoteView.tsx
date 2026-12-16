@@ -7,6 +7,7 @@ import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import {
   DISCOUNT_REQUEST_STATUS_LABEL,
   ORIGIN_LABEL,
+  restrictionText,
   PAYMENT_METHOD_LABEL,
   PAYMENT_TERMS_HINT,
   ENTITY_PLACEHOLDER,
@@ -21,7 +22,7 @@ import {
   totalsParts,
   SALE_TYPE_LABEL,
   hasLabour,
-  availableByLocation,
+  availableByBranch,
   type AvailabilityGroup,
   type Customer,
   type DiscountRequest,
@@ -36,6 +37,7 @@ import { EMPTY_CATALOG, type CatalogValue } from '../lib/forms'
 import { formatDateTime } from '../lib/format'
 import { parseMoney, percentOfCents } from '../lib/numbers'
 import { notifyRequestUpdatesChanged } from '../lib/requestUpdates'
+import { useMyBranch } from '../lib/myBranch'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
@@ -55,7 +57,9 @@ type SalePrice = {
 interface LineDraft {
   key: string
   catalog: CatalogValue
-  origin: MaterialOrigin
+  // null: any origin (sales choose only reference and colour, 16/12/2026).
+  // Kept from a saved quote that required one, until the seller removes it.
+  origin: MaterialOrigin | null
   supplierId: string
   quantity: string
   discountPercent: string
@@ -67,12 +71,12 @@ interface LineDraft {
   estimatedCost: string
 }
 
-// China preselected for new lines (agreed default), visible and editable.
+// No origin: any origin serves and the price is the most expensive enabled.
 // IVA preloaded at 19 % and editable.
 const newLine = (): LineDraft => ({
   key: uuid(),
   catalog: EMPTY_CATALOG,
-  origin: 'CHINA',
+  origin: null,
   supplierId: '',
   quantity: '',
   discountPercent: '0',
@@ -133,7 +137,7 @@ const serviceValue = (text: string): string | null => {
 // given for this material and discount.
 type DiscountAuthorisation = { by: string } | { upTo: number } | null
 
-const discountKey = (referenceId: string, finishId: string, origin: string, supplierId: string | null, percent: string) =>
+const discountKey = (referenceId: string, finishId: string, origin: string | null, supplierId: string | null, percent: string) =>
   JSON.stringify([referenceId, finishId, origin, supplierId || null, Number(percent).toFixed(4)])
 
 // Same rule as the API: an administrator's discount (saved by an
@@ -182,7 +186,7 @@ function linePrice(line: LineDraft, enabled: string | null): string | null {
 
 // What an administrator authorised on a manual line (same fields as the
 // API): if any changes, the authorisation is lost.
-function manualKey(line: { referenceId: string; finishId: string; origin: string; supplierId: string | null; quantity: number; unitPrice: string; discountPercent: string; priceReason: string; estimatedCost: string }) {
+function manualKey(line: { referenceId: string; finishId: string; origin: string | null; supplierId: string | null; quantity: number; unitPrice: string; discountPercent: string; priceReason: string; estimatedCost: string }) {
   return JSON.stringify([
     line.referenceId,
     line.finishId,
@@ -531,7 +535,7 @@ function LineEditor({
   enabledPrice,
   authorisedBy,
   discountAuthorisation,
-  myLocation,
+  myBranch,
   onChange,
   onPrice,
   onRemove,
@@ -539,8 +543,9 @@ function LineEditor({
   line: LineDraft
   index: number
   suppliers: Supplier[]
-  // The seller's location (where an order is normally reserved), if any.
-  myLocation: { id: string; name: string } | null
+  // The seller's branch (where an order is normally reserved, in all its
+  // warehouses and stores; docs/ventas-por-sucursal.md), if any.
+  myBranch: { id: string; name: string } | null
   // Price used by the line (manual or enabled) and the enabled one.
   unitPrice: string | null
   enabledPrice: string | null
@@ -561,7 +566,7 @@ function LineEditor({
   // Sale price configured by administration (no cost or profit reaches sales).
   const price = useLoad<SalePrice>(
     referenceId && finishId
-      ? `/sales/price?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}&origin=${line.origin}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
+      ? `/sales/price?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}${line.origin ? `&origin=${line.origin}` : ''}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
       : null,
   )
   // While another reference, color or origin loads, the previous answer is
@@ -581,17 +586,20 @@ function LineEditor({
   const units = accessory ? 'unidades' : 'perfiles'
   useEffect(() => onPrice(loadedPrice), [loadedPrice]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<LineDraft>) => onChange({ ...line, ...patch })
-  const forOrigin = (availability.data ?? []).filter((g) => g.origin === line.origin && (!line.supplierId || g.supplier?.id === line.supplierId))
+  // Any origin serves unless the line still requires one (older quotes).
+  const forOrigin = (availability.data ?? []).filter(
+    (g) => g.origin !== 'UNKNOWN' && (!line.origin || g.origin === line.origin) && (!line.supplierId || g.supplier?.id === line.supplierId),
+  )
   const unknownGroups = (availability.data ?? []).filter((g) => g.origin === 'UNKNOWN')
-  // An order reserves in ONE location: the seller sees their own location
-  // first and the rest apart, never one total that mixes them.
-  const places = availableByLocation(forOrigin)
-  // Accessories leave the accessories warehouse, whatever the seller's location.
-  const myPlace = accessory ? null : myLocation
+  // An order reserves in ONE branch: the seller sees their own branch first
+  // and the rest apart, never one total that mixes them.
+  const places = availableByBranch(forOrigin)
+  // Accessories leave the accessories warehouse, whatever the seller's branch.
+  const myPlace = accessory ? null : myBranch
   const here = myPlace ? (places.find((p) => p.id === myPlace.id)?.available ?? 0) : null
   const elsewhere = places.filter((p) => p.id !== myPlace?.id && p.available > 0)
   const available = here ?? places.reduce((total, p) => total + p.available, 0)
-  const unknown = availableByLocation(unknownGroups)
+  const unknown = availableByBranch(unknownGroups)
     .filter((p) => !myPlace || p.id === myPlace.id)
     .reduce((total, p) => total + p.available, 0)
   const wanted = Number(line.quantity)
@@ -615,12 +623,6 @@ function LineEditor({
           value={line.catalog}
           onChange={(catalog) => set({ catalog })}
         />
-        <Field label="Origen requerido" hint="China y Nacional son restricciones distintas aunque coincidan referencia y color.">
-          <select value={line.origin} onChange={(e) => set({ origin: e.target.value as MaterialOrigin, supplierId: '' })}>
-            <option value="CHINA">China</option>
-            <option value="NATIONAL">Nacional</option>
-          </select>
-        </Field>
         <Field label={accessory ? 'Unidades' : 'Perfiles'}>
           <input type="number" inputMode="numeric" min={1} value={line.quantity} onChange={(e) => set({ quantity: e.target.value })} />
         </Field>
@@ -698,19 +700,27 @@ function LineEditor({
         ) : null}
         {availability.data && !untracked ? (
           <span>
-            Disponible {ORIGIN_LABEL[line.origin]}{line.supplierId ? ' de ese proveedor' : ''}
-            {myPlace ? ` en ${myPlace.name} (tu ubicación)` : accessory ? ' en las canastas' : ''}: <strong>{available.toLocaleString('es-CO')}</strong> {units}
+            Disponible{line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}{line.supplierId ? ' de ese proveedor' : ''}
+            {myPlace ? ` en ${myPlace.name} (tu sucursal)` : accessory ? ' en las canastas' : ''}: <strong>{available.toLocaleString('es-CO')}</strong> {units}
             {unknown > 0 ? ` · ${unknown.toLocaleString('es-CO')} más de origen desconocido (no se usan sin clasificar)` : ''}
             {!myPlace && elsewhere.length > 0 ? ` (${elsewhereText})` : ''}
           </span>
         ) : null}
-        {availability.data && !untracked && myPlace && elsewhere.length > 0 ? <span>En otras ubicaciones: {elsewhereText}</span> : null}
+        {availability.data && !untracked && myPlace && elsewhere.length > 0 ? <span>En otras sucursales: {elsewhereText}</span> : null}
         {availability.data && !untracked && shortHere && myPlace ? (
           <span className="stock-warning">
             En {myPlace.name} no alcanza para {shortHere.toLocaleString('es-CO')} perfiles.{' '}
             {elsewhere.length > 0
-              ? 'La orden se reserva en una sola ubicación: al confirmarla elige de dónde sale el material o pide un traslado.'
+              ? 'La orden se reserva en una sola sucursal: al confirmarla elige de cuál sale el material o pide un traslado.'
               : 'Si se confirma así, la orden queda pendiente de abastecimiento.'}
+          </span>
+        ) : null}
+        {line.origin ? (
+          <span>
+            Esta cotización exige origen {ORIGIN_LABEL[line.origin]}.{' '}
+            <button type="button" className="text-button" onClick={() => set({ origin: null })}>
+              Vender de cualquier origen
+            </button>
           </span>
         ) : null}
         {requiredSupplier ? <span>Proveedor exigido: {requiredSupplier}</span> : null}
@@ -761,10 +771,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   // to costs; a limited administrator asks, like a seller.
   const approvesPrices = hasCostAccess(user)
   const suppliers = useLoad<Supplier[]>('/suppliers?active=true')
-  const myLocationId = user?.defaultInventoryLocationId ?? null
-  const locations = useLoad<{ id: string; name: string }[]>(myLocationId ? '/locations/inventory-locations' : null)
-  const myLocationName = locations.data?.find((l) => l.id === myLocationId)?.name
-  const myLocation = myLocationId && myLocationName ? { id: myLocationId, name: myLocationName } : null
+  const myBranch = useMyBranch()
   const [customer, setCustomer] = useState<Pick<Customer, 'id' | 'name' | 'taxId'> | null>(
     quote ? { id: quote.customerId, name: quote.customerName, taxId: quote.customer?.taxId ?? null } : null,
   )
@@ -971,7 +978,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
     lines: lines.map((line) => ({
       referenceId: line.catalog.referenceId,
       finishId: line.catalog.finishId,
-      origin: line.origin,
+      ...(line.origin ? { origin: line.origin } : {}),
       ...(line.supplierId ? { supplierId: line.supplierId } : {}),
       quantity: Number(line.quantity),
       discountPercent: decimal(line.discountPercent || '0'),
@@ -1169,7 +1176,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       <PageHeader
         eyebrow="Ventas · Cotización"
         title={quote ? quote.number : 'Nueva cotización'}
-        description="Elige referencia, acabado, cantidad y origen: el precio de venta lo habilita administración. Guardar una cotización no reserva ni descuenta inventario. Los precios se calculan en el servidor y se conservan con sus condiciones."
+        description="Elige referencia, acabado y cantidad: el precio de venta lo habilita administración (si hay de China y Nacional, se vende al más caro). Guardar una cotización no reserva ni descuenta inventario. Los precios se calculan en el servidor y se conservan con sus condiciones."
         actions={
           <>
             {quote && (isAdmin || !unauthorisedSaved) ? <DownloadPdfButton path={`/quotes/${encodeURIComponent(quote.id)}/pdf`} fallbackName={quote.number} /> : null}
@@ -1317,7 +1324,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
               enabledPrice={prices[line.key] ?? null}
               authorisedBy={authorisedBy[line.key]}
               discountAuthorisation={discountApprovals[line.key]}
-              myLocation={myLocation}
+              myBranch={myBranch}
               onChange={(next) => update(index, next)}
               onPrice={(price) => setPrices((current) => (current[line.key] === price ? current : { ...current, [line.key]: price }))}
               onRemove={lines.length > 1 ? () => { setDirty(true); setLines((current) => current.filter((_, i) => i !== index)) } : null}
@@ -1425,15 +1432,17 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
             <table>
               <thead>
                 <tr>
-                  <th>#</th><th>Material</th><th>Origen</th><th className="num">Perfiles</th><th>Precio</th><th className="num">Unitario</th><th className="num">Desc.</th><th className="num">IVA</th><th className="num">Total</th>
+                  <th>#</th><th>Material</th><th className="num">Perfiles</th><th>Precio</th><th className="num">Unitario</th><th className="num">Desc.</th><th className="num">IVA</th><th className="num">Total</th>
                 </tr>
               </thead>
               <tbody>
                 {quote.lines.map((line) => (
                   <tr key={line.id}>
                     <td data-label="#">{line.lineNo}</td>
-                    <td data-label="Material">{line.referenceCode} · {line.finishDescription ?? line.finishCode}</td>
-                    <td data-label="Origen">{ORIGIN_LABEL[line.origin]}{line.supplierName ? ` · ${line.supplierName}` : ''}</td>
+                    <td data-label="Material">
+                      {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                      {restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
+                    </td>
                     <td className="num" data-label="Perfiles">{line.quantity}</td>
                     <td data-label="Precio">
                       {line.manualPrice ? (

@@ -8,7 +8,8 @@ import { SELLER_GLOBAL_DISCOUNT_LIMIT, SELLER_LINE_DISCOUNT_LIMIT } from './pric
 interface Material {
   referenceId: string;
   finishId: string;
-  origin: MaterialOrigin;
+  // null: any origin.
+  origin: MaterialOrigin | null;
   supplierId: string | null;
 }
 

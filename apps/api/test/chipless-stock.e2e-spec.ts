@@ -14,7 +14,7 @@ import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 interface LooseLine {
   id: string;
   pending: number;
-  loose: { assigned: number; prepared: number; toTake: number; missing: number };
+  loose: { assigned: number; prepared: number; toTake: number; missing: number; items: { chipless: boolean; toTake: number; aisle: number | null; rack: number | null }[] };
 }
 
 describe('Stock without chip (e2e)', () => {
@@ -196,6 +196,8 @@ describe('Stock without chip (e2e)', () => {
     let [line] = ((await http().get(`/dispatches/${dispatch.id}`).set(as('WAREHOUSE')).expect(200)).body as { lines: LooseLine[] }).lines;
     // «Missing» 10: the bundle with chip, still to be read.
     expect(line.loose).toMatchObject({ assigned: 15, toTake: 15, missing: 10 });
+    // The guide shows where they are and that they have no chip.
+    expect(line.loose.items).toEqual([expect.objectContaining({ chipless: true, toTake: 15, aisle: 3, rack: 1 })]);
     // The chip is read; the rest is taken by quantity.
     expect((await http().post(`/dispatches/${dispatch.id}/scan`).set(as('WAREHOUSE')).send({ epc: chipEpc }).expect(200)).body).toMatchObject({ result: 'PREPARED', quantity: 10 });
     [line] = ((await http().post(`/dispatches/${dispatch.id}/loose/prepare`).set(as('WAREHOUSE')).send({ lines: [{ dispatchLineId: line.id, quantity: 15 }] }).expect(200)).body as { lines: LooseLine[] }).lines;

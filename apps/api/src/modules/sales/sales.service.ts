@@ -65,6 +65,8 @@ import {
   type GlobalApproval,
   type LineDiscountApproval,
 } from './discount-authorization.js';
+import { mainProfileLocation, profileScope } from '../locations/branch-scope.js';
+import { originLabel } from './origin-label.js';
 import { renderSalesExport } from './sales-export.js';
 import { renderSalesPdf } from './sales-pdf.js';
 import { ReservationsService, type Allocation } from './reservations.service.js';
@@ -76,7 +78,8 @@ import { REASON_LABEL, SETTLEMENT_LABEL, orderMoney } from '../returns/returns.j
 
 const orderInclude = {
   customer: { select: { id: true, name: true, taxId: true, email: true } },
-  inventoryLocation: { select: { id: true, code: true, name: true } },
+  // Main location of the branch the profiles leave from (with its branch).
+  inventoryLocation: { select: { id: true, code: true, name: true, type: true, branch: { select: { id: true, name: true } } } },
   createdBy: { select: { id: true, name: true } },
   convertedBy: { select: { id: true, name: true } },
   globalDiscountApprovedBy: { select: { id: true, name: true } },
@@ -190,7 +193,7 @@ const PRICE_REQUEST_REPLACE =
 function manualKey(line: {
   referenceId: string;
   finishId: string;
-  origin: MaterialOrigin;
+  origin: MaterialOrigin | null;
   supplierId: string | null;
   quantity: number;
   unitPrice: Decimal;
@@ -221,7 +224,7 @@ type ManualPriceItem = {
   referenceDescription: string | null;
   finishCode: string;
   finishDescription: string | null;
-  origin: MaterialOrigin;
+  origin: MaterialOrigin | null;
   supplierName: string | null;
   quantity: number;
   discountPercent: string;
@@ -393,11 +396,23 @@ export class SalesService {
 
   // --- Prices ---------------------------------------------------------------
 
-  // The price ADMIN enabled for this reference, finish and origin (at most
-  // one, unique index). Its cost comes from one specific purchase line.
-  enabledPrice(client: Tx | PrismaService, selection: { referenceId: string; finishId: string; origin: MaterialOrigin }) {
+  // The price ADMIN enabled for this reference and finish (at most one per
+  // origin, unique index); its cost comes from one specific purchase line.
+  // Sales do not choose the origin (user, 16/12/2026): the most expensive
+  // enabled price is sold; with a required supplier, the most expensive of
+  // the origins it supplies. A line saved with an origin keeps that origin.
+  async enabledPrice(
+    client: Tx | PrismaService,
+    selection: { referenceId: string; finishId: string; origin: MaterialOrigin | null; supplierId?: string | null },
+  ) {
+    let origins: MaterialOrigin[] | null = selection.origin ? [selection.origin] : null;
+    if (!origins && selection.supplierId) {
+      const supplier = await client.supplier.findUnique({ where: { id: selection.supplierId }, select: { origins: true } });
+      origins = supplier?.origins ?? [];
+    }
     return client.salePrice.findFirst({
-      where: { referenceId: selection.referenceId, finishId: selection.finishId, origin: selection.origin, enabled: true },
+      where: { referenceId: selection.referenceId, finishId: selection.finishId, enabled: true, ...(origins ? { origin: { in: origins } } : {}) },
+      orderBy: [{ unitPrice: 'desc' }, { id: 'asc' }],
     });
   }
 
@@ -405,7 +420,10 @@ export class SalesService {
   // enabled. Every profile is sold with inventory (with or without chip,
   // docs/inventario-sin-chip.md): «venta sin inventario» and its list price
   // were retired on 16/12/2026; orders converted before keep how they sold.
-  async catalogPrice(client: Tx | PrismaService, selection: { referenceId: string; finishId: string; origin: MaterialOrigin }) {
+  async catalogPrice(
+    client: Tx | PrismaService,
+    selection: { referenceId: string; finishId: string; origin: MaterialOrigin | null; supplierId?: string | null },
+  ) {
     const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { family: { select: { kind: true } } } });
     const accessory = reference?.family?.kind === 'ACCESSORY';
     const salePrice = await this.enabledPrice(client, selection);
@@ -413,14 +431,19 @@ export class SalesService {
   }
 
   async salePrice(query: SalePriceQueryDto) {
-    const price = await this.catalogPrice(this.prisma, query);
-    const origin = query.origin === 'CHINA' ? 'China' : 'Nacional';
+    const price = await this.catalogPrice(this.prisma, {
+      referenceId: query.referenceId,
+      finishId: query.finishId,
+      origin: query.origin ?? null,
+      supplierId: query.supplierId ?? null,
+    });
+    const origin = query.origin ? ` de origen ${originLabel(query.origin)}` : '';
     if (!price.unitPrice) {
       return {
         available: false,
         stockTracked: true,
         accessory: price.accessory,
-        message: `Administración aún no habilitó un precio de venta para este ${price.accessory ? 'accesorio' : 'perfil'} de origen ${origin}. Usa precio manual.`,
+        message: `Administración aún no habilitó un precio de venta para este ${price.accessory ? 'accesorio' : 'perfil'}${origin}. Usa precio manual.`,
       };
     }
     return { available: true, stockTracked: true, accessory: price.accessory, unitPrice: price.unitPrice.toFixed(2) };
@@ -680,7 +703,7 @@ export class SalesService {
       let supplierName: string | null = null;
       if (line.supplierId) {
         const supplier = await tx.supplier.findUnique({ where: { id: line.supplierId } });
-        if (!supplier?.active || !supplier.origins.includes(line.origin)) {
+        if (!supplier?.active || (line.origin && !supplier.origins.includes(line.origin))) {
           throw new BadRequestException(`Renglón ${index + 1}: el proveedor no está activo o no suministra ese origen`);
         }
         supplierName = supplier.name;
@@ -699,7 +722,7 @@ export class SalesService {
       // older data) never counts as authorised.
       let discountApproval: LineDiscountApproval | null = null;
       if (line.manualUnitPrice === undefined && lineNeedsApproval(discountPercent)) {
-        const material = { referenceId: line.referenceId, finishId: line.finishId, origin: line.origin, supplierId: line.supplierId ?? null };
+        const material = { referenceId: line.referenceId, finishId: line.finishId, origin: line.origin ?? null, supplierId: line.supplierId ?? null };
         discountApproval = discountPool.take({ ...material, quantity: line.quantity }, discountPercent);
         if (!discountApproval && user.role === 'ADMIN') {
           discountApproval = { discountApprovedById: user.id, discountApprovedAt: now };
@@ -719,7 +742,7 @@ export class SalesService {
         lineNo: index + 1,
         referenceId: line.referenceId,
         finishId: line.finishId,
-        origin: line.origin,
+        origin: line.origin ?? null,
         supplierId: line.supplierId ?? null,
         quantity: line.quantity,
       };
@@ -776,10 +799,10 @@ export class SalesService {
         if (line.priceReason || line.estimatedUnitCost !== undefined) {
           throw new BadRequestException(`Renglón ${index + 1}: la justificación y el costo estimado solo aplican con precio manual`);
         }
-        const material = `${reference.code} ${finish.code} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`;
+        const material = `${reference.code} ${finish.code}${line.origin ? ` (${originLabel(line.origin)})` : ''}${supplierName ? ` de ${supplierName}` : ''}`;
         {
           // Values copied from the enabled price: later changes never touch it.
-          const price = await this.enabledPrice(tx, line);
+          const price = await this.enabledPrice(tx, identity);
           if (!price) {
             throw new BadRequestException(
               `Renglón ${index + 1}: no hay precio de venta habilitado para ${material}. Usa precio manual o pide a administración que lo habilite.`,
@@ -1711,7 +1734,7 @@ export class SalesService {
         requiresBilling: order.requiresBilling,
         invoiceNumber: order.invoiceNumber,
         billedAt: order.billedAt,
-        lines: order.lines.map((line) => ({ ...line, origin: line.origin === 'CHINA' ? 'China' : 'Nacional' })),
+        lines: order.lines.map((line) => ({ ...line, origin: originLabel(line.origin) })),
         returns: order.returns.map((item) => ({
           number: item.number,
           receivedAt: item.receivedAt!,
@@ -1725,7 +1748,7 @@ export class SalesService {
             referenceCode: line.salesOrderLine.referenceCode,
             referenceDescription: line.salesOrderLine.referenceDescription,
             finishCode: line.salesOrderLine.finishCode,
-            origin: line.salesOrderLine.origin === 'CHINA' ? 'China' : 'Nacional',
+            origin: originLabel(line.salesOrderLine.origin),
             good: line.goodQuantity ?? 0,
             damaged: line.damagedQuantity ?? 0,
             amount: dec(line.amount),
@@ -1897,19 +1920,19 @@ export class SalesService {
       let supplierName: string | null = null;
       if (dto.supplierId) {
         const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId } });
-        if (!supplier?.active || !supplier.origins.includes(dto.origin)) {
+        if (!supplier?.active || (dto.origin && !supplier.origins.includes(dto.origin))) {
           throw new BadRequestException('El proveedor no está activo o no suministra ese origen');
         }
         supplierName = supplier.name;
       }
-      await tx.salesOrderLine.update({ where: { id: lineId }, data: { origin: dto.origin, supplierId: dto.supplierId ?? null, supplierName } });
+      await tx.salesOrderLine.update({ where: { id: lineId }, data: { origin: dto.origin ?? null, supplierId: dto.supplierId ?? null, supplierName } });
       await audit(tx, {
         entity: 'SalesOrderLine',
         entityId: lineId,
         action: 'PROVENANCE_CHANGED',
         userId: user.id,
         reason: dto.reason,
-        data: { from: { origin: line.origin, supplierId: line.supplierId }, to: { origin: dto.origin, supplierId: dto.supplierId ?? null } },
+        data: { from: { origin: line.origin, supplierId: line.supplierId }, to: { origin: dto.origin ?? null, supplierId: dto.supplierId ?? null } },
       });
     });
     return this.getOrder(orderId, user);
@@ -1923,8 +1946,8 @@ export class SalesService {
     return order;
   }
 
-  // Reserves the full pending quantity of every line in the chosen location,
-  // or nothing. Idempotent by state (a confirmed order is returned as is).
+  // Reserves the full pending quantity of every line in the chosen branch
+  // (all its warehouses and stores, docs/ventas-por-sucursal.md), or nothing. Idempotent by state (a confirmed order is returned as is).
   async confirmOrder(id: string, dto: ConfirmOrderDto, user: SafeUser) {
     try {
       const outcome = await this.prisma.$transaction(
@@ -1947,12 +1970,25 @@ export class SalesService {
           const untrackedLines = await tx.salesOrderLine.count({ where: { salesOrderId: id, stockTracked: false } });
           const needsLocation = untrackedLines > 0 || lines.some((line) => !accessories.has(line.referenceId));
           let profileLocation: string | null = null;
+          let profileLocations: string[] = [];
           if (needsLocation) {
-            if (!dto.inventoryLocationId) throw new BadRequestException('Elige la ubicación de despacho de los perfiles');
-            const location = await tx.inventoryLocation.findUnique({ where: { id: dto.inventoryLocationId }, include: { branch: true } });
+            // Sales choose the branch; the order keeps its main location and
+            // reserves in every warehouse and store of the branch. A location
+            // (older clients) stands for its branch.
+            let mainId = dto.inventoryLocationId ?? null;
+            if (!mainId && dto.branchId) {
+              const branch = await tx.branch.findUnique({ where: { id: dto.branchId } });
+              if (!branch?.active) throw new BadRequestException('La sucursal no existe o está inactiva');
+              const main = await mainProfileLocation(tx, branch.id);
+              if (!main) throw new BadRequestException(`La sucursal ${branch.name} no tiene bodegas ni almacenes activos`);
+              mainId = main.id;
+            }
+            if (!mainId) throw new BadRequestException('Elige la sucursal de la que salen los perfiles');
+            const location = await tx.inventoryLocation.findUnique({ where: { id: mainId }, include: { branch: true } });
             if (!location?.active || !location.branch.active) throw new BadRequestException('La ubicación no existe o está inactiva');
             if (location.type === 'ACCESSORY_WAREHOUSE') throw new BadRequestException('Los perfiles no salen de la bodega de accesorios: elige su ubicación');
             profileLocation = location.id;
+            profileLocations = await profileScope(tx, location.id);
             await this.untracked.openTask(tx, order, profileLocation, user);
           }
           let accessoryLocation: string | null = null;
@@ -1963,7 +1999,7 @@ export class SalesService {
               throw new BadRequestException('La bodega de accesorios no existe o está inactiva');
             }
           }
-          const locationOf = (line: { referenceId: string }) => (accessories.has(line.referenceId) ? accessoryLocation! : profileLocation!);
+          const locationOf = (line: { referenceId: string }) => (accessories.has(line.referenceId) ? [accessoryLocation!] : profileLocations);
           // Lock every candidate bundle of every line once, in id order.
           const candidates = new Set<string>();
           for (const line of lines) {
@@ -1973,8 +2009,11 @@ export class SalesService {
 
           const taken = new Map<string, number>();
           const plans: { lineId: string; allocations: Allocation[] }[] = [];
-          const shortages: { lineNo: number; referenceCode: string; finishCode: string; origin: MaterialOrigin; required: number; available: number; missing: number }[] = [];
-          for (const line of lines) {
+          const shortages: { lineNo: number; referenceCode: string; finishCode: string; origin: MaterialOrigin | null; required: number; available: number; missing: number }[] = [];
+          // Restricted lines (supplier, then origin) plan first, so a line
+          // that takes any origin does not use the profiles they need.
+          const restriction = (line: { supplierId: string | null; origin: MaterialOrigin | null }) => Number(!!line.supplierId) * 2 + Number(!!line.origin);
+          for (const line of [...lines].sort((a, b) => restriction(b) - restriction(a) || a.lineNo - b.lineNo)) {
             // Quantities already authorised in partial dispatches keep their own reservations.
             const authorised = line.dispatchLines.filter((dl) => dl.dispatch.status !== 'CANCELLED').reduce((total, dl) => total + dl.quantity, 0);
             const required = line.quantity - authorised;
@@ -1988,7 +2027,7 @@ export class SalesService {
           }
           if (shortages.length > 0) {
             await tx.salesOrder.update({ where: { id }, data: { status: 'PENDING_SUPPLY', inventoryLocationId: profileLocation, accessoryLocationId: accessoryLocation } });
-            return { confirmed: false, shortages };
+            return { confirmed: false, shortages: shortages.sort((a, b) => a.lineNo - b.lineNo) };
           }
           for (const plan of plans) {
             for (const allocation of plan.allocations) {

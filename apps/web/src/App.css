@@ -5362,3 +5362,262 @@ button.doc-row:focus-visible {
   box-shadow: inset 0 0 0 1px var(--warning-border);
   font-size: 13px;
 }
+
+/* Dispatch guide (components/DispatchLineGuide.tsx): what the warehouse
+   worker still has to take, line by line, with the place of each thing. */
+.guide-summary {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 18px 20px;
+  border-radius: var(--radius);
+  background: var(--brand-navy);
+  color: #ffffff;
+  border-left: 10px solid #ffb020;
+  box-shadow: var(--shadow-lift);
+}
+
+.guide-summary.ready {
+  border-left-color: var(--brand-aqua);
+}
+
+.guide-summary.blocked {
+  border-left-color: var(--error-border);
+}
+
+.guide-summary-title {
+  margin: 0;
+  font-size: clamp(24px, 5vw, 34px);
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--brand-aqua);
+}
+
+.guide-summary.ready .guide-summary-title {
+  color: var(--brand-aqua);
+}
+
+.guide-summary:not(.ready) .guide-summary-title {
+  color: #ffd27a;
+}
+
+.guide-summary-sub,
+.guide-summary-count {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.guide-summary-count {
+  color: var(--navy-muted);
+  font-size: 15px;
+}
+
+.guide-summary-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.guide-summary-list .warn {
+  color: #ffb4b4;
+}
+
+.guide-summary-closed {
+  margin: 0 0 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.guide-line {
+  display: grid;
+  gap: 12px;
+  border-left: 6px solid #ffb020;
+}
+
+.guide-line.guide-done {
+  border-left-color: var(--success-border);
+}
+
+.guide-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.guide-material {
+  margin: 0;
+  font-size: clamp(20px, 4.4vw, 26px);
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.guide-sub {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.guide-status {
+  display: grid;
+  justify-items: end;
+  font-size: clamp(20px, 4.4vw, 26px);
+  font-weight: 800;
+  color: #b06b00;
+  white-space: nowrap;
+}
+
+.guide-status.ok {
+  color: var(--success-border);
+}
+
+.guide-status small {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.guide-bar {
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.guide-bar span {
+  display: block;
+  height: 100%;
+  background: var(--success-border);
+  transition: width 0.3s ease;
+}
+
+.guide-tasks,
+.guide-picked-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-tasks > li,
+.guide-picked-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 2px solid var(--line-strong);
+  background: var(--surface);
+}
+
+.guide-tasks > li.task-read {
+  border-color: var(--brand-blue);
+  background: var(--info-bg);
+}
+
+.guide-tasks > li.task-open {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+
+.guide-tasks > li.task-loose,
+.guide-tasks > li.task-chipless {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+
+.guide-tasks > li.task-missing {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+
+.guide-tasks > li.task-action {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+
+.task-icon {
+  flex: none;
+  width: 34px;
+  font-size: 26px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.task-body {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.task-body > strong {
+  font-size: 19px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.task-place {
+  justify-self: start;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-navy);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.task-body small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.guide-take {
+  width: 100%;
+  min-height: 52px;
+  font-size: 18px;
+}
+
+.guide-picked {
+  display: grid;
+  gap: 8px;
+}
+
+.guide-picked-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+}
+
+.guide-picked-list > li {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  flex-wrap: wrap;
+}
+
+.guide-picked-list .task-icon {
+  color: var(--success-border);
+  font-weight: 800;
+}
+
+.guide-picked-list .task-body > strong {
+  font-size: 16px;
+}
+
+@media (max-width: 560px) {
+  .guide-head {
+    flex-direction: column;
+  }
+
+  .guide-status {
+    justify-items: start;
+  }
+}

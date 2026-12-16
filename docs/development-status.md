@@ -5764,6 +5764,212 @@ SOLUALUMINIOS 2026.xlsx». Detalle en `docs/carga-clientes.md`.
 
 **Sin migración. Commit: subido a main el 16/12/2026.**
 
+## Despacho: guía clara de lo que falta por sacar (16/12/2026)
+
+Pedido del usuario: en la pantalla del despacho, que el bodeguero vea mucho
+más claro lo que le falta, incluidos los sueltos.
+
+- **Antes**:
+  - el aviso de sueltos iba arriba, separado de su renglón;
+  - los paquetes por sacar eran una línea pequeña «Sugeridos: …», sin pasillo
+    ni burro claros;
+  - había 4 cifras (KPI) y lo leído aparecía con lote y proveedor.
+- **Ahora** (`components/DispatchLineGuide.tsx`, `lib/dispatchGuide.ts`):
+  - **resumen arriba** en una frase grande: «FALTAN N PERFILES», con lo que
+    hay que hacer (leer N paquetes, abrir N, 🖐 retirar N sueltos, 🏷
+    retirar N sin chip, ⚠️ sin material, ⛔ incidencias); al terminar dice
+    «✓ TODO PREPARADO»;
+  - **cada renglón es una lista de tareas** con barra de avance y «FALTAN N»
+    o «✓ LISTO»;
+  - cada tarea lleva su lugar resaltado («Pasillo 5 · Burro 1») y el código:
+    - sueltos y sin chip, con «Ya los retiré (N perfiles)»;
+    - paquete a leer con la pistola;
+    - paquete a abrir («Abre el paquete de 30 y saca 27»), con su botón;
+    - faltante sin material asignado;
+  - «Ya preparado» en verde; las cantidades se corrigen solo con «Corregir
+    cantidades».
+  - Se retiró `LooseProfilesNotice.tsx`, que quedó dentro de la guía.
+- **API**:
+  - el detalle del despacho trae `loose.items` (cada paquete suelto o sin
+    chip con lo que falta, pasillo y burro) y `chipless` en lo preparado;
+  - no cambia ninguna regla de reserva ni de despacho.
+- **Pruebas**:
+  - e2e de despachos: 46/46 (loose-profiles, chipless-stock, sales-dispatch,
+    retail-store-loose, sales-dispatch-concurrency); `chipless-stock` ahora
+    revisa `loose.items`.
+  - Web: `tsc`, `oxlint`, sus pruebas y build correctos.
+- **Navegador** (base de pruebas, sufijo `906659cd`), con un despacho de 2
+  renglones:
+  - Negro: 8 sueltos con chip, un paquete de 10 por leer y uno de 30 por
+    abrir; Blanco: 15 sin chip;
+  - como bodeguero: el resumen pasó de «FALTAN 60» a «✓ TODO PREPARADO»
+    paso a paso (retirar sueltos, leer el chip, abrir el paquete y retirar
+    lo sin chip), y se habilitó «Revisar y confirmar salida»;
+  - en celular (375 px): sin desbordamiento y con el estado alineado; sin
+    errores de consola;
+  - datos borrados por ID: quedan 0.
+- **Ajuste (pedido del usuario)**: se quitaron los iconos de caja (📦) y
+  tijeras (✂️) del resumen y de las tareas «leer» y «abrir paquete»; se
+  conservan ✓, ⛔, ⚠️, 🖐 y 🏷. Web: `tsc`, `oxlint`, pruebas y build
+  correctos; no se repitió la revisión en el navegador.
+
+**Sin migración. Commit: subido a main el 16/12/2026.**
+
+## Ventas sin origen: solo referencia y color, al precio más caro (16/12/2026)
+
+Parte 1 de 3 del cambio pedido por el usuario («en ventas nadie escoge
+bodega, solo sucursal; los de ventas no escogen nacional o China; se vende al
+más caro; a los bodegueros no les importa sacar nacional o chino»). Partes 2
+(solo sucursal al confirmar; reserva en todas las bodegas y almacenes de la
+sucursal con un solo despacho) y 3 (revisión del lado del bodeguero) siguen
+pendientes.
+
+- **Decisiones del usuario**:
+  - el origen queda para compras, lotes y EPC; ventas solo escoge referencia
+    y color;
+  - el precio que ve ventas es el **más caro** habilitado entre China y
+    Nacional;
+  - el bodeguero puede sacar nacional o chino;
+  - «proveedor exigido» se mantiene opcional (hoy la pantalla no lo ofrece;
+    la API lo sigue aceptando y lo conservan las cotizaciones guardadas);
+  - los paquetes sin origen (sin lote) solo existen en localhost: siguen sin
+    poder venderse.
+- **Migración** `20261216180000_sales_any_origin`: `quote_lines.origin` y
+  `sales_order_lines.origin` admiten null (null = cualquier origen). Solo
+  quita el NOT NULL; no cambia datos. Las cotizaciones y órdenes anteriores
+  conservan su origen.
+- **API**:
+  - `enabledPrice`: sin origen toma el precio habilitado más caro de la
+    referencia y color; con proveedor exigido, el más caro de los orígenes
+    que ese proveedor suministra; con origen, el de ese origen.
+    `GET /sales/price` acepta `origin` opcional;
+  - `QuoteLineDto.origin` y `UpdateOrderLineDto.origin` opcionales;
+  - reserva (`eligibleWhere`): sin origen sirve cualquier paquete con lote;
+    al confirmar, los renglones restringidos (proveedor, luego origen) se
+    planean primero para que uno «cualquiera» no les quite el material;
+  - despacho (`matchBundle`): un renglón sin origen acepta paquetes chinos o
+    nacionales; si un paquete sirve a varios renglones, va primero al
+    restringido;
+  - etiquetas: `originLabel` (`sales/origin-label.ts`) muestra «Cualquiera»
+    en exportaciones y devoluciones.
+- **Web**:
+  - cotización: se quitó «Origen requerido»; el precio y la disponibilidad
+    son de cualquier origen (sin contar los de origen desconocido);
+  - un renglón de una cotización anterior que exige origen lo dice («Esta
+    cotización exige origen Nacional») con el botón «Vender de cualquier
+    origen»;
+  - cotización y orden: sin columna «Origen»; si el renglón exige origen o
+    proveedor se ve como «Solo Nacional» bajo el material; la guía de
+    despacho igual.
+- **Pruebas**:
+  - nueva `test/sales-any-origin.e2e-spec.ts` (2): precio más caro sin
+    origen y con proveedor; cotización sin origen; orden con un renglón sin
+    origen y otro Nacional que reserva y despacha paquetes chino y nacional
+    en el renglón correcto; libro mayor sin problemas;
+  - e2e completo (`--maxWorkers=4`): 48 archivos, 334/334;
+  - API: unitarias 121/121, `tsc` (solo el error previo de `load-spec`),
+    `oxlint` (solo las 2 advertencias previas de order-payments);
+  - web: `tsc`, `oxlint`, build correctos.
+- **Navegador** (base de pruebas, sufijo `e2cdae90`): como vendedor, una
+  referencia con precio Nacional $13.000 y China $26.000 y paquetes de 10
+  nacionales y 12 chinos: la cotización nueva no pide origen, muestra
+  $26.000 y «Disponible: 22»; la cotización anterior Nacional muestra $13.000,
+  «Disponible Nacional: 10» y, con «Vender de cualquier origen», $26.000 y 22
+  (sin guardar). Datos borrados por ID (quedan 0); servidores detenidos.
+- La migración también se aplicó a la base local de desarrollo y a la de
+  pruebas. **En el servidor falta `prisma migrate deploy`** al desplegar.
+
+**Con migración. Commit: subido a main el 16/12/2026.**
+
+## Ventas por sucursal: se escoge la sucursal, no la bodega (16/12/2026)
+
+Parte 2 de 3 (plan y estado en `docs/ventas-por-sucursal.md`). Pedido del
+usuario: en ventas nadie escoge bodega o almacén, solo sucursal; el sistema
+dice de dónde sacar cada paquete. En la sucursal principal la bodega y el
+almacén están juntos y tienen los mismos responsables (salvo accesorios).
+
+- **Sin migración.** La orden y el despacho guardan, como antes, una
+  ubicación «principal» de la sucursal (`mainProfileLocation`: la primera
+  bodega activa por código; si no hay, el primer almacén). Lo demás se
+  calcula sobre el alcance de esa ubicación (`locations/branch-scope.ts`):
+  todas las bodegas y almacenes activos de la sucursal, nunca la bodega de
+  accesorios (que sigue siendo su propio alcance).
+- **API**:
+  - confirmar orden: `branchId` (o `inventoryLocationId`, que vale por su
+    sucursal); reserva en todo el alcance (`eligibleWhere` recibe la lista de
+    ubicaciones); una sucursal sin bodegas ni almacenes activos responde 400;
+  - despacho: entrega parcial con `branchId`; responsables y quién lo ve o lo
+    ejecuta = bodegueros de cualquier bodega o almacén de la sucursal
+    (`sameScopeAs`, `assertExecutor` ahora asíncrono);
+    `GET /dispatches/eligible-assignees?branchId=`;
+  - lectura y confirmación: un paquete de otra sucursal abre incidencia
+    («este despacho sale de la sucursal …»);
+  - detalle del despacho: `location` (nombre de la bodega o almacén) en
+    sueltos, sugeridos y preparados; la ubicación del despacho y de la orden
+    traen `type` y `branch`;
+  - disponibilidad de la cotización: cada ubicación trae su `branch`;
+  - lectores fijos: sirven los de cualquier ubicación de la sucursal;
+  - devoluciones: los bodegueros de la sucursal las ven y reciben; los
+    perfiles vuelven al paquete del que salieron, esté en la bodega o en el
+    almacén.
+- **Web**:
+  - orden: «Confirmar y reservar» y la entrega parcial piden solo
+    **Sucursal**, con la del vendedor por defecto (`lib/myBranch.ts`);
+    encabezado «sale de la sucursal …»;
+  - guía de despacho: el lugar dice la bodega o el almacén («Almacén»,
+    «Bodega · Pasillo 5 · Burro 1»);
+  - cotización: disponible «en … (tu sucursal)» y «En otras sucursales».
+- **Pruebas**:
+  - nueva `test/sales-by-branch.e2e-spec.ts`: sucursal sin ubicaciones → 400;
+    22 perfiles = 12 sueltos del almacén + paquete de 10 de la bodega, nada de
+    otra sucursal; 23 → pendiente; responsables de bodega y almacén, no el de
+    otra sucursal; el bodeguero no asignado ve y prepara; paquete de otra
+    sucursal → incidencia; salidas desde la ubicación de cada paquete; libro
+    mayor sin problemas;
+  - `sales-dispatch` y `sales-returns-hardening` suponían dos bodegas de la
+    misma sucursal con equipos distintos: ahora la segunda está en otra
+    sucursal (`sales-returns-hardening` no limpia sus datos, como antes);
+  - e2e completo (`--maxWorkers=4`): 49 archivos, 335/335; API unitarias
+    121/121, `tsc` (solo el error previo de `load-spec`), `oxlint` (solo las
+    2 advertencias previas); web `tsc`, `oxlint`, pruebas y build correctos.
+- **Navegador** (base de pruebas, sufijo `c59f739b`): como vendedor, la orden
+  de 22 perfiles mostró solo «Sucursal» con la suya puesta; confirmada: «sale
+  de la sucursal …»; el despacho ofreció a los bodegueros de la bodega y del
+  almacén; la guía: «Retira 12 perfiles SUELTOS · Almacén» y «Lee con la
+  pistola el paquete de 10 perfiles · Bodega · Pasillo 5 · Burro 1»; en
+  celular (375 px) sin desbordamiento. Datos borrados por ID (quedan 0);
+  servidores detenidos.
+
+**Sin migración. Commit: subido a main el 16/12/2026.**
+
+## Ventas por sucursal: revisión del lado del bodeguero (16/12/2026)
+
+Parte 3 de 3 (`docs/ventas-por-sucursal.md`).
+
+- **Prueba e2e** nueva en `test/sales-by-branch.e2e-spec.ts`: sucursal con
+  Bodega (10 nacionales), Bodega 2 (10 chinos) y Almacén (5 chinos sueltos);
+  orden de 15 sin origen reserva los 5 sueltos y el nacional; el bodeguero
+  lee el paquete chino de Bodega 2 (no el sugerido): se acepta, la reserva se
+  mueve y el nacional queda libre; leer después el nacional responde
+  `LOOSE_FIRST`; el bodeguero del almacén (no asignado) retira los sueltos y
+  confirma; salidas desde cada ubicación; libro mayor sin problemas.
+- **Textos**: API (`dispatch.service`) y web (`OperationsPanel`) ya no dicen
+  «sueltos del almacén» para perfiles sueltos de cualquier ubicación.
+- **Verificación**: e2e completo 49 archivos, 336/336; `sales-by-branch`
+  2/2 tras corregir un tipo de la prueba; API `tsc` (solo el error previo de
+  `load-spec`) y `oxlint` (solo las 2 advertencias previas); web `oxlint` y
+  build correctos.
+- **Navegador** (base de pruebas, sufijo `e839e021`), como bodeguero en
+  celular: lista de despachos, guía («Retira 5 perfiles SUELTOS · Almacén»,
+  paquete sugerido en Bodega), lectura por teclado del chip chino de Bodega 2
+  («Preparado: paquete completo de 10 perfiles», «Bodega 2 · Pasillo 2 ·
+  Burro 3»), el paquete sugerido desapareció de la guía, «Ya los retiré»,
+  «✓ TODO PREPARADO» y «Confirmar salida física» (15 entregados). En la base:
+  salidas desde Bodega 2 (10) y Almacén (5); el nacional con 10 y sin
+  reservas. Datos borrados por ID (quedan 0); servidores detenidos.
+
+**Sin migración. Commit: subido a main el 16/12/2026.**
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

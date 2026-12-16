@@ -41,8 +41,8 @@ export class DispatchController {
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('dispatches/eligible-assignees')
-  eligibleAssignees(@Query('inventoryLocationId') inventoryLocationId: string) {
-    return this.dispatches.eligibleAssignees(String(inventoryLocationId ?? ''));
+  eligibleAssignees(@Query('inventoryLocationId') inventoryLocationId?: string, @Query('branchId') branchId?: string) {
+    return this.dispatches.eligibleAssigneesFor({ inventoryLocationId: inventoryLocationId ? String(inventoryLocationId) : undefined, branchId: branchId ? String(branchId) : undefined });
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')

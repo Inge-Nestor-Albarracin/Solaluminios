@@ -15,6 +15,8 @@ import type { SafeUser } from '../auth/auth.types.js';
 import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { enqueue } from '../notifications/outbox.js';
+import { inSameScope, mainProfileLocation, profileScope, sameScopeAs } from '../locations/branch-scope.js';
+import { originLabel } from '../sales/origin-label.js';
 import { ReservationsService, USE_ORDER, eligibleWhere } from '../sales/reservations.service.js';
 import { SalesService } from '../sales/sales.service.js';
 import { SETTING_KEYS, SettingsService } from '../supply/settings.service.js';
@@ -82,15 +84,17 @@ export class DispatchService {
         OR: [
           { assigneeId: user.id },
           { salesOrder: { createdById: user.id } },
-          ...(user.defaultInventoryLocationId ? [{ inventoryLocationId: user.defaultInventoryLocationId }] : []),
+          ...(user.defaultInventoryLocationId ? [{ inventoryLocation: sameScopeAs(user.defaultInventoryLocationId) }] : []),
         ],
       };
     }
+    // Warehouse staff of any warehouse or store of the dispatch's branch
+    // (docs/ventas-por-sucursal.md).
     if (user.role === 'WAREHOUSE') {
       return {
         OR: [
           { assigneeId: user.id },
-          ...(user.defaultInventoryLocationId ? [{ inventoryLocationId: user.defaultInventoryLocationId }] : []),
+          ...(user.defaultInventoryLocationId ? [{ inventoryLocation: sameScopeAs(user.defaultInventoryLocationId) }] : []),
         ],
       };
     }
@@ -98,15 +102,24 @@ export class DispatchService {
   }
 
   // Execution (scan, prepare, confirm): the assignee, warehouse staff of
-  // the dispatch location, or ADMIN.
-  private assertExecutor(dispatch: Dispatch, user: SafeUser) {
+  // the dispatch's branch (any of its warehouses and stores), or ADMIN.
+  private async assertExecutor(client: Tx | PrismaService, dispatch: Dispatch, user: SafeUser) {
     const allowed =
       user.role === 'ADMIN' ||
-      (user.role === 'WAREHOUSE' && (dispatch.assigneeId === user.id || dispatch.inventoryLocationId === user.defaultInventoryLocationId)) ||
+      (user.role === 'WAREHOUSE' &&
+        (dispatch.assigneeId === user.id || (await inSameScope(client, dispatch.inventoryLocationId, user.defaultInventoryLocationId)))) ||
       // Accessory dispatches: Accesorios (its warehouse) or the assigned
       // «Ventas y accesorios» seller.
       (operatesAccessories(user) && (dispatch.assigneeId === user.id || (user.role === 'ACCESSORIES' && dispatch.inventoryLocationId === user.defaultInventoryLocationId)));
     if (!allowed) throw new ForbiddenException('No puedes ejecutar este despacho');
+  }
+
+  // Locations a dispatch takes bundles from and how to name them: the whole
+  // branch for profiles, the accessories warehouse for accessories.
+  private async dispatchScope(client: Tx | PrismaService, inventoryLocationId: string) {
+    const location = await client.inventoryLocation.findUniqueOrThrow({ where: { id: inventoryLocationId }, include: { branch: { select: { name: true } } } });
+    const ids = await profileScope(client, inventoryLocationId);
+    return { ids, label: location.type === 'ACCESSORY_WAREHOUSE' ? location.name : `la sucursal ${location.branch.name}` };
   }
 
   private async lockDispatch(tx: Tx, id: string, user: SafeUser) {
@@ -127,14 +140,23 @@ export class DispatchService {
       WHERE d.id = ${dispatchId} FOR UPDATE OF o`;
   }
 
-  // Profiles: warehouse staff of the location. Accessories warehouse:
+  // Profiles: warehouse staff of any warehouse or store of the branch.
+  // Accessories warehouse:
   // Accesorios of that warehouse and the «Ventas y accesorios» sellers; with
   // nobody, the oldest active administrator (docs/accesorios-venta.md).
+  // For the dispatch form: a location, or a branch (its profile staff).
+  async eligibleAssigneesFor(query: { inventoryLocationId?: string; branchId?: string }) {
+    if (query.inventoryLocationId) return this.eligibleAssignees(query.inventoryLocationId);
+    if (!query.branchId) return [];
+    const main = await mainProfileLocation(this.prisma, query.branchId);
+    return main ? this.eligibleAssignees(main.id) : [];
+  }
+
   async eligibleAssignees(inventoryLocationId: string, client: Tx | PrismaService = this.prisma) {
     const location = await client.inventoryLocation.findUnique({ where: { id: inventoryLocationId }, select: { type: true } });
     if (location?.type !== 'ACCESSORY_WAREHOUSE') {
       return client.user.findMany({
-        where: { active: true, role: 'WAREHOUSE', defaultInventoryLocationId: inventoryLocationId },
+        where: { active: true, role: 'WAREHOUSE', defaultInventoryLocation: sameScopeAs(inventoryLocationId) },
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
       });
@@ -162,7 +184,7 @@ export class DispatchService {
       throw new BadRequestException(
         location?.type === 'ACCESSORY_WAREHOUSE'
           ? 'El responsable de un despacho de accesorios debe ser un usuario activo de Accesorios (o de Ventas y accesorios)'
-          : 'El responsable debe ser un usuario activo de bodega asignado a la ubicación del despacho (Administración → Usuarios → ubicación predeterminada)',
+          : 'El responsable debe ser un usuario activo de bodega asignado a una bodega o almacén de la sucursal del despacho (Administración → Usuarios → ubicación predeterminada)',
       );
     }
     return tx.user.findUniqueOrThrow({ where: { id: assigneeId } });
@@ -207,8 +229,16 @@ export class DispatchService {
           if (kinds.size > 1) throw new BadRequestException('Un despacho lleva perfiles o accesorios, no los dos: crea un despacho para cada uno');
           const accessoryDispatch = kinds.has(true);
           const reservedIn = accessoryDispatch ? order.accessoryLocationId : order.inventoryLocationId;
-          const locationId = reservedIn ?? dto.inventoryLocationId ?? (accessoryDispatch ? await saleAccessoryWarehouse(tx, user) : null);
-          if (!locationId) throw new BadRequestException('Indica la ubicación de salida del despacho');
+          // A partial dispatch of an order not reserved yet: the branch
+          // chosen here (its main location), or a location (older clients).
+          let chosen = dto.inventoryLocationId ?? null;
+          if (!chosen && dto.branchId && !accessoryDispatch && !reservedIn) {
+            const main = await mainProfileLocation(tx, dto.branchId);
+            if (!main) throw new BadRequestException('La sucursal no tiene bodegas ni almacenes activos');
+            chosen = main.id;
+          }
+          const locationId = reservedIn ?? chosen ?? (accessoryDispatch ? await saleAccessoryWarehouse(tx, user) : null);
+          if (!locationId) throw new BadRequestException('Indica la sucursal de salida del despacho');
           if (dto.inventoryLocationId && reservedIn && dto.inventoryLocationId !== reservedIn) {
             throw new BadRequestException('El despacho sale de la ubicación en la que se reservó la orden');
           }
@@ -220,6 +250,7 @@ export class DispatchService {
             );
           }
           await this.requireAssignee(tx, dto.assigneeId, locationId);
+          const scopeIds = await profileScope(tx, locationId);
           const seen = new Set<string>();
           for (const input of dto.lines) {
             const line = byId.get(input.salesOrderLineId);
@@ -242,14 +273,14 @@ export class DispatchService {
           if (partial) {
             const candidates = new Set<string>();
             for (const input of dto.lines) {
-              for (const bundleId of await this.reservations.candidateIds(tx, byId.get(input.salesOrderLineId)!, locationId)) candidates.add(bundleId);
+              for (const bundleId of await this.reservations.candidateIds(tx, byId.get(input.salesOrderLineId)!, scopeIds)) candidates.add(bundleId);
             }
             await this.reservations.lockBundles(tx, [...candidates]);
             const taken = new Map<string, number>();
             const shortages: string[] = [];
             for (const input of dto.lines) {
               const line = byId.get(input.salesOrderLineId)!;
-              const plan = await this.reservations.plan(tx, line, locationId, input.quantity, taken, candidates);
+              const plan = await this.reservations.plan(tx, line, scopeIds, input.quantity, taken, candidates);
               if (plan.shortage > 0) shortages.push(`Renglón ${line.lineNo} (${line.referenceCode} ${line.finishCode}): faltan ${plan.shortage} perfiles`);
               for (const a of plan.allocations) taken.set(a.bundleId, (taken.get(a.bundleId) ?? 0) + a.quantity);
               plans.push({ lineId: line.id, quantity: input.quantity, allocations: plan.allocations });
@@ -291,7 +322,7 @@ export class DispatchService {
           const summary = dto.lines
             .map((input) => {
               const line = byId.get(input.salesOrderLineId)!;
-              return `${input.quantity} ${accessoryDispatch ? 'unid.' : 'perfiles'} ${line.referenceCode} ${line.finishCode} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`;
+              return `${input.quantity} ${accessoryDispatch ? 'unid.' : 'perfiles'} ${line.referenceCode} ${line.finishCode}${line.origin ? ` (${originLabel(line.origin)})` : ''}`;
             })
             .join('; ');
           await tx.task.create({
@@ -359,7 +390,7 @@ export class DispatchService {
         where,
         include: {
           salesOrder: { select: { id: true, number: true, customerName: true } },
-          inventoryLocation: { select: { id: true, code: true, name: true } },
+          inventoryLocation: { select: { id: true, code: true, name: true, type: true, branch: { select: { id: true, name: true } } } },
           assignee: { select: { id: true, name: true } },
           _count: { select: { incidents: { where: { status: 'OPEN' } } } },
         },
@@ -378,7 +409,7 @@ export class DispatchService {
       where: { id, ...this.scope(user) },
       include: {
         salesOrder: { select: { id: true, number: true, customerName: true, status: true, createdById: true } },
-        inventoryLocation: { select: { id: true, code: true, name: true } },
+        inventoryLocation: { select: { id: true, code: true, name: true, type: true, branch: { select: { id: true, name: true } } } },
         assignee: { select: { id: true, name: true } },
         createdBy: { select: { id: true, name: true } },
         confirmedBy: { select: { id: true, name: true } },
@@ -409,7 +440,9 @@ export class DispatchService {
                     quantity: true,
                     openedAt: true,
                     basket: true,
+                    chipless: true,
                     rack: { select: { number: true, aisle: { select: { number: true } } } },
+                    inventoryLocation: { select: { name: true } },
                   },
                 },
               },
@@ -423,8 +456,10 @@ export class DispatchService {
                     epc: true,
                     quantity: true,
                     openedAt: true,
+                    chipless: true,
                     lot: { select: { code: true, origin: true, supplier: { select: { name: true } } } },
                     rack: { select: { number: true, aisle: { select: { number: true } } } },
+                    inventoryLocation: { select: { name: true } },
                   },
                 },
               },
@@ -469,6 +504,24 @@ export class DispatchService {
             // Still to obtain from closed bundles (read whole, or open one).
             missing: Math.max(0, line.quantity - looseAssigned - closedPicked),
             places,
+            // Where each assigned loose profile is, and whether it never had a
+            // chip (docs/inventario-sin-chip.md): what the worker goes to take.
+            items: [...new Set(looseReserved.map((r) => r.bundle.id))].map((bundleId) => {
+              const bundle = looseReserved.find((r) => r.bundle.id === bundleId)!.bundle;
+              const assigned = looseReserved.filter((r) => r.bundle.id === bundleId).reduce((total, r) => total + r.quantity, 0);
+              const taken = line.picks.filter((pick) => pick.bundle.id === bundleId).reduce((total, pick) => total + pick.quantity, 0);
+              return {
+                bundleId,
+                code: bundle.epc,
+                chipless: bundle.chipless,
+                assigned,
+                toTake: Math.max(0, assigned - taken),
+                // Warehouse or store of the branch where it is.
+                location: bundle.inventoryLocation.name,
+                aisle: bundle.rack?.aisle.number ?? null,
+                rack: bundle.rack?.number ?? null,
+              };
+            }),
           },
           // Closed bundles reserved for this line and not yet read.
           suggested: line.reservations
@@ -482,6 +535,7 @@ export class DispatchService {
               // basket of accessories never opens: it gives units).
               needsOpening: !r.bundle.basket && r.quantity < r.bundle.quantity,
               basket: r.bundle.basket,
+              location: r.bundle.inventoryLocation.name,
               aisle: r.bundle.rack?.aisle.number ?? null,
               rack: r.bundle.rack?.number ?? null,
             })),
@@ -489,11 +543,13 @@ export class DispatchService {
             bundleId: pick.bundle.id,
             epc: pick.bundle.epc,
             loose: pick.bundle.openedAt !== null,
+            chipless: pick.bundle.chipless,
             quantity: pick.quantity,
             bundleQuantity: pick.bundle.quantity,
             lot: pick.bundle.lot?.code ?? null,
             origin: pick.bundle.lot?.origin ?? null,
             supplier: pick.bundle.lot?.supplier?.name ?? null,
+            location: pick.bundle.inventoryLocation.name,
             aisle: pick.bundle.rack?.aisle.number ?? null,
             rack: pick.bundle.rack?.number ?? null,
           })),
@@ -530,7 +586,7 @@ export class DispatchService {
           const dispatch = user
             ? await this.lockDispatch(tx, id, user)
             : await this.lockDispatchForDevice(tx, id);
-          if (user) this.assertExecutor(dispatch, user);
+          if (user) await this.assertExecutor(tx, dispatch, user);
           if (dispatch.status !== 'OPEN') throw new ConflictException('El despacho no está abierto');
           return this.scanLocked(tx, dispatch, epc, user, context);
         },
@@ -630,12 +686,12 @@ export class DispatchService {
       return {
         result: 'OPENED' as const,
         epc,
-        message: 'Este paquete ya está abierto: sus perfiles son sueltos del almacén. Prepáralos con el aviso de sueltos del despacho, sin leer chips.',
+        message: 'Este paquete ya está abierto: sus perfiles son sueltos. Si la guía del despacho los pide, retíralos y pulsa «Ya los retiré», sin leer chips.',
       };
     }
 
     const lines = await this.requirements(tx, dispatch.id);
-    const location = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: dispatch.inventoryLocationId }, select: { code: true, name: true } });
+    const scope = await this.dispatchScope(tx, dispatch.inventoryLocationId);
     const scanned: ScannedBundle = {
       id: bundle.id,
       epc: bundle.epc,
@@ -650,7 +706,7 @@ export class DispatchService {
       supplierId: bundle.lot?.supplierId ?? null,
       supplierName: bundle.lot?.supplier?.name ?? null,
     };
-    const match = matchBundle(scanned, lines, dispatch.inventoryLocationId, `${location.code} ${location.name}`);
+    const match = matchBundle(scanned, lines, scope.ids, scope.label);
     if (!match.ok) {
       if (match.kind === 'OTHER') {
         await record('LINE_COMPLETE');
@@ -686,7 +742,7 @@ export class DispatchService {
       return {
         result: 'LOOSE_FIRST' as const,
         epc,
-        message: `Renglón ${match.line.lineNo}: lo que falta se completa con ${looseToTake} perfiles sueltos del almacén. No uses este paquete.`,
+        message: `Renglón ${match.line.lineNo}: lo que falta se completa con ${looseToTake} perfiles sueltos ya separados (la guía dice dónde están). No uses este paquete.`,
       };
     }
     const suggested = Math.min(free, fromClosed);
@@ -756,7 +812,7 @@ export class DispatchService {
       await this.prisma.$transaction(
         async (tx) => {
           const dispatch = await this.lockDispatch(tx, id, user);
-          this.assertExecutor(dispatch, user);
+          await this.assertExecutor(tx, dispatch, user);
           if (dispatch.status !== 'OPEN') throw new ConflictException('El despacho no está abierto');
           const pick = await tx.dispatchPick.findUnique({ where: { dispatchId_bundleId: { dispatchId: id, bundleId } } });
           if (!pick) throw new NotFoundException('El paquete no está preparado en este despacho; léelo primero');
@@ -800,12 +856,13 @@ export class DispatchService {
     const line = await tx.dispatchLine.findUniqueOrThrow({ where: { id: dispatchLineId }, include: { picks: true, salesOrderLine: true } });
     const current = await tx.stockReservation.findMany({ where: { dispatchLineId, status: 'ACTIVE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const picks = new Map(line.picks.map((pick) => [pick.bundleId, pick.quantity]));
-    const eligible = await tx.bundle.findMany({ where: eligibleWhere(line.salesOrderLine, dispatch.inventoryLocationId), select: { id: true } });
+    const scopeIds = await profileScope(tx, dispatch.inventoryLocationId);
+    const eligible = await tx.bundle.findMany({ where: eligibleWhere(line.salesOrderLine, scopeIds), select: { id: true } });
     const involved = new Set<string>([...picks.keys(), ...current.map((row) => row.bundleId), ...eligible.map((bundle) => bundle.id)]);
     await this.reservations.lockBundles(tx, [...involved]);
     // Read again after the lock: quantities, openings and places may have changed.
     const candidates = await tx.bundle.findMany({
-      where: { ...eligibleWhere(line.salesOrderLine, dispatch.inventoryLocationId), id: { in: [...involved] } },
+      where: { ...eligibleWhere(line.salesOrderLine, scopeIds), id: { in: [...involved] } },
       select: { id: true, quantity: true, openedAt: true, chipless: true },
       orderBy: USE_ORDER,
     });
@@ -906,7 +963,7 @@ export class DispatchService {
       await this.prisma.$transaction(
         async (tx) => {
           const dispatch = await this.lockDispatch(tx, id, user);
-          this.assertExecutor(dispatch, user);
+          await this.assertExecutor(tx, dispatch, user);
           if (dispatch.status !== 'OPEN') throw new ConflictException('El despacho no está abierto');
           await work(tx, dispatch);
         },
@@ -934,7 +991,7 @@ export class DispatchService {
           // overwrites an exit that was just confirmed.
           await this.lockOrderOf(tx, id);
           const dispatch = await this.lockDispatch(tx, id, user);
-          this.assertExecutor(dispatch, user);
+          await this.assertExecutor(tx, dispatch, user);
           if (dispatch.status === 'CONFIRMED') {
             if (dispatch.confirmOperationKey === operationKey) return;
             throw new ConflictException('El despacho ya estaba confirmado; no se registra otra salida');
@@ -954,7 +1011,7 @@ export class DispatchService {
           }
           const picks = lines.flatMap((line) => line.picks.map((pick) => ({ ...pick, line })));
           await this.reservations.lockBundles(tx, picks.map((pick) => pick.bundleId));
-          const location = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: dispatch.inventoryLocationId } });
+          const scope = await this.dispatchScope(tx, dispatch.inventoryLocationId);
           const now = new Date();
           for (const pick of picks.sort((a, b) => a.bundleId.localeCompare(b.bundleId))) {
             const bundle = await tx.bundle.findUniqueOrThrow({
@@ -991,8 +1048,8 @@ export class DispatchService {
                   pending: pick.quantity,
                 },
               ],
-              dispatch.inventoryLocationId,
-              location.name,
+              scope.ids,
+              scope.label,
             );
             if (!match.ok) throw new ConflictException(`Paquete ${bundle.epc}: ${match.message}`);
             if (pick.quantity > bundle.quantity) throw new ConflictException(`El paquete ${bundle.epc} ya no tiene ${pick.quantity} perfiles`);
@@ -1106,7 +1163,7 @@ export class DispatchService {
     await this.prisma.$transaction(async (tx) => {
       const dispatch = await this.lockDispatch(tx, id, user);
       const supervisorId = await this.settings.get(SETTING_KEYS.dispatchSupervisorId, tx);
-      if (user.role !== 'ADMIN' && user.id !== supervisorId) this.assertExecutor(dispatch, user);
+      if (user.role !== 'ADMIN' && user.id !== supervisorId) await this.assertExecutor(tx, dispatch, user);
       const incident = await tx.dispatchIncident.findFirst({ where: { id: incidentId, dispatchId: id } });
       if (!incident) throw new NotFoundException('La incidencia no existe');
       if (incident.status === 'RESOLVED') return;

@@ -7,6 +7,7 @@ import { ZERO, dec, sum, type Decimal } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
+import { inSameScope, profileScope, sameScopeAs } from '../locations/branch-scope.js';
 import { enqueue } from '../notifications/outbox.js';
 import { COLLECTED_LATER, CONTADO, customerCredit, day, parsePaymentDay, pesos, requireTransferEntity } from '../sales/order-payments.js';
 import { ReservationsService } from '../sales/reservations.service.js';
@@ -75,7 +76,8 @@ export class ReturnsService {
       case 'WAREHOUSE':
         return {
           status: { in: ['APPROVED', 'RECEIVED'] },
-          OR: [{ receiverId: user.id }, ...(user.defaultInventoryLocationId ? [{ inventoryLocationId: user.defaultInventoryLocationId }] : [])],
+          // Staff of any warehouse or store of the return's branch.
+          OR: [{ receiverId: user.id }, ...(user.defaultInventoryLocationId ? [{ inventoryLocation: sameScopeAs(user.defaultInventoryLocationId) }] : [])],
         };
       case 'BILLING':
         return { status: 'RECEIVED', salesOrder: { requiresBilling: true } };
@@ -190,7 +192,11 @@ export class ReturnsService {
 
   // Bundles each order line left from (confirmed dispatches), with what
   // already came back into each from received returns.
+  // `here`: the bundle is in the return's location or in another warehouse
+  // or store of its branch (profiles leave from the whole branch,
+  // docs/ventas-por-sucursal.md); the profiles go back into it, where it is.
   private async sources(client: Tx | PrismaService, orderLineIds: string[], locationId: string) {
+    const scope = new Set(await profileScope(client, locationId));
     const picks = await client.dispatchPick.findMany({
       where: { dispatch: { status: 'CONFIRMED', inventoryLocationId: locationId }, dispatchLine: { salesOrderLineId: { in: orderLineIds } } },
       select: {
@@ -212,7 +218,7 @@ export class ReturnsService {
         bundleId: pick.bundle.id,
         epc: pick.bundle.epc,
         closed: pick.bundle.openedAt === null,
-        here: pick.bundle.inventoryLocationId === locationId,
+        here: scope.has(pick.bundle.inventoryLocationId),
         picked: 0,
         returned: 0,
         leftAt,
@@ -528,11 +534,11 @@ export class ReturnsService {
     return this.get(id, user);
   }
 
-  // Warehouse staff of the place in turn; without staff, the oldest active
+  // Warehouse staff of the branch in turn; without staff, the oldest active
   // administrator (with a note in the task).
   private async nextReceiver(tx: Tx, locationId: string): Promise<{ id: string; fallback: boolean }> {
     const staff = await tx.user.findMany({
-      where: { active: true, role: 'WAREHOUSE', defaultInventoryLocationId: locationId },
+      where: { active: true, role: 'WAREHOUSE', defaultInventoryLocation: sameScopeAs(locationId) },
       select: { id: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
@@ -743,7 +749,7 @@ export class ReturnsService {
       await this.reservations.lockBundles(tx, [...new Set(plan.map((p) => p.bundleId))]);
       for (const step of [...plan].sort((a, b) => a.bundleId.localeCompare(b.bundleId) || a.lineId.localeCompare(b.lineId))) {
         const bundle = await tx.bundle.findUniqueOrThrow({ where: { id: step.bundleId } });
-        if (bundle.inventoryLocationId !== item.inventoryLocationId) {
+        if (!(await inSameScope(tx, bundle.inventoryLocationId, item.inventoryLocationId))) {
           throw new ConflictException(`El paquete ${bundle.epc} cambió de ubicación; vuelve a intentarlo`);
         }
         if (step.closed && bundle.openedAt) throw new ConflictException(`El paquete ${bundle.epc} ya está abierto: recibe sus perfiles como sueltos`);

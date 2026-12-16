@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Page } from '../api/types'
 import { Empty, Loading, Notice, PageHeader, Pagination } from '../components/ui'
-import { DISPATCH_STATUS_LABEL, type DispatchListItem } from '../lib/commerce'
+import { DISPATCH_STATUS_LABEL, leavesFrom, type DispatchListItem } from '../lib/commerce'
 import { formatDateTime } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import { useNow } from '../lib/useNow'
@@ -57,7 +57,7 @@ export function DispatchesView({ navigate }: { navigate: Navigate }) {
                 <span className="doc-main">
                   <strong>{item.number}{item.partial ? ' · parcial' : ''}</strong>
                   <small>
-                    Orden {item.salesOrder.number} · {item.salesOrder.customerName} · {item.inventoryLocation.name} · {item.assignee.name}
+                    Orden {item.salesOrder.number} · {item.salesOrder.customerName} · {leavesFrom(item.inventoryLocation)} · {item.assignee.name}
                   </small>
                 </span>
                 <span className="doc-side">

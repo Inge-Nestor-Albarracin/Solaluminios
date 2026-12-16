@@ -135,7 +135,7 @@ function OpenForm({ bundle, onDone, onRefresh }: { bundle: BundleDetail; onDone:
     <form className="form-grid" onSubmit={submit}>
       {op.error ? <div className="field-wide"><Notice kind="error">{op.error}</Notice></div> : null}
       <p className="field-wide field-hint">
-        Úsalo cuando necesites solo una parte de un paquete. Sus perfiles pasan a ser sueltos del almacén y los despachos los usan primero.
+        Úsalo cuando necesites solo una parte de un paquete. Sus perfiles pasan a ser sueltos y los despachos los usan primero.
         No es una salida: el total no cambia.
       </p>
       <div className="field-wide">
@@ -444,7 +444,7 @@ export function OperationsPanel({
         {bundle.openedAt ? (
           <Notice kind="info">
             Paquete abierto el {new Date(bundle.openedAt).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}
-            {bundle.openedBy ? ` por ${bundle.openedBy.name}` : ''}: sus {bundle.quantity} perfiles son sueltos del almacén. Los despachos los
+            {bundle.openedBy ? ` por ${bundle.openedBy.name}` : ''}: sus {bundle.quantity} perfiles son sueltos. Los despachos los
             usan primero; no hace falta registrar una salida manual.
           </Notice>
         ) : null}

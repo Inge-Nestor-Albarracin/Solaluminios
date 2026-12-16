@@ -455,7 +455,7 @@ export class MaterialRequestsService {
           supplierName: bundle.lot?.supplier?.name ?? null,
         },
         requirements,
-        source.id,
+        [source.id],
         source.name,
       );
       if (!match.ok) throw new ConflictException(match.message.replace('Este despacho', 'Esta solicitud').replace('este despacho', 'esta solicitud'));

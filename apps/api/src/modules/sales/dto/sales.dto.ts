@@ -93,7 +93,8 @@ export class AvailabilityQueryDto {
   inventoryLocationId?: string;
 }
 
-// Sale price for a material and origin, from the rule set by ADMIN.
+// Sale price for a material, from the rule set by ADMIN: the most expensive
+// enabled price (of the origin or supplier, when given).
 export class SalePriceQueryDto {
   @IsString()
   @IsNotEmpty()
@@ -105,8 +106,9 @@ export class SalePriceQueryDto {
   @MaxLength(50)
   finishId!: string;
 
+  @IsOptional()
   @IsEnum(MaterialOrigin)
-  origin!: MaterialOrigin;
+  origin?: MaterialOrigin;
 
   @IsOptional()
   @IsString()
@@ -125,9 +127,12 @@ export class QuoteLineDto {
   @MaxLength(50)
   finishId!: string;
 
-  // Required and explicit: China and National are different restrictions.
-  @IsEnum(MaterialOrigin, { message: 'Indica el origen del material (China o Nacional)' })
-  origin!: MaterialOrigin;
+  // Sales choose only reference and colour (user, 16/12/2026): without an
+  // origin any origin serves and the most expensive enabled price is sold.
+  // Kept optional for lines that must be of one origin.
+  @IsOptional()
+  @IsEnum(MaterialOrigin, { message: 'El origen debe ser China o Nacional' })
+  origin?: MaterialOrigin;
 
   // Only when the customer requires a specific supplier.
   @IsOptional()
@@ -481,9 +486,18 @@ export class CustomerBillingDataDto {
 }
 
 export class ConfirmOrderDto {
-  // Location from which the profiles (and lines sold without inventory) are
-  // reserved and dispatched. Accessories always go from the accessories
-  // warehouse, so an order of accessories only does not need it.
+  // Branch from which the profiles are reserved and dispatched: all its
+  // warehouses and stores (docs/ventas-por-sucursal.md). Accessories always
+  // go from the accessories warehouse, so an order of accessories only does
+  // not need it.
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  branchId?: string;
+
+  // Older clients: a location, which stands for its branch (it becomes the
+  // order's main location).
   @IsOptional()
   @IsString()
   @IsNotEmpty()
@@ -500,8 +514,11 @@ export class ConfirmOrderDto {
 }
 
 export class UpdateOrderLineDto {
+  // null or absent: any origin.
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsEnum(MaterialOrigin)
-  origin!: MaterialOrigin;
+  origin?: MaterialOrigin | null;
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
