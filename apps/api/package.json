@@ -23,6 +23,7 @@
     "test:isolated": "node scripts/test-isolated.mjs",
     "test:db:setup": "node scripts/setup-test-db.mjs",
     "test:load": "vitest run --config ./vitest.config.load.ts",
+    "customers:import": "node scripts/import-customers.mjs",
     "start:test-db": "node scripts/start-test-api.mjs",
     "catalog:import": "node dist/scripts/import-catalog.js",
     "structure:copy": "node dist/scripts/copy-structure.js"

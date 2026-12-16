@@ -5727,6 +5727,43 @@ inventario. Detalle en `docs/inventario-sin-chip.md`.
 
 **Migración nueva `20261216150000_chipless_stock`. Commit: subido a main el 16/12/2026.**
 
+## Carga de clientes desde el software contable (16/12/2026)
+
+Pedido del usuario: preparar la subida al servidor de los clientes de «CLIENTES
+SOLUALUMINIOS 2026.xlsx». Detalle en `docs/carga-clientes.md`.
+
+- **Decisión técnica: se hizo un script y no una migración.**
+  - Una migración guardaría en GitHub los datos personales de 492 clientes y
+    se aplicaría también en desarrollo y pruebas, sin poder deshacerse.
+  - `scripts/import-customers.mjs` (`pnpm customers:import`) lee el Excel en
+    el servidor.
+  - Por defecto solo revisa; guarda con `--by <admin> --apply`, en una
+    transacción con auditoría `CUSTOMERS_IMPORTED`.
+  - No duplica: identificación igual (regla de la app) o nombre igual sin
+    identificación.
+  - Imprime solo conteos y filas.
+- **Lectura** (`src/modules/sales/customer-import.ts`):
+  - nombre: razón social, o nombres y apellidos;
+  - dirección con su ciudad;
+  - teléfonos de relleno vacíos y correo válido;
+  - deja fuera el consumidor final genérico, lo que no es cliente y las
+    identificaciones repetidas.
+- **El Excel**:
+  - 492 filas: 402 NIT, 89 CC y 1 CE; todas «Cliente» y activas;
+  - sin identificaciones repetidas;
+  - no se agregó al repositorio, y la copia de trabajo se borró.
+- **Prueba en la base de pruebas**:
+  - revisión: 491 nuevos y 1 dejado fuera;
+  - al guardar: 491 creados (377 con teléfono, 491 con correo y dirección);
+  - repetirlo creó 0;
+  - borrado por ID: quedan 0.
+  - Unitarias: 121/121, con `customer-import.spec` (datos inventados). `tsc`
+    y lint sin errores nuevos.
+- **Pendiente**: ejecutarlo en el servidor tras desplegar (pasos en
+  `docs/carga-clientes.md`).
+
+**Sin migración. Commit: subido a main el 16/12/2026.**
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean
