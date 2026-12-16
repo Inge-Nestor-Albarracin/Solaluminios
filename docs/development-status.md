@@ -5649,6 +5649,84 @@ precio al público. Detalle y decisiones en `docs/compra-contenedor.md`.
 
 **Migración nueva `20261216120000_container_purchases`. Commit: subido a main el 16/12/2026.**
 
+## Inventario sin chip; se retira la venta sin inventario (16/12/2026)
+
+Pedido del usuario (plan A): la venta sin inventario dio problemas. En su
+lugar, lo que no tiene chip se carga como inventario contado y se vende con
+inventario. Detalle en `docs/inventario-sin-chip.md`.
+
+- **Decisiones del usuario**:
+  - se retira la venta sin inventario;
+  - primero se vende lo que tiene chip;
+  - si no alcanza, queda pendiente de abastecimiento;
+  - la carga es por bodega y pasillo;
+  - el precio sale de la compra (sin lista de precios);
+  - las órdenes «sin inventario» existentes eran de prueba y quedan como
+    estaban;
+  - se espera unos 8 días de transición.
+- **Diseño**: el paquete sin chip reutiliza los perfiles sueltos.
+  - Tiene un código interno `SC-000001` en vez de EPC y nace abierto
+    (`bundles.chipless`).
+  - Así reutiliza la reserva, el despacho por cantidad, los traslados y las
+    devoluciones, sin volver opcional el EPC en las ~160 partes del código que
+    lo usan.
+- **Migración nueva** `20261216150000_chipless_stock`:
+  - columna `bundles.chipless` y secuencia `chipless_code_seq`;
+  - CHECK: código `SC-`, siempre abierto y nunca una canasta;
+  - aplicada en la base de pruebas.
+- **API**:
+  - `chipless.ts`: lectura del Excel y plantilla;
+  - `chipless.service.ts`: vista previa con correcciones y lo que ya hay sin
+    chip; guardado idempotente con `INITIAL_STOCK` + `OPENING`, lote de
+    procedencia y auditoría `CHIPLESS_STOCK_LOADED`;
+  - `consumeChipless`: al registrar con `fromChipless`, los perfiles salen de
+    lo sin chip libre, los más antiguos primero, con `ADJUSTMENT_OUT`;
+  - rutas `/inventory/chipless` (plantilla, vista previa, guardado);
+  - orden de uso (`USE_ORDER` y `rebalance` del despacho): sueltos con chip →
+    paquetes con chip → sin chip;
+  - ventas: `catalogPrice` y la conversión tratan todo como «con inventario»;
+    una cotización con precio de lista se vuelve a guardar antes de
+    convertir; la orden nueva siempre es `stockTracked`.
+- **Web**:
+  - Administración → «Inventario sin chip»: bodega, pasillo por defecto,
+    plantilla, revisión con sugerencias, proveedor nacional y carga;
+  - se quitaron la pestaña «Lista de precios (sin inventario)» y la columna
+    «Inventario» de Referencias;
+  - el registro masivo de chips tiene «Viene del inventario sin chip de esta
+    bodega»;
+  - el aviso del despacho dice «sueltos o sin chip».
+- **Pruebas**:
+  - API unitarias: 119/119, con `chipless.spec` nuevo.
+  - e2e nuevo `chipless-stock`: 3/3. Cubre la carga y su repetición, que una
+    referencia marcada «Sin inventario» toma el precio de compra y se
+    reserva, el orden chip → sin chip, el despacho con lectura del chip y
+    preparación por cantidad, y el paso de sin chip a chip sin pasarse de lo
+    libre.
+  - Se eliminó `untracked-sales.e2e-spec.ts`: sus 10 pruebas eran de la venta
+    sin inventario retirada.
+  - Suite e2e completa (`--maxWorkers=4`): 332/332 en 47 archivos.
+  - Web: `tsc`, `oxlint`, sus pruebas y build correctos. API: `tsc` mantiene
+    solo el error previo de `test/load`, y el lint solo los 2 avisos previos.
+- **Navegador** (base de pruebas, sufijo `c38ae7f9`):
+  - carga de un Excel de 2 filas: una reconocida en el pasillo 3 y otra con
+    la referencia mal escrita, corregida con la sugerencia;
+  - pidió el proveedor nacional; «Se cargaron 2 paquetes sin chip (42
+    perfiles)»;
+  - en la base quedaron `SC-000006` (30, pasillo 3) y `SC-000007` (12, «Por
+    ubicar»), abiertos y con su proveedor;
+  - el registro masivo muestra la casilla «Viene del inventario sin chip de
+    esta bodega»;
+  - datos borrados por ID: quedan 0.
+- **Pendiente**:
+  - desplegar las migraciones;
+  - cargar el inventario sin chip real;
+  - mientras no haya precio habilitado por compra, los vendedores usan precio
+    manual;
+  - la pantalla de carga está solo en Administración (bodega puede usar el
+    API).
+
+**Migración nueva `20261216150000_chipless_stock`. Commit: subido a main el 16/12/2026.**
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

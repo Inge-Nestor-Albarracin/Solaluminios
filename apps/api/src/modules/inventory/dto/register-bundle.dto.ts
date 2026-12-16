@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -139,6 +140,12 @@ export class RegisterBundleDto {
   @IsString()
   @MaxLength(50)
   supplierId?: string;
+
+  // Material already loaded WITHOUT chip in this warehouse (docs/
+  // inventario-sin-chip.md): the same profiles leave the stock without chip.
+  @IsOptional()
+  @IsBoolean()
+  fromChipless?: boolean;
 }
 
 // Upper bound of bundles saved in one batch (one transaction).

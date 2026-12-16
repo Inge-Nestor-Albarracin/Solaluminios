@@ -1,0 +1,303 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { MaterialOrigin, Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { audit, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
+import type { SafeUser } from '../auth/auth.types.js';
+import { aisleLabel, aisleRack } from '../locations/aisle-rack.js';
+import { colorChipCode, colorKey, referenceCandidates } from '../packing-lists/packing-list-compare.js';
+import { LotsService } from '../supply/lots.service.js';
+import { suggest, type CatalogOption } from '../supply/purchase-import.js';
+import { buildChiplessTemplate, readChiplessWorkbook, type ChiplessRow } from './chipless.js';
+import type { SaveChiplessDto } from './dto/chipless.dto.js';
+
+// Profile references (accessories have their own flows).
+const PROFILE_REFERENCE: Prisma.ReferenceWhereInput = { OR: [{ familyId: null }, { family: { kind: { not: 'ACCESSORY' } } }] };
+
+const item = (entry: CatalogOption): CatalogOption => ({ id: entry.id, code: entry.code, description: entry.description });
+const label = (entry: CatalogOption) => `${entry.code}${entry.description ? ` · ${entry.description}` : ''}`;
+
+// Why the profiles of a bundle without chip are loose (OPENING movement).
+export const CHIPLESS_OPENING_REASON = 'Inventario sin chip: se prepara por cantidad, sin leer chip';
+
+// Stock without a chip (docs/inventario-sin-chip.md): an Excel of what there
+// is in a warehouse is reviewed and saved as bundles WITHOUT chip (internal
+// code SC-000001, always opened). They are sold after the bundles with a
+// chip, prepared by quantity, and pass to a chip bundle when it is
+// registered «from the stock without chip».
+@Injectable()
+export class ChiplessService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly lots: LotsService,
+  ) {}
+
+  async template(): Promise<Buffer> {
+    const [references, finishes] = await Promise.all([
+      this.prisma.reference.findMany({ where: { active: true, ...PROFILE_REFERENCE }, select: { code: true, description: true }, orderBy: { code: 'asc' } }),
+      this.prisma.finish.findMany({ where: { active: true }, select: { code: true, description: true }, orderBy: { code: 'asc' } }),
+    ]);
+    return buildChiplessTemplate({ references, finishes });
+  }
+
+  // Reads the Excel (saves nothing): what was recognised, what not (with
+  // suggestions), the aisles of the warehouse and what there already is
+  // without chip there.
+  async preview(file: { buffer: Buffer } | undefined, inventoryLocationId: string | undefined) {
+    if (!file?.buffer?.length) throw new BadRequestException('Adjunta el archivo Excel del inventario sin chip');
+    if (!inventoryLocationId) throw new BadRequestException('Elige la bodega');
+    const location = await this.prisma.inventoryLocation.findUnique({ where: { id: inventoryLocationId }, select: { id: true, name: true, type: true, active: true } });
+    if (!location) throw new NotFoundException('La bodega no existe');
+    if (location.type === 'ACCESSORY_WAREHOUSE') throw new BadRequestException(`${location.name} es una bodega de accesorios`);
+    const parsed = await readChiplessWorkbook(file.buffer);
+    if (parsed.rows.length === 0) throw new BadRequestException({ statusCode: 400, message: parsed.errors[0] ?? 'No se pudo leer el Excel', issues: parsed.errors });
+
+    const [references, finishes, aisles, existing] = await Promise.all([
+      this.prisma.reference.findMany({ select: { id: true, code: true, description: true, active: true, family: { select: { kind: true } } }, orderBy: { code: 'asc' } }),
+      this.prisma.finish.findMany({ select: { id: true, code: true, description: true, epcCode: true, active: true }, orderBy: { code: 'asc' } }),
+      this.prisma.aisle.findMany({ where: { inventoryLocationId, active: true }, select: { id: true, number: true }, orderBy: { number: 'asc' } }),
+      this.prisma.bundle.findMany({
+        where: { inventoryLocationId, chipless: true, quantity: { gt: 0 } },
+        select: { referenceId: true, finishId: true, quantity: true, lot: { select: { origin: true } } },
+      }),
+    ]);
+    const referenceByCode = new Map(references.map((r) => [r.code.toUpperCase(), r]));
+    const referenceOptions = references.filter((r) => r.active && r.family?.kind !== 'ACCESSORY').map(item);
+    const finishOptions = finishes.filter((f) => f.active).map(item);
+    const unknownReferences = new Map<string, { text: string; rows: number[]; suggestions: CatalogOption[]; suggested: string | null }>();
+    const unknownColors = new Map<string, { text: string; rows: number[]; suggestions: CatalogOption[]; suggested: string | null }>();
+    const unknown = (groups: typeof unknownReferences, text: string, row: number, options: CatalogOption[]) => {
+      let group = groups.get(text);
+      if (!group) {
+        const found = suggest(text, options);
+        group = { text, rows: [], suggestions: found.options, suggested: found.best?.id ?? null };
+        groups.set(text, group);
+      }
+      group.rows.push(row);
+      return group;
+    };
+
+    const rows = parsed.rows.map((row: ChiplessRow) => {
+      const result = { ...row, issues: [...row.issues], reference: null as CatalogOption | null, finish: null as CatalogOption | null, aisleId: null as string | null };
+      if (row.referenceText) {
+        const found = referenceCandidates(row.referenceText).map((code) => referenceByCode.get(code)).find(Boolean);
+        if (found && found.family?.kind !== 'ACCESSORY') {
+          result.reference = item(found);
+          if (!found.active) result.issues.push({ field: 'reference', message: `La referencia ${found.code} está inactiva`, blocking: false });
+        } else {
+          const group = unknown(unknownReferences, row.referenceText, row.rowNumber, referenceOptions);
+          const best = group.suggestions.find((o) => o.id === group.suggested);
+          result.issues.push({
+            field: 'reference',
+            message: found ? `${found.code} es un accesorio: no va en el inventario de perfiles` : `La referencia «${row.referenceText}» no está en el catálogo`,
+            blocking: true,
+            ...(best && !found ? { suggestion: best.id, suggestionLabel: `Usar ${label(best)}` } : {}),
+          });
+        }
+      }
+      if (row.colorText) {
+        const chipCode = colorChipCode(row.colorText);
+        const key = colorKey(row.colorText);
+        const found =
+          (chipCode ? finishes.find((f) => f.epcCode === chipCode) : undefined) ??
+          finishes.find((f) => colorKey(f.code) === key || (f.description !== null && colorKey(f.description) === key));
+        if (found) result.finish = item(found);
+        else {
+          const group = unknown(unknownColors, row.colorText, row.rowNumber, finishOptions);
+          const best = group.suggestions.find((o) => o.id === group.suggested);
+          result.issues.push({
+            field: 'finish',
+            message: `El color «${row.colorText}» no está en el catálogo`,
+            blocking: true,
+            ...(best ? { suggestion: best.id, suggestionLabel: `Usar ${label(best)}` } : {}),
+          });
+        }
+      }
+      if (row.aisleNumber !== null) {
+        const aisle = aisles.find((a) => a.number === row.aisleNumber);
+        if (aisle) result.aisleId = aisle.id;
+        else result.issues.push({ field: 'aisle', message: `${location.name} no tiene el pasillo ${row.aisleNumber}`, blocking: true });
+      }
+      return result;
+    });
+
+    // What there already is without chip in this warehouse (uploading the same
+    // file twice would add it again).
+    const already: Record<string, number> = {};
+    for (const bundle of existing) {
+      const key = `${bundle.referenceId}|${bundle.finishId}|${bundle.lot?.origin ?? ''}`;
+      already[key] = (already[key] ?? 0) + bundle.quantity;
+    }
+    return {
+      location: { id: location.id, name: location.name, retail: location.type === 'RETAIL_STORE' },
+      rows,
+      unknownReferences: [...unknownReferences.values()],
+      unknownColors: [...unknownColors.values()],
+      catalog: { references: referenceOptions, finishes: finishOptions },
+      aisles: aisles.map((a) => ({ id: a.id, number: a.number, label: aisleLabel(a.number) })),
+      existing: already,
+      notices: parsed.errors,
+    };
+  }
+
+  // Saves the reviewed rows: one bundle WITHOUT chip per row, opened, with
+  // its provenance lot, INITIAL_STOCK and OPENING movements. The same
+  // operationKey again returns what was saved (a lost response retried).
+  async save(dto: SaveChiplessDto, user: SafeUser) {
+    const first = `chipless:${dto.operationKey}:0`;
+    const replay = async () => {
+      const done = await this.prisma.inventoryMovement.findMany({
+        where: { operationKey: { startsWith: `chipless:${dto.operationKey}:` }, type: 'INITIAL_STOCK' },
+        select: { bundle: { select: { id: true, epc: true, quantity: true } } },
+      });
+      return { replayed: true, count: done.length, bundles: done.map((m) => m.bundle) };
+    };
+    if (await this.prisma.inventoryMovement.findUnique({ where: { operationKey: first }, select: { id: true } })) return replay();
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await setLockTimeout(tx);
+          const location = await tx.inventoryLocation.findUnique({ where: { id: dto.inventoryLocationId }, include: { branch: { select: { active: true } } } });
+          if (!location) throw new NotFoundException('La bodega no existe');
+          if (!location.active || !location.branch.active) throw new BadRequestException('La bodega o su sucursal está inactiva');
+          if (location.type === 'ACCESSORY_WAREHOUSE') throw new BadRequestException(`${location.name} es una bodega de accesorios`);
+          const retail = location.type === 'RETAIL_STORE';
+          const now = new Date();
+          const created: { id: string; epc: string; quantity: number }[] = [];
+          for (const [index, row] of dto.rows.entries()) {
+            const n = index + 1;
+            const reference = await tx.reference.findUnique({ where: { id: row.referenceId }, select: { active: true, family: { select: { kind: true } } } });
+            if (!reference) throw new NotFoundException(`Renglón ${n}: la referencia no existe`);
+            if (reference.family?.kind === 'ACCESSORY') throw new BadRequestException(`Renglón ${n}: la referencia es un accesorio`);
+            if (!(await tx.finish.findUnique({ where: { id: row.finishId }, select: { id: true } }))) throw new NotFoundException(`Renglón ${n}: el color no existe`);
+            const rackId = retail ? null : await this.rackOf(tx, row.aisleId, location.id, n);
+            const provenance = await this.lots.resolveEntryProvenance(tx, row.origin as MaterialOrigin, row.origin === 'NATIONAL' ? dto.nationalSupplierId : undefined);
+            const lot = await this.lots.findOrCreateEntryLot(tx, { entryKey: `chipless:${dto.operationKey}`, ...provenance, referenceId: row.referenceId, finishId: row.finishId }, user.id);
+            const bundle = await tx.bundle.create({
+              data: {
+                epc: await nextNumber(tx, 'chipless_code_seq', 'SC'),
+                chipless: true,
+                referenceId: row.referenceId,
+                finishId: row.finishId,
+                quantity: row.quantity,
+                inventoryLocationId: location.id,
+                rackId,
+                lotId: lot.id,
+                openedAt: now,
+                openedById: user.id,
+                notes: 'Inventario sin chip',
+              },
+              select: { id: true, epc: true, quantity: true },
+            });
+            await tx.inventoryMovement.create({
+              data: {
+                bundleId: bundle.id,
+                type: 'INITIAL_STOCK',
+                quantity: row.quantity,
+                quantityBefore: 0,
+                quantityAfter: row.quantity,
+                destinationLocationId: location.id,
+                destinationRackId: rackId,
+                occurredAt: now,
+                performedById: user.id,
+                reason: 'Inventario sin chip cargado desde Excel',
+                operationKey: `chipless:${dto.operationKey}:${index}`,
+              },
+            });
+            await tx.inventoryMovement.create({
+              data: {
+                bundleId: bundle.id,
+                type: 'OPENING',
+                quantity: row.quantity,
+                quantityBefore: row.quantity,
+                quantityAfter: row.quantity,
+                sourceLocationId: location.id,
+                sourceRackId: rackId,
+                occurredAt: now,
+                performedById: user.id,
+                reason: CHIPLESS_OPENING_REASON,
+                operationKey: `chipless:${dto.operationKey}:${index}:open`,
+              },
+            });
+            created.push(bundle);
+          }
+          await audit(tx, {
+            entity: 'InventoryLocation',
+            entityId: location.id,
+            action: 'CHIPLESS_STOCK_LOADED',
+            userId: user.id,
+            data: { operationKey: dto.operationKey, bundles: created.length, profiles: created.reduce((sum, b) => sum + b.quantity, 0) },
+          });
+          return { replayed: false, count: created.length, bundles: created };
+        },
+        { maxWait: 10000, timeout: 60000 },
+      );
+    } catch (error) {
+      // The same list sent twice at once: the first one saved it.
+      if (isUniqueViolation(error)) return replay();
+      throw error;
+    }
+  }
+
+  private async rackOf(tx: Tx, aisleId: string | undefined, inventoryLocationId: string, n: number) {
+    if (!aisleId) throw new BadRequestException(`Renglón ${n}: elige el pasillo`);
+    const aisle = await tx.aisle.findUnique({ where: { id: aisleId }, select: { inventoryLocationId: true, active: true } });
+    if (!aisle || aisle.inventoryLocationId !== inventoryLocationId || !aisle.active) throw new BadRequestException(`Renglón ${n}: el pasillo no es de esta bodega`);
+    return aisleRack(tx, aisleId);
+  }
+}
+
+// When a chip bundle is registered «from the stock without chip», the same
+// profiles leave the bundles without chip of that material in the warehouse
+// (oldest first), so nothing is counted twice. Only free profiles (not
+// reserved for an order) can pass.
+export async function consumeChipless(
+  tx: Tx,
+  input: { epc: string; referenceId: string; finishId: string; origin: MaterialOrigin | undefined; inventoryLocationId: string; quantity: number },
+  userId: string,
+  operationKey: string,
+  now: Date,
+) {
+  if (!input.origin) throw new BadRequestException('Para pasar perfiles del inventario sin chip indica el origen del material');
+  const candidates = await tx.bundle.findMany({
+    where: { chipless: true, quantity: { gt: 0 }, referenceId: input.referenceId, finishId: input.finishId, inventoryLocationId: input.inventoryLocationId, lot: { origin: input.origin } },
+    select: { id: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const ids = candidates.map((c) => c.id);
+  if (ids.length > 0) await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ANY(${[...ids].sort()}::text[]) ORDER BY id FOR UPDATE`;
+  const bundles = await tx.bundle.findMany({ where: { id: { in: ids } }, select: { id: true, epc: true, quantity: true, rackId: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+  const reserved = await tx.stockReservation.groupBy({ by: ['bundleId'], where: { bundleId: { in: ids }, status: 'ACTIVE' }, _sum: { quantity: true } });
+  const held = new Map(reserved.map((r) => [r.bundleId, r._sum.quantity ?? 0]));
+  const free = bundles.reduce((sum, b) => sum + Math.max(0, b.quantity - (held.get(b.id) ?? 0)), 0);
+  if (free < input.quantity) {
+    const total = bundles.reduce((sum, b) => sum + b.quantity, 0);
+    throw new ConflictException(
+      `El chip ${input.epc} trae ${input.quantity} perfiles, pero en esta bodega solo hay ${free} libres sin chip de ese material` +
+        (total > free ? ` (${total - free} están reservados para órdenes)` : '') +
+        '. Regístralo sin marcar «viene del inventario sin chip» o revisa el inventario sin chip.',
+    );
+  }
+  let remaining = input.quantity;
+  for (const [index, bundle] of bundles.entries()) {
+    if (remaining === 0) break;
+    const take = Math.min(remaining, bundle.quantity - (held.get(bundle.id) ?? 0));
+    if (take <= 0) continue;
+    await tx.bundle.update({ where: { id: bundle.id }, data: { quantity: bundle.quantity - take } });
+    await tx.inventoryMovement.create({
+      data: {
+        bundleId: bundle.id,
+        type: 'ADJUSTMENT_OUT',
+        quantity: take,
+        quantityBefore: bundle.quantity,
+        quantityAfter: bundle.quantity - take,
+        sourceLocationId: input.inventoryLocationId,
+        sourceRackId: bundle.rackId,
+        occurredAt: now,
+        performedById: userId,
+        reason: `Pasó al paquete con chip ${input.epc}`,
+        operationKey: `${operationKey}:chipless:${index}`,
+      },
+    });
+    remaining -= take;
+  }
+}

@@ -12,6 +12,7 @@ import { lockEpc } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { assignContainerOnRegistration } from '../supply/container-purchase.js';
+import { consumeChipless } from './chipless.service.js';
 import { LotsService } from '../supply/lots.service.js';
 import { EpcSerialService } from './epc-serial.service.js';
 import {
@@ -310,6 +311,17 @@ export class InventoryService {
           operationKey: `${operationKey}:open`,
         },
       });
+    }
+    // Material loaded without chip that now has one: its profiles leave the
+    // stock without chip (docs/inventario-sin-chip.md).
+    if (dto.fromChipless) {
+      await consumeChipless(
+        tx,
+        { epc: dto.epc, referenceId: dto.referenceId, finishId: dto.finishId, origin: dto.origin, inventoryLocationId: dto.inventoryLocationId, quantity: dto.quantity },
+        user.id,
+        operationKey,
+        registeredAt,
+      );
     }
     // A chip of a container whose purchase is already confirmed takes its
     // cost (docs/compra-contenedor.md).

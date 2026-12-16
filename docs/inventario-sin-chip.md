@@ -1,0 +1,101 @@
+# Inventario sin chip
+
+Estado al **16/12/2026**: construido, probado y subido a main. Falta desplegar la
+migración `20261216150000_chipless_stock`.
+
+Reemplaza la **venta sin inventario** (`docs/venta-sin-inventario.md`), que se
+retiró por pedido del usuario: el material que todavía no tiene chip se carga
+como inventario contado y se vende con inventario, igual que lo que tiene
+chip.
+
+## Decisiones del usuario (16/12/2026)
+
+- Se retira la venta sin inventario: todo se vende con inventario.
+- **Primero se vende lo que tiene chip.** Lo que no tiene chip cubre lo que
+  falte.
+- **Faltantes:** si no alcanza (con chip + sin chip), la orden queda pendiente
+  de abastecimiento, como hoy. Nunca se descuenta más de lo que existe.
+- **Ubicación:** se carga por bodega y pasillo (puede ser «Por ubicar»).
+- **Precio:** el que sale de la compra (el habilitado). La lista de precios
+  de la venta sin inventario ya no se usa; sin precio habilitado, el vendedor
+  usa precio manual con autorización.
+- Las órdenes «sin inventario» que existían eran de prueba: no se borran ni se
+  migran; siguen como estaban.
+- Se espera que el material sin chip dure unos 8 días, mientras se marcan los
+  chips.
+
+## Cómo funciona
+
+1. **Administración → Inventario sin chip**:
+   - se elige la bodega y, si se quiere, el pasillo para las filas sin
+     pasillo;
+   - se descarga la plantilla: REF, COLOR, ORIGEN, PERFILES, PASILLO, con las
+     hojas «Referencias» y «Colores»;
+   - **Revisar archivo**. No se guarda nada todavía. La revisión muestra lo
+     que se reconoció, las correcciones sugeridas y cuánto hay ya sin chip de
+     cada material en esa bodega (subir dos veces el mismo archivo lo suma);
+   - el material nacional pide su proveedor; el de China toma el proveedor
+     configurado;
+   - **Cargar**: cada renglón queda como un paquete **sin chip**.
+2. **Paquete sin chip**:
+   - tiene un código interno `SC-000001` en vez de EPC, que ningún lector lee;
+   - nace **abierto**, como los perfiles sueltos: sus perfiles se preparan por
+     cantidad, sin leer chip;
+   - se registra con movimientos `INITIAL_STOCK` y `OPENING` y un lote de
+     procedencia (costo pendiente, como cualquier entrada);
+   - la carga queda en la auditoría (`CHIPLESS_STOCK_LOADED`).
+3. **Venta**:
+   - la cotización toma el precio habilitado de la compra, aunque la
+     referencia estuviera marcada «Sin inventario» (la marca ya no cambia cómo
+     se vende);
+   - al confirmar la orden se reserva en este orden: sueltos con chip,
+     paquetes con chip y, al final, lo que no tiene chip;
+   - si después se registra material con chip, la reserva se pasa a él;
+   - en el despacho, lo que tiene chip se lee y lo que no tiene se prepara con
+     el aviso de sueltos («Retirar N perfiles sueltos o sin chip»);
+   - al confirmar la salida se descuenta, con su movimiento.
+4. **Cuando le ponen chip**:
+   - en el registro masivo de chips serializados se marca **«Viene del
+     inventario sin chip de esta bodega»**. El registro individual del API
+     acepta lo mismo (`fromChipless`);
+   - los perfiles salen de los paquetes sin chip de ese material en esa bodega,
+     los más antiguos primero, con un movimiento `ADJUSTMENT_OUT` («Pasó al
+     paquete con chip …»). El total no cambia;
+   - solo pasan los perfiles libres. Si no alcanzan (o están reservados para
+     órdenes), no se registra nada y se avisa.
+
+## Qué se retiró de la venta sin inventario
+
+- La cotización ya no usa la lista de precios ni la marca «Sin inventario»:
+  todo renglón se reserva y se despacha.
+- Una cotización guardada con precio de lista no se convierte: se vuelve a
+  guardar para tomar el precio de venta.
+- En Administración se quitaron la columna «Inventario» de Referencias y la
+  pestaña «Lista de precios (sin inventario)».
+- El código de entrega de las órdenes antiguas sin inventario se conserva
+  para esas órdenes, que eran de prueba.
+
+## API
+
+| Ruta | Rol | Qué hace |
+| --- | --- | --- |
+| `GET /inventory/chipless/template` | ADMIN, WAREHOUSE | Plantilla (.xlsx) |
+| `POST /inventory/chipless/preview` | ADMIN, WAREHOUSE | Multipart `file` + `inventoryLocationId`: lectura con correcciones; no guarda |
+| `POST /inventory/chipless` | ADMIN, WAREHOUSE | Guarda los renglones revisados (`operationKey`; repetido → 200 con lo guardado) |
+| `POST /inventory/bundles` y `/inventory/bundles/serialized-batch` | ADMIN, WAREHOUSE | `fromChipless: true` pasa los perfiles del inventario sin chip |
+
+## Base de datos (migración `20261216150000_chipless_stock`)
+
+- `bundles.chipless` (falso por defecto) y la secuencia `chipless_code_seq`.
+- CHECK: un paquete sin chip tiene código `SC-…`, está abierto y no es una
+  canasta; ningún paquete con chip usa ese código.
+- Solo agrega una columna: ningún dato existente cambia.
+
+## Límites
+
+- Un paquete sin chip no dice de qué contenedor vino: no toma el costo de la
+  compra del contenedor y queda con costo pendiente.
+- La carga suma: subir dos veces el mismo archivo duplica el inventario sin
+  chip (la revisión lo avisa).
+- La pantalla de carga está en Administración; un usuario de bodega puede usar
+  el API, pero todavía no tiene la pantalla.

@@ -64,6 +64,9 @@ export function SerialBatchPanel({
   const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
   const [description, setDescription] = useState('')
   const [type, setType] = useState<RegistrationType | ''>('')
+  // The chips are of material loaded WITHOUT chip in this warehouse
+  // (docs/inventario-sin-chip.md): its profiles pass to the chip bundles.
+  const [fromChipless, setFromChipless] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -112,13 +115,13 @@ export function SerialBatchPanel({
     try {
       for (let start = 0; start < epcs.length; start += PART) {
         const part = epcs.slice(start, start + PART)
-        const id = `${placePayload(location).inventoryLocationId}|${location.aisleId}|${location.rackId}|${type}|${part.join(',')}`
+        const id = `${placePayload(location).inventoryLocationId}|${location.aisleId}|${location.rackId}|${type}|${fromChipless}|${part.join(',')}`
         const key = keys.current.get(id) ?? uuid()
         keys.current.set(id, key)
         try {
           const { data } = await request<SaveResult>('/inventory/bundles/serialized-batch', {
             method: 'POST',
-            body: { operationKey: key, ...placePayload(location), ...(!isStore(location) && location.rackId ? { rackId: location.rackId } : {}), registrationType: type, epcs: part },
+            body: { operationKey: key, ...placePayload(location), ...(!isStore(location) && location.rackId ? { rackId: location.rackId } : {}), registrationType: type, ...(fromChipless ? { fromChipless: true } : {}), epcs: part },
           })
           keys.current.delete(id)
           saved.push(...data.bundles)
@@ -177,6 +180,14 @@ export function SerialBatchPanel({
           </button>
         ))}
       </div>
+      <label className="check">
+        <input type="checkbox" checked={fromChipless} disabled={busy} onChange={(e) => setFromChipless(e.target.checked)} /> Viene del inventario sin chip de esta
+        bodega
+      </label>
+      <p className="field-hint">
+        Márcalo si estos perfiles ya estaban cargados sin chip: pasan al paquete con chip y se descuentan del inventario sin chip, sin
+        contarse dos veces. Si no alcanzan los perfiles libres sin chip de ese material, no se guarda nada y se avisa.
+      </p>
 
       {groups.length > 0 ? <h3 className="serial-batch-step">Listos para registrar</h3> : null}
       {groups.length > 0 ? (

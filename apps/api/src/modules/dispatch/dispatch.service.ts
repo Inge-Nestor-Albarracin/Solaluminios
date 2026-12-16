@@ -789,8 +789,9 @@ export class DispatchService {
   // Keeps the ACTIVE reservations of a dispatch line equal to its authorised
   // quantity and aligned with the picks: picked bundles hold exactly their
   // picked profiles; the remainder uses LOOSE profiles first (the line's own,
-  // then free loose profiles of the location) and only then closed bundles
-  // (the line's own, then free ones FIFO). Every involved bundle is locked in
+  // then free loose profiles of the location), then closed bundles (the
+  // line's own, then free ones FIFO) and only then stock WITHOUT a chip
+  // (docs/inventario-sin-chip.md: what has a chip is sold first). Every involved bundle is locked in
   // one statement, in id order, before anything is read, and the swap happens
   // in the caller's transaction: reserved material is never free for another
   // order in between, and no profile is reserved twice (locks + deferred
@@ -805,7 +806,7 @@ export class DispatchService {
     // Read again after the lock: quantities, openings and places may have changed.
     const candidates = await tx.bundle.findMany({
       where: { ...eligibleWhere(line.salesOrderLine, dispatch.inventoryLocationId), id: { in: [...involved] } },
-      select: { id: true, quantity: true, openedAt: true },
+      select: { id: true, quantity: true, openedAt: true, chipless: true },
       orderBy: USE_ORDER,
     });
 
@@ -824,8 +825,9 @@ export class DispatchService {
       remainder -= used;
     };
     const ownFirst = <T extends { id: string }>(list: T[]) => [...list.filter((b) => currentByBundle.has(b.id)), ...list.filter((b) => !currentByBundle.has(b.id))];
-    for (const bundle of ownFirst(candidates.filter((b) => b.openedAt))) await take(bundle);
+    for (const bundle of ownFirst(candidates.filter((b) => b.openedAt && !b.chipless))) await take(bundle);
     for (const bundle of ownFirst(candidates.filter((b) => !b.openedAt))) await take(bundle);
+    for (const bundle of ownFirst(candidates.filter((b) => b.chipless))) await take(bundle);
     if (remainder > 0) {
       throw new ConflictException('No hay existencias libres para mantener reservada la cantidad autorizada de este renglón');
     }

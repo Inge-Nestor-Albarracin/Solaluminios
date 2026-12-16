@@ -93,18 +93,18 @@ function LooseLine({ dispatch, line, executor, onChanged }: { dispatch: Dispatch
       {toTake > 0 ? (
         missing === 0 ? (
           <>
-            <p className="loose-headline">RETIRAR {toTake} PERFILES SUELTOS DEL ALMACÉN</p>
+            <p className="loose-headline">RETIRAR {toTake} PERFILES SUELTOS O SIN CHIP</p>
             <p className="loose-subline">NO ES NECESARIO ABRIR OTRO PAQUETE</p>
           </>
         ) : (
           <>
-            <p className="loose-headline">USAR PRIMERO {toTake} PERFILES SUELTOS DEL ALMACÉN</p>
+            <p className="loose-headline">USAR PRIMERO {toTake} PERFILES SUELTOS O SIN CHIP</p>
             <p className="loose-subline loose-missing">FALTAN {missing} PERFILES PARA COMPLETAR EL DESPACHO</p>
           </>
         )
       ) : (
         <>
-          <p className="loose-headline">✓ {prepared} PERFILES SUELTOS PREPARADOS</p>
+          <p className="loose-headline">✓ {prepared} PERFILES SUELTOS O SIN CHIP PREPARADOS</p>
           {missing > 0 ? <p className="loose-subline loose-missing">FALTAN {missing} PERFILES PARA COMPLETAR EL DESPACHO</p> : null}
         </>
       )}

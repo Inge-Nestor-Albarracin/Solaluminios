@@ -36,7 +36,6 @@ export function ReferencesAdmin() {
   const [stateFilter, setStateFilter] = useState('')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [confirmToggle, setConfirmToggle] = useState<string | null>(null)
-  const [confirmTracked, setConfirmTracked] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const rowAction = useMutation()
 
@@ -109,27 +108,6 @@ export function ReferencesAdmin() {
     }
   }
 
-  // Pilot: counted in the inventory (reservation and RFID dispatch) or sold
-  // without inventory (list price, the warehouse marks the delivery).
-  const toggleTracked = async (reference: Reference) => {
-    const tracked = !reference.stockTracked
-    const ok = await runAndRefresh(() =>
-      request(`/catalog/references/${encodeURIComponent(reference.id)}`, {
-        method: 'PATCH',
-        body: { stockTracked: tracked, expectedUpdatedAt: reference.updatedAt },
-      }),
-    )
-    setConfirmTracked(null)
-    if (ok) {
-      setMessage(
-        tracked
-          ? `${label(reference)} se inventaría: desde ahora se vende con reserva y despacho con chip (necesita paquetes y precio habilitado).`
-          : `${label(reference)} se vende sin inventario: precio de lista y entrega marcada por bodega.`,
-      )
-      references.reload()
-    }
-  }
-
   return (
     <div className="admin-layout">
       <section>
@@ -182,7 +160,6 @@ export function ReferencesAdmin() {
                   <th>Descripción</th>
                   <th>Familia</th>
                   <th>Estado</th>
-                  <th>Inventario</th>
                   <th>
                     <span className="sr-only">Acciones</span>
                   </th>
@@ -288,37 +265,6 @@ export function ReferencesAdmin() {
                         <span className={reference.active ? 'badge' : 'badge badge-muted'}>
                           {reference.active ? 'Activa' : 'Inactiva'}
                         </span>
-                      </td>
-                      <td data-label="Inventario">
-                        {accessory ? (
-                          <span className="cell-sub">—</span>
-                        ) : (
-                          <>
-                            <span className={reference.stockTracked ? 'badge' : 'badge badge-muted'}>
-                              {reference.stockTracked ? 'Se inventaría' : 'Sin inventario'}
-                            </span>{' '}
-                            {!reference.stockTracked && (reference.liveBundles ?? 0) > 0 ? (
-                              <span className="chip-mismatch">
-                                {chipPackages(reference.liveBundles ?? 0)} con chip: debería inventariarse.
-                              </span>
-                            ) : null}{' '}
-                            {confirmTracked === reference.id ? (
-                              <span className="row-confirm">
-                                {trackedConfirmText(reference)}
-                                <button type="button" className="text-button" disabled={rowAction.pending} onClick={() => void toggleTracked(reference)}>
-                                  Sí
-                                </button>
-                                <button type="button" className="text-button muted-link" onClick={() => setConfirmTracked(null)}>
-                                  No
-                                </button>
-                              </span>
-                            ) : (
-                              <button type="button" className="text-button" disabled={rowAction.pending || isEditing} onClick={() => setConfirmTracked(reference.id)}>
-                                {reference.stockTracked ? 'Vender sin inventario' : 'Inventariar'}
-                              </button>
-                            )}
-                          </>
-                        )}
                       </td>
                       <td className="no-label row-actions" data-label="Acciones">
                         {isEditing ? (
@@ -501,24 +447,4 @@ function NewReferenceForm({ families, onCreated }: { families: Family[]; onCreat
       </div>
     </form>
   )
-}
-
-function chipPackages(count: number) {
-  return `${count.toLocaleString('es-CO')} ${count === 1 ? 'paquete' : 'paquetes'}`
-}
-
-// What changes when the mark changes: its packages with chip and the lines of
-// its open orders, which keep how they were sold.
-function trackedConfirmText(reference: Reference) {
-  const bundles = reference.liveBundles ?? 0
-  const lines = reference.openOrderLines ?? 0
-  const open =
-    (lines > 0 ? ` ${lines === 1 ? 'Un renglón de órdenes abiertas sigue como se vendió.' : `${lines.toLocaleString('es-CO')} renglones de órdenes abiertas siguen como se vendieron.`}` : '') +
-    ' Las cotizaciones ya guardadas se vuelven a guardar antes de convertirlas.'
-  if (reference.stockTracked) {
-    const chips = bundles > 0 ? ` Sus ${chipPackages(bundles)} con chip no se descontarán al vender.` : ''
-    return `Se venderá con precio de lista y bodega marcará la entrega.${chips}${open} ¿Vender sin inventario?`
-  }
-  const chips = bundles > 0 ? ` Tiene ${chipPackages(bundles)} con chip.` : ' No tiene paquetes con chip: hasta registrarlos, sus órdenes quedan pendientes de abastecimiento.'
-  return `Se venderá con reserva y despacho con chip, y necesita precio habilitado.${chips}${open} ¿Inventariar?`
 }

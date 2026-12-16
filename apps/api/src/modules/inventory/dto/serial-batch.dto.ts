@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { BUNDLE_REGISTRATION_TYPES, EPC_PATTERN, normalizeEpc } from './register-bundle.dto.js';
 
 // Most serialized chips saved together (one transaction). Larger batches are
@@ -37,6 +37,12 @@ export class SerialBatchDto {
 
   @IsIn(BUNDLE_REGISTRATION_TYPES, { message: 'registrationType debe ser INITIAL_STOCK o ENTRY' })
   registrationType!: (typeof BUNDLE_REGISTRATION_TYPES)[number];
+
+  // The chips are of material already loaded WITHOUT chip in this warehouse
+  // (docs/inventario-sin-chip.md): its profiles pass to the chip bundles.
+  @IsOptional()
+  @IsBoolean()
+  fromChipless?: boolean;
 
   @Transform(({ value }: { value: unknown }) => (Array.isArray(value) ? value.map((epc) => normalizeEpc(epc)) : value))
   @IsArray()

@@ -8,10 +8,12 @@ import { InventoryService } from './inventory.service.js';
 import { SerialBatchService } from './serial-batch.service.js';
 import { EpcSerialService } from './epc-serial.service.js';
 import { BundleAnnulService } from './bundle-annul.service.js';
+import { ChiplessController } from './chipless.controller.js';
+import { ChiplessService } from './chipless.service.js';
 
 @Module({
   imports: [DatabaseModule, SupplyModule],
-  controllers: [InventoryController],
-  providers: [InventoryService, InventoryQueriesService, InventoryOperationsService, EpcSerialService, SerialBatchService, BundleAnnulService],
+  controllers: [InventoryController, ChiplessController],
+  providers: [InventoryService, InventoryQueriesService, InventoryOperationsService, EpcSerialService, SerialBatchService, BundleAnnulService, ChiplessService],
 })
 export class InventoryModule {}

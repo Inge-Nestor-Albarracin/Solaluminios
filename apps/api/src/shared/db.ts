@@ -60,7 +60,8 @@ export async function nextNumber(
     | 'material_request_number_seq'
     | 'accessory_entry_number_seq'
     | 'accessory_exit_number_seq'
-    | 'sales_return_number_seq',
+    | 'sales_return_number_seq'
+    | 'chipless_code_seq',
   prefix: string,
 ) {
   // Sequence names come from the fixed union above, never from input.

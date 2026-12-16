@@ -1,5 +1,10 @@
 # Venta sin inventario
 
+> **Retirada el 16/12/2026** por pedido del usuario. La reemplaza el
+> **inventario sin chip** (`docs/inventario-sin-chip.md`): lo que no tiene chip
+> se carga como inventario y se vende con inventario. Este documento queda como
+> historia; las órdenes antiguas sin inventario (de prueba) siguen como estaban.
+
 Estado al **27/11/2026**: hecho en desarrollo, en la rama
 `venta-sin-inventario`. Falta desplegar la migración
 `20261128120000_untracked_sales`.

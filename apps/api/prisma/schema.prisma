@@ -353,6 +353,11 @@ model Bundle {
   // parts. One per reference, finish and location (partial unique index).
   // Never opened nor transferred; only the accessories flows move it.
   basket               Boolean              @default(false)
+  // Stock without a chip (docs/inventario-sin-chip.md): counted profiles
+  // loaded from Excel, with an internal code «SC-000001» instead of an EPC
+  // (no reader ever reads it). Always opened: they are prepared by quantity,
+  // like loose profiles, and used AFTER the bundles with a chip (CHECK).
+  chipless             Boolean              @default(false)
   createdAt            DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime             @updatedAt @db.Timestamptz(3)
 

@@ -1,0 +1,175 @@
+import ExcelJS from 'exceljs';
+import { cellValue } from '../packing-lists/packing-list-excel.js';
+import { readNumber, type Cell } from '../supply/purchase-import.js';
+
+// Stock without a chip (docs/inventario-sin-chip.md): the Excel of what there
+// is in a warehouse, by reference, color, origin and aisle. Reading it saves
+// nothing; the rows are reviewed and corrected before saving.
+
+export const MAX_CHIPLESS_ROWS = 500;
+
+export const CHIPLESS_COLUMNS = [
+  { title: 'REF', width: 14, note: 'Código de la referencia (S351, 1101, SLU1101…).' },
+  { title: 'COLOR', width: 18, note: 'Código o nombre del color: NP, BP, BM, CR, CH, Negro, Blanco, Mate…' },
+  { title: 'ORIGEN', width: 12, note: 'China o Nacional.' },
+  { title: 'PERFILES', width: 12, note: 'Cantidad de perfiles (número entero).' },
+  { title: 'PASILLO', width: 12, note: 'Número del pasillo. En blanco: el pasillo que elijas al subir el archivo.' },
+] as const;
+
+export type ChiplessField = 'reference' | 'finish' | 'origin' | 'quantity' | 'aisle';
+
+export interface ChiplessIssue {
+  field: ChiplessField;
+  message: string;
+  blocking: boolean;
+  suggestion?: string;
+  suggestionLabel?: string;
+}
+
+export interface ChiplessRow {
+  rowNumber: number;
+  referenceText: string;
+  colorText: string;
+  originText: string;
+  origin: 'CHINA' | 'NATIONAL' | null;
+  quantity: number | null;
+  // Aisle number as written; null = the default aisle chosen on screen.
+  aisleNumber: number | null;
+  issues: ChiplessIssue[];
+}
+
+const EMPTY: Cell = { value: null, percent: false };
+const text = (cell: Cell | undefined) => (cell?.value === null || cell?.value === undefined ? '' : String(cell.value).trim());
+const titleKey = (cell: Cell | undefined) =>
+  text(cell)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .toUpperCase();
+
+export function parseChiplessRows(rows: Cell[][]): { rows: ChiplessRow[]; errors: string[] } {
+  let header = -1;
+  let columns: Record<'reference' | 'color' | 'quantity' | 'origin' | 'aisle', number | null> | null = null;
+  for (let r = 0; r < Math.min(rows.length, 30) && !columns; r++) {
+    const titles = (rows[r] ?? []).map(titleKey);
+    const find = (test: (t: string) => boolean) => {
+      const index = titles.findIndex((t) => t.length > 0 && test(t));
+      return index >= 0 ? index : null;
+    };
+    const reference = find((t) => ['REF', 'REFERENCIA', 'CODIGO'].includes(t));
+    const color = find((t) => ['COLOR', 'ACABADO'].includes(t));
+    const quantity = find((t) => ['PERFILES', 'CANTIDAD', 'CANT', 'PCS', 'TIRAS', 'UNIDADES'].includes(t));
+    if (reference === null || color === null || quantity === null) continue;
+    header = r;
+    columns = { reference, color, quantity, origin: find((t) => t === 'ORIGEN'), aisle: find((t) => t === 'PASILLO') };
+  }
+  if (!columns) return { rows: [], errors: ['No se encontró la fila de títulos: el Excel debe tener REF, COLOR y PERFILES. Descarga la plantilla y úsala.'] };
+
+  const parsed: ChiplessRow[] = [];
+  const errors: string[] = [];
+  const at = (row: Cell[], column: number | null) => (column === null ? EMPTY : (row[column] ?? EMPTY));
+  for (let r = header + 1; r < rows.length; r++) {
+    const row = rows[r] ?? [];
+    const referenceText = text(at(row, columns.reference)).replace(/\s+/g, '').toUpperCase();
+    const colorText = text(at(row, columns.color)).replace(/\s+/g, ' ');
+    const quantityCell = at(row, columns.quantity);
+    if (!referenceText && !colorText && !text(quantityCell)) continue;
+    if (referenceText.startsWith('TOTAL') || (!referenceText && /^TOTAL/i.test(colorText))) continue;
+    if (parsed.length >= MAX_CHIPLESS_ROWS) {
+      errors.push(`El archivo tiene más de ${MAX_CHIPLESS_ROWS} renglones: divídelo en varios archivos.`);
+      break;
+    }
+    const issues: ChiplessIssue[] = [];
+    const originText = text(at(row, columns.origin));
+    const originKey = titleKey({ value: originText, percent: false });
+    const origin = originKey.startsWith('CHIN') ? 'CHINA' : originKey.startsWith('NAC') || originKey === 'COLOMBIA' ? 'NATIONAL' : null;
+    if (!originText) issues.push({ field: 'origin', message: 'Falta el origen: China o Nacional', blocking: true });
+    else if (!origin) issues.push({ field: 'origin', message: `Origen «${originText}» no reconocido: escribe China o Nacional`, blocking: true });
+
+    const read = readNumber(quantityCell);
+    let quantity: number | null = null;
+    if (read.value === null) issues.push({ field: 'quantity', message: 'Falta la cantidad de perfiles', blocking: true });
+    else if (!Number.isInteger(read.value) || read.value < 1 || read.value > 1_000_000) {
+      issues.push({ field: 'quantity', message: `Cantidad «${text(quantityCell)}» no es un número entero de perfiles`, blocking: true });
+    } else quantity = read.value;
+
+    const aisleCell = at(row, columns.aisle);
+    const aisleRead = readNumber(aisleCell);
+    let aisleNumber: number | null = null;
+    if (aisleRead.value !== null) {
+      if (!Number.isInteger(aisleRead.value) || aisleRead.value < 0) issues.push({ field: 'aisle', message: `Pasillo «${text(aisleCell)}» no es un número de pasillo`, blocking: true });
+      else aisleNumber = aisleRead.value;
+    }
+
+    if (!referenceText) issues.push({ field: 'reference', message: 'Falta la referencia (REF)', blocking: true });
+    if (!colorText) issues.push({ field: 'finish', message: 'Falta el color', blocking: true });
+    parsed.push({ rowNumber: r + 1, referenceText, colorText, originText, origin, quantity, aisleNumber, issues });
+  }
+  if (parsed.length === 0 && errors.length === 0) errors.push('El Excel no tiene renglones debajo de la fila de títulos');
+  return { rows: parsed, errors };
+}
+
+// The first sheet that has the table.
+export async function readChiplessWorkbook(buffer: Buffer): Promise<{ rows: ChiplessRow[]; errors: string[] }> {
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  } catch {
+    return { rows: [], errors: ['El archivo no es un Excel (.xlsx) válido'] };
+  }
+  let first: { rows: ChiplessRow[]; errors: string[] } | null = null;
+  for (const sheet of workbook.worksheets) {
+    const rows: Cell[][] = [];
+    sheet.eachRow({ includeEmpty: true }, (row, number) => {
+      const cells: Cell[] = [];
+      row.eachCell({ includeEmpty: true }, (cell, column) => {
+        cells[column - 1] = { value: cellValue(cell.value), percent: false };
+      });
+      rows[number - 1] = cells;
+    });
+    for (let i = 0; i < rows.length; i++) rows[i] ??= [];
+    const result = parseChiplessRows(rows);
+    if (result.rows.length > 0) return result;
+    first ??= result;
+  }
+  return first ?? { rows: [], errors: ['El Excel no tiene hojas'] };
+}
+
+// Template: the table, the instructions and the catalog codes.
+export async function buildChiplessTemplate(catalog: { references: { code: string; description: string | null }[]; finishes: { code: string; description: string | null }[] }): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Inventario sin chip');
+  sheet.columns = CHIPLESS_COLUMNS.map((column) => ({ header: column.title, width: column.width }));
+  sheet.getRow(1).font = { bold: true };
+  CHIPLESS_COLUMNS.forEach((column, index) => {
+    sheet.getCell(1, index + 1).note = column.note;
+  });
+  for (let r = 2; r <= MAX_CHIPLESS_ROWS + 1; r++) {
+    sheet.getCell(r, 3).dataValidation = { type: 'list', allowBlank: false, formulae: ['"China,Nacional"'] };
+  }
+  const help = workbook.addWorksheet('Instrucciones');
+  help.getColumn(1).width = 100;
+  [
+    'Inventario sin chip — lo que hay en una bodega y todavía no tiene chip',
+    '',
+    '1. Una fila por referencia, color, origen y pasillo. No cambies los títulos de la fila 1.',
+    '2. PERFILES: cantidad entera. PASILLO: el número; en blanco, el pasillo que elijas al subir (por ejemplo «Por ubicar»).',
+    '3. Se carga como inventario inicial: suma existencias. Al vender se usa primero lo que tiene chip.',
+    '4. Cuando a ese material le pongan chip, regístralo marcando «viene del inventario sin chip»: pasa al paquete con chip sin sumar dos veces.',
+  ].forEach((line, index) => {
+    help.getCell(index + 1, 1).value = line;
+    if (index === 0) help.getCell(1, 1).font = { bold: true, size: 14 };
+  });
+  const list = (name: string, items: { code: string; description: string | null }[]) => {
+    const ws = workbook.addWorksheet(name);
+    ws.columns = [
+      { header: 'Código', width: 18 },
+      { header: 'Descripción', width: 40 },
+    ];
+    ws.getRow(1).font = { bold: true };
+    for (const item of items) ws.addRow([item.code, item.description ?? '']);
+  };
+  list('Referencias', catalog.references);
+  list('Colores', catalog.finishes);
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}

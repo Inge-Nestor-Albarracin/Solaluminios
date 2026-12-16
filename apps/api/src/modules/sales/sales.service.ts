@@ -401,55 +401,29 @@ export class SalesService {
     });
   }
 
-  // The price sales receive for a profile: counted in the inventory (pilot),
-  // the purchase price ADMIN enabled; sold without inventory, ADMIN's list
-  // price («venta sin inventario»). A reference that does not exist counts
-  // as counted (the line is refused elsewhere).
+  // The price sales receive for a profile: the purchase price ADMIN
+  // enabled. Every profile is sold with inventory (with or without chip,
+  // docs/inventario-sin-chip.md): «venta sin inventario» and its list price
+  // were retired on 16/12/2026; orders converted before keep how they sold.
   async catalogPrice(client: Tx | PrismaService, selection: { referenceId: string; finishId: string; origin: MaterialOrigin }) {
-    const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { stockTracked: true, family: { select: { kind: true } } } });
-    // Accessories are always sold from their baskets (with inventory).
+    const reference = await client.reference.findUnique({ where: { id: selection.referenceId }, select: { family: { select: { kind: true } } } });
     const accessory = reference?.family?.kind === 'ACCESSORY';
-    const stockTracked = (reference?.stockTracked ?? true) || accessory;
-    if (stockTracked) {
-      const salePrice = await this.enabledPrice(client, selection);
-      return { stockTracked, accessory, unitPrice: salePrice?.unitPrice ?? null, salePrice, listPrice: null };
-    }
-    const listPrice = await client.listPrice.findFirst({
-      where: { referenceId: selection.referenceId, finishId: selection.finishId, origin: selection.origin, active: true },
-    });
-    return { stockTracked, accessory, unitPrice: listPrice?.unitPrice ?? null, salePrice: null, listPrice };
-  }
-
-  // Packages with chip of a reference «Sin inventario» (any origin and
-  // location): if there are, it should be sold with chip, and the seller is
-  // told so (only administration changes the mark).
-  async untrackedChips(selection: { referenceId: string; finishId: string }) {
-    const found = await this.prisma.bundle.aggregate({
-      where: { referenceId: selection.referenceId, finishId: selection.finishId, quantity: { gt: 0 }, basket: false },
-      _count: { _all: true },
-      _sum: { quantity: true },
-    });
-    return { bundles: found._count._all, quantity: found._sum.quantity ?? 0 };
+    const salePrice = await this.enabledPrice(client, selection);
+    return { stockTracked: true, accessory, unitPrice: salePrice?.unitPrice ?? null, salePrice };
   }
 
   async salePrice(query: SalePriceQueryDto) {
     const price = await this.catalogPrice(this.prisma, query);
     const origin = query.origin === 'CHINA' ? 'China' : 'Nacional';
-    const chips = price.stockTracked ? undefined : await this.untrackedChips(query);
     if (!price.unitPrice) {
       return {
         available: false,
-        stockTracked: price.stockTracked,
+        stockTracked: true,
         accessory: price.accessory,
-        chips,
-        message: price.accessory
-          ? `Administración aún no habilitó un precio de venta para este accesorio de origen ${origin}.`
-          : price.stockTracked
-          ? `Administración aún no habilitó un precio de venta para este perfil de origen ${origin}.`
-          : `Este perfil se vende sin inventario y administración aún no le puso precio de lista (origen ${origin}).`,
+        message: `Administración aún no habilitó un precio de venta para este ${price.accessory ? 'accesorio' : 'perfil'} de origen ${origin}. Usa precio manual.`,
       };
     }
-    return { available: true, stockTracked: price.stockTracked, accessory: price.accessory, chips, unitPrice: price.unitPrice.toFixed(2) };
+    return { available: true, stockTracked: true, accessory: price.accessory, unitPrice: price.unitPrice.toFixed(2) };
   }
 
   availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
@@ -803,7 +777,7 @@ export class SalesService {
           throw new BadRequestException(`Renglón ${index + 1}: la justificación y el costo estimado solo aplican con precio manual`);
         }
         const material = `${reference.code} ${finish.code} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`;
-        if (reference.stockTracked || accessory) {
+        {
           // Values copied from the enabled price: later changes never touch it.
           const price = await this.enabledPrice(tx, line);
           if (!price) {
@@ -818,29 +792,6 @@ export class SalesService {
             costBasis: price.unitCost,
             salePriceId: price.id,
             listPriceId: null,
-            unitPrice,
-            priceReason: null,
-            estimatedUnitCost: null,
-            manualApprovedById: null,
-            manualApprovedAt: null,
-          };
-        } else {
-          // Sold without inventory: ADMIN's list price, copied.
-          const listPrice = await tx.listPrice.findFirst({
-            where: { referenceId: line.referenceId, finishId: line.finishId, origin: line.origin, active: true },
-          });
-          if (!listPrice) {
-            throw new BadRequestException(
-              `Renglón ${index + 1}: ${material} se vende sin inventario y no tiene precio de lista. Usa precio manual o pide a administración que lo agregue a la lista.`,
-            );
-          }
-          unitPrice = listPrice.unitPrice;
-          pricing = {
-            pricingMethod: 'PRICE_LIST',
-            pricingPercent: null,
-            costBasis: null,
-            salePriceId: null,
-            listPriceId: listPrice.id,
             unitPrice,
             priceReason: null,
             estimatedUnitCost: null,
@@ -1434,26 +1385,14 @@ export class SalesService {
           throw new ConflictException('La cotización tiene precios manuales sin autorizar: envía la solicitud a un administrador antes de convertir');
         }
         const { lines, globalApproval } = await this.authorisedDiscounts(tx, quote, user);
-        // Sold with or without inventory: the reference's flag now.
-        const tracked = new Map(
-          (
-            await tx.reference.findMany({
-              where: { id: { in: lines.map((line) => line.referenceId) } },
-              select: { id: true, stockTracked: true, family: { select: { kind: true } } },
-            })
-          ).map((r) => [r.id, r.stockTracked || r.family?.kind === 'ACCESSORY']),
-        );
-        // The price must match how it is sold now: a list price («Sin
-        // inventario») or a purchase price («Se inventaría»). If
-        // administration changed the mark after the quote, it is saved again
-        // (new price) before it becomes an order. A manual price serves both.
-        const stale = lines.filter((line) =>
-          line.pricingMethod === 'MANUAL' ? false : line.pricingMethod === 'PRICE_LIST' ? tracked.get(line.referenceId) === true : tracked.get(line.referenceId) === false,
-        );
+        // Every line is sold with inventory now: a quote saved with a list
+        // price («venta sin inventario», retired) is saved again (purchase
+        // price or manual) before it becomes an order.
+        const stale = lines.filter((line) => line.pricingMethod === 'PRICE_LIST');
         if (stale.length > 0) {
           const which = stale.length === 1 ? `El renglón ${stale[0].lineNo} se cotizó` : `Los renglones ${stale.map((line) => line.lineNo).join(', ')} se cotizaron`;
           throw new ConflictException(
-            `${which} con otra forma de venta: administración cambió la referencia entre «Se inventaría» y «Sin inventario». Vuelve a guardar la cotización para actualizar el precio y luego conviértela`,
+            `${which} con precio de lista de venta sin inventario, que ya no se usa. Vuelve a guardar la cotización para tomar el precio de venta y luego conviértela`,
           );
         }
         // The payment method is agreed when the customer buys: sent with the
@@ -1539,7 +1478,7 @@ export class SalesService {
                 manualApprovedById: line.pricingMethod === 'MANUAL' ? line.manualApprovedById : null,
                 discountApprovedById: line.discountApprovedById,
                 discountApprovedAt: line.discountApprovedAt,
-                stockTracked: tracked.get(line.referenceId) ?? true,
+                stockTracked: true,
                 listPriceId: line.listPriceId,
               })),
             },

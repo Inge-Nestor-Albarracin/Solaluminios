@@ -49,8 +49,10 @@ export function eligibleWhere(requirement: MaterialRequirement, inventoryLocatio
 
 // Order in which eligible stock is used: LOOSE profiles first (opened
 // bundles, oldest opening first), then closed bundles FIFO. Using the loose
-// profiles that already exist avoids opening another bundle.
+// profiles that already exist avoids opening another bundle. Stock WITHOUT a
+// chip goes last (user, 16/12/2026: sell first what has a chip).
 export const USE_ORDER: Prisma.BundleOrderByWithRelationInput[] = [
+  { chipless: 'asc' },
   { openedAt: { sort: 'asc', nulls: 'last' } },
   { createdAt: 'asc' },
   { id: 'asc' },

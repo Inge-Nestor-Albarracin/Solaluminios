@@ -81,6 +81,7 @@ export class SerialBatchService {
         arrivalYear: chip.serial.arrival.year,
         arrivalMonth: chip.serial.arrival.month,
         origin: chip.origin,
+        fromChipless: dto.fromChipless,
       } as RegisterBundleDto);
     }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { EpcCodesAdmin } from '../components/admin/EpcCodesAdmin'
 import { FamiliesAdmin } from '../components/admin/FamiliesAdmin'
-import { ListPricesAdmin } from '../components/admin/ListPricesAdmin'
+import { ChiplessAdmin } from '../components/admin/ChiplessAdmin'
 import { LotsAdmin } from '../components/admin/LotsAdmin'
 import { SalePricesAdmin } from '../components/admin/SalePricesAdmin'
 import { PurchasesAdmin } from '../components/admin/PurchasesAdmin'
@@ -12,10 +12,10 @@ import { UsersAdmin } from '../components/admin/UsersAdmin'
 import { PageHeader } from '../components/ui'
 import { hasCostAccess, useSession } from '../session/session-context'
 
-type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'listPrices' | 'chips' | 'readers' | 'users'
+type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'chipless' | 'chips' | 'readers' | 'users'
 
 // Purchase values and sale prices with their margins: the owner only.
-const COST_SECTIONS: readonly Section[] = ['lots', 'purchases', 'pricing', 'listPrices']
+const COST_SECTIONS: readonly Section[] = ['lots', 'purchases', 'pricing']
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'families', label: 'Familias' },
@@ -24,7 +24,9 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'lots', label: 'Lotes y procedencia' },
   { id: 'purchases', label: 'Compras y costos' },
   { id: 'pricing', label: 'Precios de venta' },
-  { id: 'listPrices', label: 'Lista de precios (sin inventario)' },
+  // «Venta sin inventario» and its list prices were retired (16/12/2026): what
+  // has no chip yet is loaded here and sold with inventory.
+  { id: 'chipless', label: 'Inventario sin chip' },
   { id: 'chips', label: 'Códigos de chip' },
   { id: 'readers', label: 'Lectores fijos' },
   { id: 'users', label: 'Usuarios' },
@@ -75,7 +77,7 @@ export function AdminView({ initialSection, purchaseId }: { initialSection?: 'pr
       {section === 'lots' ? <LotsAdmin /> : null}
       {section === 'purchases' ? <PurchasesAdmin /> : null}
       {section === 'pricing' ? <SalePricesAdmin initialPurchaseId={purchaseId} /> : null}
-      {section === 'listPrices' ? <ListPricesAdmin /> : null}
+      {section === 'chipless' ? <ChiplessAdmin /> : null}
       {section === 'chips' ? <EpcCodesAdmin /> : null}
       {section === 'readers' ? <ReadersAdmin /> : null}
       {section === 'users' ? <UsersAdmin /> : null}
