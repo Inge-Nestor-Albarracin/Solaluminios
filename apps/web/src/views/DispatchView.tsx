@@ -58,6 +58,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
   const [sound, setSound] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [editingPieces, setEditingPieces] = useState<Record<string, boolean>>({})
   const [confirming, setConfirming] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [edits, setEdits] = useState<Record<string, string>>({})
@@ -216,7 +217,9 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
 
   const openIncidents = data.incidents.filter((incident) => incident.status === 'OPEN')
   const work = pendingWork(data)
-  const remaining = data.progress.authorised - data.progress.prepared
+  const stockTotal = data.progress.authorised - work.offcuts
+  const remaining = stockTotal - data.progress.prepared
+  const editing = data.lines.some((line) => editingPieces[line.id])
   const plural = (count: number, one: string, many: string) => `${count.toLocaleString('es-CO')} ${count === 1 ? one : many}`
 
   return (
@@ -245,8 +248,9 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
             </>
           ) : (
             <>
-              <p className="guide-summary-title">FALTAN {plural(remaining, 'PERFIL', 'PERFILES')}</p>
+              <p className="guide-summary-title">{work.decisions ? 'FALTA DECIDIR' : remaining ? `FALTAN ${plural(remaining, 'PERFIL', 'PERFILES')}` : 'REVISA LAS INCIDENCIAS'}</p>
               <ul className="guide-summary-list">
+                {work.decisions > 0 ? <li>Decidir de dónde salen {plural(work.decisions, 'pieza', 'piezas')}</li> : null}
                 {work.bundles > 0 ? <li>Leer {plural(work.bundles, 'paquete', 'paquetes')} con la pistola</li> : null}
                 {work.openings > 0 ? <li>Abrir {plural(work.openings, 'paquete', 'paquetes')} y sacar lo indicado</li> : null}
                 {work.loose > 0 ? <li>🖐 Retirar {plural(work.loose, 'perfil suelto', 'perfiles sueltos')}</li> : null}
@@ -257,12 +261,13 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
             </>
           )}
           <p className="guide-summary-count">
-            Preparado {data.progress.prepared} de {data.progress.authorised} perfiles
+            {work.decisions ? 'Indica las piezas de retal antes de retirar material.' : stockTotal ? `Preparado ${data.progress.prepared} de ${stockTotal} perfiles` : 'Sin retiro de inventario'}
+            {work.offcuts > 0 ? ` · ${work.offcuts} de retal` : null}
           </p>
         </section>
       ) : (
         <p className="guide-summary-closed">
-          Autorizado {data.progress.authorised} · entregado {data.progress.dispatched} perfiles
+          Autorizado {data.progress.authorised} · entregado {data.progress.dispatched} {data.lines.some((l) => l.pieces) ? 'unidades' : 'perfiles'}
         </p>
       )}
 
@@ -271,7 +276,11 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
           key={line.id}
           dispatch={data}
           line={line}
-          executor={open && executor}
+          executor={open && executor && (!line.pieces || user?.role === 'ADMIN' || user?.role === 'WAREHOUSE')}
+          onPieceEdit={(active) => {
+            setEditingPieces((prev) => ({ ...prev, [line.id]: active }))
+            setConfirming(false)
+          }}
           edits={edits}
           busy={busy}
           onEdit={(bundleId, value) =>
@@ -428,10 +437,15 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
       {error ? <Notice kind={uncertain ? 'warning' : 'error'}>{error}</Notice> : null}
       {open && executor ? (
         <section className="card">
-          {confirming ? (
+          {editing ? <p className="field-hint">Guarda la distribución antes de confirmar.</p> : null}
+          {confirming && !editing && data.progress.readyToConfirm ? (
             <div className="confirm" role="alertdialog" aria-label="Confirmar salida">
               <div>
-                ¿Salieron físicamente los <strong>{data.progress.prepared}</strong> perfiles preparados? Se descontarán del inventario, se consumirán las reservas y se completará la tarea.
+                {work.offcuts ? (
+                  <>¿Entregaste las {data.progress.authorised} unidades? {work.offcuts} de retal. {stockTotal ? `Se descontarán ${stockTotal} perfiles del inventario.` : 'No se descontará inventario.'}</>
+                ) : (
+                  <>¿Salieron físicamente los <strong>{data.progress.prepared}</strong> perfiles preparados? Se descontarán del inventario, se consumirán las reservas y se completará la tarea.</>
+                )}
               </div>
               <div className="actions">
                 <button type="button" className="button button-danger" disabled={busy} onClick={() => void confirm()}>
@@ -441,7 +455,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
               </div>
             </div>
           ) : (
-            <button type="button" className="button" disabled={!data.progress.readyToConfirm || busy} onClick={() => setConfirming(true)}>
+            <button type="button" className="button" disabled={!data.progress.readyToConfirm || busy || editing} onClick={() => setConfirming(true)}>
               Revisar y confirmar salida
             </button>
           )}

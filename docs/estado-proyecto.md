@@ -11,7 +11,7 @@ Orden de lectura recomendado:
 2. Este documento.
 3. `docs/next-task.md` (la tarea siguiente, con detalle).
 4. `docs/ventas-por-medida.md` (el plan en curso) y
-   `docs/ventas-por-medida-partes-3-4.md` (guía detallada de lo que falta).
+   `docs/ventas-por-medida-partes-3-4.md` (diseño original y resultado).
 5. El final de `docs/development-status.md` (bitácora detallada, una
    sección por tarea con archivos, pruebas y limpieza).
 
@@ -36,8 +36,8 @@ con lectura de chips, devoluciones, facturación, tareas y avisos.
 - Monorepo **pnpm**: `apps/api` (NestJS, TypeScript ESM) y `apps/web`
   (React 19 + Vite, PWA).
 - **PostgreSQL** + **Prisma 7.8** (cliente generado en
-  `apps/api/src/generated/prisma`; adapter-pg). 48 migraciones; la última es
-  `20261216210000_sale_type_offcut` (las dos últimas en commit local, sin push).
+  `apps/api/src/generated/prisma`; adapter-pg). 49 migraciones en esta rama; la última es
+  `20261216220000_dispatch_offcut_pieces` (sin publicar).
 - Módulos del API (`apps/api/src/modules`): accessories, auth, catalog,
   dispatch, inventory, locations, material-requests, notifications,
   packing-lists, push, readers, returns, sales, supply, tasks, users.
@@ -95,45 +95,40 @@ Detalle de cada punto en `docs/development-status.md` (busca el título).
   lectores fijos (fase 2, monitoreo), manuales de Ventas, Bodega y Lectura
   masiva en `docs/manual/`.
 
-### Último commit en `main`
+### Base de trabajo verificada
 
-`6d1e6cf6` «Ventas por sucursal y sin origen; guía clara de despacho»
-(16/12/2026). Anteriores: `20d2738d` carga de clientes, `1a8de6da`
-inventario sin chip, `ffe88451` compra de contenedor.
+Base d2b19d81 (incluye las partes 1 y 2 de 42364eea). Partes 3 y 4 en
+un commit local. Bodega declara piezas de retal por despacho; se libera
+la reserva correspondiente y solo se descuentan las tiras necesarias.
+La orden resume las entregas confirmadas. Las devoluciones de piezas y
+Retal reconocen el valor sin reingreso al inventario.
 
 ### Verificación más reciente (16/12/2026)
 
-- API: e2e 49 archivos, **336/336** (`--maxWorkers=4`); unitarias 121/121;
-  `tsc` solo con el error previo de `test/load/inventory.load-spec.ts`;
-  `oxlint` solo con 2 advertencias previas de `order-payments.e2e-spec.ts`.
-- Web: `tsc`, `oxlint`, pruebas y build correctos.
+- API 123/123 unitarias y 348/348 e2e con PostgreSQL C.UTF-8; web 53/53.
+  Build y lint de ambos correctos con avisos detallados en la bitácora.
+- Chromium: despacho mixto a 375 px, recepción de Retal, descarga de
+  PDF y Excel. Verificados importes y PDF de orden con Facturación.
+  Manuales de Ventas y Bodega actualizados en HTML y PDF.
 
 ## 4. Pendiente
 
 ### En el servidor (lo hace el usuario; Claude no toca producción)
 
-- Desplegar `6d1e6cf6` y ejecutar `pnpm exec prisma migrate deploy` en
-  `/srv/solaluminios/apps/api` (migración `20261216180000_sales_any_origin`;
-  si el servidor no tenía aún `ffe88451`/`1a8de6da`, también
-  `20261216120000_container_purchases` y `20261216150000_chipless_stock`).
-  Comprobar con `pnpm exec prisma migrate status`. Cuando se suba la
-  parte 1 y 2 de ventas por medida, también `20261216200000_sale_by_length`
-  y `20261216210000_sale_type_offcut`.
+- Comprobar la revisión instalada y `pnpm exec prisma migrate status`
+  en apps/api. No se comprobó producción en esta sesión. Revisar las
+  migraciones de sucursal, venta por medida, Retal y, cuando se integre
+  la rama, `20261216220000_dispatch_offcut_pieces`. Respaldar antes
+  del despliegue y aplicar las pendientes con `pnpm exec prisma migrate deploy`.
 - Borrar `/tmp/clientes.xlsx` del servidor si aún existe
   (`sudo rm /tmp/clientes.xlsx`).
 
 ### Desarrollo
 
-1. **Ventas por medida y Retal** (`docs/ventas-por-medida.md`): **partes 1
-   y 2 hechas, con commit local sin push** (migraciones `20261216200000_sale_by_length` y
-   `20261216210000_sale_type_offcut`); siguen la parte 3 (despacho «de
-   tira/de retal») y la 4 (revisión). Ver `docs/next-task.md`.
-2. Actualizar `docs/manual/manual-ventas.html` (todavía explica escoger
-   origen y bodega) cuando terminen las ventas por medida.
-3. Actualizar `docs/project-context.md` (estado al 20/11/2026) con este
-   documento.
-4. En pausa: investigación del lector Chafon W90H.
-5. Abiertos de `docs/project-context.md` §9 (manual de Administración,
+1. Validar en campo con Android y lector. Confirmar el mínimo de Retal,
+   entrega por sucursal y marca editable de S369/S351 con el cliente.
+2. En pausa: investigación del lector Chafon W90H.
+3. Abiertos de `docs/project-context.md` §9 (manual de Administración,
    hardware y campo, definiciones de negocio).
 
 ## 5. Entornos y comandos

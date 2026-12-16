@@ -46,6 +46,10 @@ export interface CaptureContext {
   rssi?: number | null;
 }
 
+// A piece from an offcut counts towards delivery, never towards stock.
+const stockNeeded = (line: { quantity: number; offcutPieces: number | null }) =>
+  line.quantity - (line.offcutPieces ?? 0);
+
 const finishLabel = (finish: { code: string; description: string | null }) =>
   (finish.description ?? finish.code).toLowerCase();
 
@@ -426,6 +430,7 @@ export class DispatchService {
                 finishDescription: true,
                 origin: true,
                 supplierName: true,
+                lengthMeters: true,
                 quantity: true,
               },
             },
@@ -494,15 +499,21 @@ export class DispatchService {
           origin: line.salesOrderLine.origin,
           supplierRequired: line.salesOrderLine.supplierName,
           authorised: line.quantity,
+          pieces: line.salesOrderLine.lengthMeters === null ? undefined : {
+            lengthMeters: line.salesOrderLine.lengthMeters.toString(),
+            total: line.quantity,
+            offcut: line.offcutPieces,
+            decided: line.offcutPieces !== null,
+          },
           prepared,
-          pending: line.quantity - prepared,
+          pending: stockNeeded(line) - prepared,
           dispatched: line.dispatchedQuantity,
           loose: {
             assigned: looseAssigned,
             prepared: loosePrepared,
             toTake: looseAssigned - loosePrepared,
             // Still to obtain from closed bundles (read whole, or open one).
-            missing: Math.max(0, line.quantity - looseAssigned - closedPicked),
+            missing: Math.max(0, stockNeeded(line) - looseAssigned - closedPicked),
             places,
             // Where each assigned loose profile is, and whether it never had a
             // chip (docs/inventario-sin-chip.md): what the worker goes to take.
@@ -567,7 +578,7 @@ export class DispatchService {
         dispatched: lines.reduce((t, l) => t + l.dispatched, 0),
         openIncidents,
         overdue: dispatch.status === 'OPEN' && dispatch.dueAt.getTime() < Date.now(),
-        readyToConfirm: dispatch.status === 'OPEN' && openIncidents === 0 && lines.every((l) => l.pending === 0),
+        readyToConfirm: dispatch.status === 'OPEN' && openIncidents === 0 && lines.every((l) => l.pending === 0 && (!l.pieces || l.pieces.decided)),
       },
     };
   }
@@ -768,7 +779,7 @@ export class DispatchService {
     };
   }
 
-  // Lines of the dispatch with what is still pending (authorised − picked).
+  // Lines of the dispatch with what is still pending (authorised − offcuts − picked).
   private async requirements(tx: Tx, dispatchId: string): Promise<DispatchLineRequirement[]> {
     const lines = await tx.dispatchLine.findMany({
       where: { dispatchId },
@@ -787,7 +798,7 @@ export class DispatchService {
       origin: line.salesOrderLine.origin,
       supplierId: line.salesOrderLine.supplierId,
       supplierName: line.salesOrderLine.supplier?.name ?? line.salesOrderLine.supplierName,
-      pending: line.quantity - line.picks.reduce((total, pick) => total + pick.quantity, 0),
+      pending: stockNeeded(line) - line.picks.reduce((total, pick) => total + pick.quantity, 0),
     }));
   }
 
@@ -824,8 +835,8 @@ export class DispatchService {
             if (quantity > bundle.quantity) throw new BadRequestException(`El paquete solo tiene ${bundle.quantity} perfiles`);
             const line = await tx.dispatchLine.findUniqueOrThrow({ where: { id: pick.dispatchLineId }, include: { picks: true } });
             const others = line.picks.filter((p) => p.bundleId !== bundleId).reduce((total, p) => total + p.quantity, 0);
-            if (others + quantity > line.quantity) {
-              throw new BadRequestException(`Supera lo autorizado para el renglón (${line.quantity} perfiles; ya preparados ${others})`);
+            if (others + quantity > stockNeeded(line)) {
+              throw new BadRequestException(`Supera lo autorizado para el renglón (${stockNeeded(line)} perfiles; ya preparados ${others})`);
             }
             const free = await this.freeFor(tx, bundleId, bundle.quantity, line.id);
             if (quantity > free) throw new ConflictException(`Solo ${free} perfiles de este paquete están libres para este despacho`);
@@ -868,7 +879,7 @@ export class DispatchService {
     });
 
     const target = new Map(picks);
-    let remainder = line.quantity - [...picks.values()].reduce((total, q) => total + q, 0);
+    let remainder = stockNeeded(line) - [...picks.values()].reduce((total, q) => total + q, 0);
     const currentByBundle = new Map<string, number>();
     for (const row of current) currentByBundle.set(row.bundleId, (currentByBundle.get(row.bundleId) ?? 0) + row.quantity);
     const take = async (bundle: { id: string; quantity: number }) => {
@@ -904,6 +915,29 @@ export class DispatchService {
   }
 
   // --- Loose profiles -----------------------------------------------------------
+
+  async setPieces(id: string, lineId: string, offcut: number, user: SafeUser) {
+    await this.inLockedOpenDispatch(id, user, async (tx, dispatch) => {
+      const line = await tx.dispatchLine.findFirst({
+        where: { id: lineId, dispatchId: id },
+        include: { salesOrderLine: { select: { lengthMeters: true, lineNo: true } }, picks: { select: { quantity: true } } },
+      });
+      if (!line) throw new NotFoundException('El renglón no pertenece a este despacho');
+      if (line.salesOrderLine.lengthMeters === null) throw new BadRequestException('Solo aplica a piezas de menos de 6 m');
+      if (offcut > line.quantity) throw new BadRequestException(`Solo hay ${line.quantity} piezas en este renglón`);
+      if (offcut === line.offcutPieces) return;
+      const fromStock = line.quantity - offcut;
+      const excess = line.picks.reduce((sum, pick) => sum + pick.quantity, 0) - fromStock;
+      if (excess > 0) throw new ConflictException(`Quita primero ${excess} de los perfiles preparados en «Corregir cantidades»`);
+      await tx.dispatchLine.update({ where: { id: lineId }, data: { offcutPieces: offcut } });
+      await this.rebalance(tx, dispatch, lineId, user.id);
+      await audit(tx, {
+        entity: 'Dispatch', entityId: id, action: 'OFFCUT_PIECES', userId: user.id,
+        data: { lineId, lineNo: line.salesOrderLine.lineNo, previous: line.offcutPieces, offcut, fromStock },
+      });
+    });
+    return this.get(id, user);
+  }
 
   // Applies the loose-first rule to every line of an OPEN dispatch (e.g. after
   // a bundle was opened, or when the dispatch is shown to its executor).
@@ -1005,8 +1039,11 @@ export class DispatchService {
           const lines = await tx.dispatchLine.findMany({ where: { dispatchId: id }, include: { picks: true, salesOrderLine: { include: { finish: true, supplier: true } } } });
           for (const line of lines) {
             const prepared = line.picks.reduce((total, pick) => total + pick.quantity, 0);
-            if (prepared !== line.quantity) {
-              throw new ConflictException(`Renglón ${line.salesOrderLine.lineNo}: preparados ${prepared} de ${line.quantity} perfiles; completa la preparación antes de confirmar`);
+            if (line.salesOrderLine.lengthMeters !== null && line.offcutPieces === null) {
+              throw new ConflictException(`Renglón ${line.salesOrderLine.lineNo}: indica cuántas piezas salen de tira y de retal`);
+            }
+            if (prepared !== stockNeeded(line)) {
+              throw new ConflictException(`Renglón ${line.salesOrderLine.lineNo}: preparados ${prepared} de ${stockNeeded(line)} perfiles; completa la preparación antes de confirmar`);
             }
           }
           const picks = lines.flatMap((line) => line.picks.map((pick) => ({ ...pick, line })));
@@ -1131,6 +1168,15 @@ export class DispatchService {
       if (user.role !== 'ADMIN' && user.role !== 'SALES' && user.role !== 'ACCESSORIES') throw new ForbiddenException('Solo ventas o administración cancelan despachos');
       if (dispatch.status !== 'OPEN') throw new ConflictException('Solo se cancela un despacho abierto; las salidas confirmadas se conservan');
       const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: dispatch.salesOrderId } });
+      // A replacement dispatch needs the full reservation again. If another
+      // order took the freed stock, roll back instead of losing the dispatch.
+      if (order.status === 'CONFIRMED') {
+        const split = await tx.dispatchLine.findMany({ where: { dispatchId: id, offcutPieces: { gt: 0 } }, orderBy: { id: 'asc' } });
+        for (const line of split) {
+          await tx.dispatchLine.update({ where: { id: line.id }, data: { offcutPieces: null } });
+          await this.rebalance(tx, dispatch, line.id, user.id);
+        }
+      }
       // A fully reserved order keeps its material; a partial authorisation
       // releases what it had reserved.
       await cancelOpenDispatches(tx, { dispatchIds: [id], reason, userId: user.id, keepReservations: order.status === 'CONFIRMED' });

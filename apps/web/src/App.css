@@ -5463,6 +5463,27 @@ button.doc-row:focus-visible {
   color: var(--muted);
 }
 
+.guide-pieces {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border-left: 4px solid var(--warning-border);
+  border-radius: 10px;
+  background: var(--warning-bg);
+}
+
+.guide-pieces label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.guide-pieces input {
+  width: 7rem;
+  min-height: 44px;
+}
+
 .guide-status {
   display: grid;
   justify-items: end;

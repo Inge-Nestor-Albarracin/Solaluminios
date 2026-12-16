@@ -5,6 +5,10 @@
 > están en `docs/estado-proyecto.md`; la tarea siguiente en
 > `docs/next-task.md`. Donde choquen, manda `estado-proyecto.md`.
 
+> Ventas por medida: partes 1 a 4 implementadas. Para despacho de tira y
+> retal, devoluciones sin reingreso y manuales ver `docs/ventas-por-medida.md`.
+> El despliegue de estos cambios no está verificado.
+
 Estado al **20 de noviembre de 2026**. Este archivo reemplaza la versión del
 13/10/2026 y es el que se debe leer primero, como indica `AGENTS.md`.
 

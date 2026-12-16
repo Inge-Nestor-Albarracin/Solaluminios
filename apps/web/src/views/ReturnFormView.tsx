@@ -150,6 +150,9 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
                   <td data-label="#">{line.lineNo}</td>
                   <td data-label="Material">
                     {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                    {line.lengthMeters ? (
+                      <small className="cell-sub">Pieza de {Number(line.lengthMeters).toFixed(2).replace('.', ',')} m · Se reconoce el valor sin reintegrar la pieza al inventario.</small>
+                    ) : null}
                     {line.referenceDescription ? <small className="cell-sub">{line.referenceDescription}</small> : null}
                   </td>
                   <td data-label="Origen">{originText(line.origin)}</td>

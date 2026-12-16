@@ -269,6 +269,7 @@ export interface OrderLine extends Omit<QuoteLine, 'pricingMethod' | 'pricingPer
   reservedQuantity: number
   authorisedQuantity: number
   dispatchedQuantity: number
+  deliveredOffcuts?: number
   pendingQuantity: number
   unauthorisedQuantity: number
   // Sold without inventory: never reserved nor dispatched by RFID; the
@@ -474,6 +475,7 @@ export interface DispatchPick {
 }
 
 export interface DispatchLine {
+  pieces?: { lengthMeters: string; total: number; offcut: number | null; decided: boolean }
   id: string
   lineNo: number
   referenceCode: string

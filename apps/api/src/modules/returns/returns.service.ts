@@ -120,6 +120,7 @@ export class ReturnsService {
           finishCode: line.finishCode,
           finishDescription: line.finishDescription,
           origin: line.origin,
+          lengthMeters: line.lengthMeters?.toString() ?? null,
           quantity: line.quantity,
           delivered: s.delivered,
           returned: s.received,
@@ -337,6 +338,7 @@ export class ReturnsService {
         finishCode: ol.finishCode,
         finishDescription: ol.finishDescription,
         origin: ol.origin,
+        lengthMeters: ol.lengthMeters?.toString() ?? null,
         orderedQuantity: ol.quantity,
         quantity: line.quantity,
         goodQuantity: line.goodQuantity,
@@ -349,7 +351,7 @@ export class ReturnsService {
             }
           : {}),
         movements: line.movements.map((m) => ({ id: m.id, quantity: m.quantity, epc: m.bundle.epc, bundleId: m.bundle.id, closed: m.reason?.includes('cerrado') ?? false })),
-        sources: sources
+        sources: sources && ol.lengthMeters === null && ol.stockTracked
           ? [...(sources.get(ol.id)?.values() ?? [])]
               .filter((row) => row.here)
               .map((row) => ({ bundleId: row.bundleId, epc: row.epc, picked: row.picked, returned: row.returned, closed: row.closed }))
@@ -570,7 +572,7 @@ export class ReturnsService {
         salesReturnId: item.id,
         title: `Recibir devolución ${item.number} · ${order.number}`,
         description:
-          `${order.customerName} devuelve ${profiles(count)}. Cuenta lo que llega (en buen estado o dañado) y lee el chip de los paquetes que vuelvan cerrados.` +
+          `${order.customerName} devuelve ${profiles(count)}. Cuenta lo recibido. Lee solo paquetes completos que vuelvan cerrados. Piezas cortadas y retales: sin chip ni reingreso.` +
           (fallback ? ' (No hay bodegueros asignados a esa ubicación: la recibe un administrador.)' : ''),
         dueAt: hours(RECEPTION_HOURS),
         assigneeId: item.receiverId,
@@ -713,6 +715,9 @@ export class ReturnsService {
         const line = lines.find((l) => [...(sources.get(l.salesOrderLineId)?.values() ?? [])].some((s) => s.epc === epc));
         const source = line ? [...sources.get(line.salesOrderLineId)!.values()].find((s) => s.epc === epc)! : null;
         if (!line || !source) throw new BadRequestException(`El paquete ${epc} no salió en esta orden desde ${location.name}`);
+        if (line.salesOrderLine.lengthMeters !== null || !line.salesOrderLine.stockTracked) {
+          throw new BadRequestException('Las piezas cortadas y los retales no vuelven al inventario. Recíbelos sin leer un chip');
+        }
         if (!source.here) throw new BadRequestException(`El paquete ${epc} ya no figura en ${location.name}: recíbelo como perfiles sueltos`);
         if (!source.closed || source.returned > 0) {
           throw new BadRequestException(`El paquete ${epc} salió abierto o ya volvió una parte: recibe sus perfiles como sueltos, sin leer el chip`);
@@ -730,9 +735,9 @@ export class ReturnsService {
           );
         }
         const loose = good - closed;
-        // Sold without inventory: it never was in a bundle, so what comes
-        // back does not enter the stock (only its value is returned).
-        if (loose === 0 || !line.salesOrderLine.stockTracked) continue;
+        // A cut piece cannot restore a full profile, even if cut from stock.
+        // Keep its financial share and reception counts, never a RETURN.
+        if (loose === 0 || !line.salesOrderLine.stockTracked || line.salesOrderLine.lengthMeters !== null) continue;
         const candidates = [...(sources.get(line.salesOrderLineId)?.values() ?? [])].filter((s) => s.here);
         const allocation = allocateReturn(candidates, loose);
         if (!allocation) {

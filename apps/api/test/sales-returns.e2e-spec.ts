@@ -54,7 +54,7 @@ describe('Sales returns (e2e)', () => {
   const H: Record<string, Record<string, string>> = {};
   const U: Record<string, string> = {};
   const ids = { ref: '', supplier: '', customer: '', branch: '', loc: '', rack: '' };
-  const finishes: Record<'F1' | 'F2' | 'F3', string> = { F1: '', F2: '', F3: '' };
+  const finishes: Record<'F1' | 'F2' | 'F3' | 'F4', string> = { F1: '', F2: '', F3: '', F4: '' };
   let epcCounter = 0;
   let ip = 0;
   const http = () => request(app.getHttpServer());
@@ -100,7 +100,7 @@ describe('Sales returns (e2e)', () => {
   };
 
   // Reserve, dispatch everything and confirm the physical exit.
-  const deliver = async (o: OrderBody, quantity: number) => {
+  const deliver = async (o: OrderBody, quantity: number, offcut?: number) => {
     await http().post(`/sales-orders/${o.id}/confirm`).set(as('SALES')).send({ inventoryLocationId: ids.loc }).expect(200);
     const dispatch = (
       await http()
@@ -109,6 +109,10 @@ describe('Sales returns (e2e)', () => {
         .send({ operationKey: randomUUID(), assigneeId: U.WAREHOUSE, dueAt: inHours(5), lines: [{ salesOrderLineId: o.lines[0].id, quantity }] })
         .expect(201)
     ).body as { id: string };
+    if (offcut !== undefined) {
+      const line = await prisma.dispatchLine.findFirstOrThrow({ where: { dispatchId: dispatch.id } });
+      await http().post(`/dispatches/${dispatch.id}/lines/${line.id}/pieces`).set(as('WAREHOUSE')).send({ offcut }).expect(200);
+    }
     const detail = (await http().get(`/dispatches/${dispatch.id}`).set(as('WAREHOUSE')).expect(200)).body as { lines: { suggested: { epc: string }[] }[] };
     for (const suggestion of detail.lines[0].suggested) {
       expect((await http().post(`/dispatches/${dispatch.id}/scan`).set(as('WAREHOUSE')).send({ epc: suggestion.epc }).expect(200)).body.result).toBe('PREPARED');
@@ -157,7 +161,7 @@ describe('Sales returns (e2e)', () => {
     ids.rack = (await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } })).id;
     await prisma.user.update({ where: { id: U.WAREHOUSE }, data: { defaultInventoryLocationId: ids.loc } });
     ids.ref = (await prisma.reference.create({ data: { stockTracked: true, code: `DV-REF-${S}`, description: 'Fixture devoluciones' } })).id;
-    for (const key of ['F1', 'F2', 'F3'] as const) finishes[key] = (await prisma.finish.create({ data: { code: `DV${key}-${S}` } })).id;
+    for (const key of ['F1', 'F2', 'F3', 'F4'] as const) finishes[key] = (await prisma.finish.create({ data: { code: `DV${key}-${S}` } })).id;
     ids.supplier = (await prisma.supplier.create({ data: { code: `DV-${S}`, name: 'Proveedor devoluciones', origins: ['NATIONAL'] } })).id;
     ids.customer = (
       await prisma.customer.create({
@@ -171,7 +175,7 @@ describe('Sales returns (e2e)', () => {
         supplierId: ids.supplier,
         documentNumber: `DV-${S}`,
         documentDate: '2026-11-03',
-        lines: (['F1', 'F2', 'F3'] as const).map((key) => ({
+        lines: (['F1', 'F2', 'F3', 'F4'] as const).map((key) => ({
           referenceId: ids.ref,
           finishId: finishes[key],
           origin: 'NATIONAL',
@@ -418,5 +422,34 @@ describe('Sales returns (e2e)', () => {
       res.on('end', () => done(null, Buffer.concat(chunks)));
     }).expect(200);
     expect((file.body as Buffer).length).toBeGreaterThan(1000);
+  });
+
+  it.each(['RETAIL', 'OFFCUT'] as const)('%s: cut pieces refund their proportional value without restoring stock', async (saleType) => {
+    const cut = saleType === 'RETAIL';
+    const pack = cut ? await bundle('F4', 2) : null;
+    const saved = await http().post('/quotes').set(as('SALES')).send({
+      customerId: ids.customer, paymentMethod: 'CASH', saleType,
+      lines: [{ referenceId: ids.ref, finishId: finishes.F4, quantity: 2, lengthMeters: cut ? '3' : '1.5', discountPercent: '0', taxRatePercent: '19' }],
+    }).expect(201);
+    const quoteId = (saved.body as { id: string }).id;
+    const o = (await http().post(`/quotes/${quoteId}/convert`).set(as('SALES')).send({ operationKey: randomUUID() }).expect(200)).body as OrderBody;
+    if (cut) {
+      await deliver(o, 2, 0);
+    } else {
+      await http().post(`/sales-orders/${o.id}/confirm`).set(as('SALES')).send({ branchId: ids.branch }).expect(200);
+      await http().post(`/sales-orders/${o.id}/untracked-delivery`).set(as('WAREHOUSE')).expect(200);
+    }
+    const asked = (await requestReturn(o, 1, {}, 'ADMIN').expect(201)).body as ReturnBody;
+    expect(asked.lines[0].sources).toBeUndefined();
+    if (pack) {
+      const invalid = await receive(asked, 1, 0, { sealedEpcs: [pack.epc] }).expect(400);
+      expect((invalid.body as { message: string }).message).toMatch(/piezas cortadas/);
+    }
+    await receive(asked, 1, 0).expect(200);
+    const result = await getReturn(asked.id, 'ADMIN').expect(200);
+    expect(result.body).toMatchObject({ status: 'RECEIVED', amount: cut ? '5950.00' : '2975.00', lines: [{ movements: [] }] });
+    if (pack) expect((await bundleRow(pack.id)).quantity).toBe(0);
+    const remaining = await http().get(`/sales-orders/${o.id}/returnable`).set(as('SALES')).expect(200);
+    expect(remaining.body).toMatchObject({ lines: [{ delivered: 2, returned: 1, returnable: 1, lengthMeters: cut ? '3' : '1.5' }] });
   });
 });

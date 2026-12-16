@@ -17,7 +17,7 @@
   <h1>Bodega</h1>
   <p class="subtitle">Solualuminios · Inventario de perfiles. Registro de paquetes, operaciones, despachos y solicitudes de material.</p>
   <div class="meta">
-    <strong>Versión 1</strong> · Noviembre de 2026<br>
+    <strong>Versión 2</strong> · Diciembre de 2026<br>
     Para el rol <strong>Bodega</strong> (bodegas y almacenes)<br>
     Las personas, clientes y paquetes de los pantallazos son de ejemplo.
   </div>
@@ -34,9 +34,9 @@
       <ol><li>Consultar por chip</li><li>Abrir paquete</li><li>Salida</li><li>Traslado</li><li>Historial de movimientos</li></ol></li>
     <li><a href="#c4">Lectura masiva y traslado masivo</a></li>
     <li><a href="#c5">Despachos</a>
-      <ol><li>La tarea del despacho</li><li>Leer los paquetes</li><li>Incidencias</li><li>Confirmar la salida</li></ol></li>
+      <ol><li>La tarea del despacho</li><li>Leer los paquetes</li><li>Incidencias</li><li>Confirmar la salida</li><li>Entregar retal</li><li>Recibir devoluciones</li></ol></li>
     <li><a href="#c6">Solicitudes de materiales</a>
-      <ol><li>Preparar en la bodega</li><li>Confirmar la salida</li><li>Recibir en el almacén</li></ol></li>
+      <ol><li>Preparar en la bodega</li><li>Confirmar la salida</li><li>Entregar retal</li><li>Recibir devoluciones</li><li>Recibir en el almacén</li></ol></li>
     <li><a href="#c7">Paquetes y Resumen</a></li>
     <li><a href="#c8">Tareas</a></li>
     <li><a href="#c9">Preguntas frecuentes</a></li>
@@ -57,7 +57,7 @@
   <li><strong>preparar y enviar solicitudes de materiales</strong> a un almacén, o <strong>recibirlas</strong> si trabajas en el almacén;</li>
   <li>organizar tus <strong>tareas</strong>.</li>
 </ul>
-<p>Cada usuario de Bodega tiene una <strong>ubicación</strong> asignada (por ejemplo Bodega 116 o Almacén 7 de agosto). Los despachos y las solicitudes se asignan a las personas de la ubicación de donde sale o adonde llega el material.</p>
+<p>Cada usuario de Bodega tiene una <strong>ubicación</strong> asignada (por ejemplo Bodega 116 o Almacén 7 de agosto). Para despachos de perfiles consulta toda la sucursal. Revisa en la guía la bodega o el almacén de cada material.</p>
 <div class="box note"><span class="title">Ajustes de inventario</span><p>Corregir cantidades (ajustes de entrada o salida) es solo del <strong>administrador</strong>. Si un paquete tiene una cantidad equivocada, avísale.</p></div>
 
 <h2>1.2 Ingresar a la aplicación</h2>
@@ -211,19 +211,30 @@
 <p>En <span class="ui">Tareas</span> verás el despacho con lo que hay que preparar y su plazo. Presiona <span class="ui">Abrir despacho</span>. También lo encuentras en <span class="ui">Despachos</span>.</p>
 <figure><img src="img/bodega-20-tareas.jpg" alt=""><figcaption>Tareas de Bodega: un despacho y una solicitud de materiales.</figcaption></figure>
 
-<h2>5.2 Leer los paquetes</h2>
+<h2>5.2 Preparar piezas y leer paquetes</h2>
+<div class="box warn"><span class="title">Antes de abrir un paquete</span>
+<p>Si ves <strong>FALTA DECIDIR</strong>, comprueba primero si hay pedazos de la misma referencia y color con la medida necesaria. Un perfil suelto de 6 m sigue siendo una tira. Un retal es un pedazo sin inventario.</p></div>
+<ol class="steps">
+<li>Lee cuántas piezas se piden y cuánto mide cada una. En <strong>De retal</strong>, escribe cuántas puedes entregar con pedazos existentes. Si no hay ninguno, escribe <strong>0</strong>.</li>
+<li>Revisa <strong>De tira</strong>. Presiona <span class="ui">Guardar distribución</span>. Solo prepara los perfiles que indique la guía.</li>
+</ol>
+<figure><img src="img/bodega-34-distribucion.jpg" alt="Decisión pendiente para tres piezas"><figcaption>Para tres piezas de 3,50 m, un retal deja dos perfiles por preparar.</figcaption></figure>
+<figure><img src="img/bodega-35-tira.jpg" alt="Preparación de los dos perfiles restantes"><figcaption>Si todo sale de retal, no leas un paquete. Confirma de todos modos la entrega.</figcaption></figure>
+<p>Si te equivocaste, usa <strong>Cambiar distribución</strong> antes de confirmar. Si ya preparaste más perfiles de los necesarios, ajusta primero <strong>Corregir cantidades</strong>. Si falta material para volver a usar tiras, avisa a Ventas. No registres otra salida manual.</p>
+<h3>Preparación de tira o de perfiles completos</h3>
+<p>Retira primero los sueltos asignados y pulsa <strong>Ya los retiré</strong>. Para material sin chip, cuenta a mano. Sigue la indicación del renglón para leer o abrir un paquete.</p>
 <p>El despacho muestra cada renglón con lo que falta y los <strong>paquetes sugeridos</strong>, con su pasillo y burro. Primero se sugieren los perfiles sueltos y luego los paquetes más antiguos.</p>
 <figure><img src="img/bodega-14-despacho.jpg" alt=""><figcaption>Despacho abierto: 40 perfiles autorizados y los paquetes sugeridos.</figcaption></figure>
 <ol class="steps">
   <li>Ve al pasillo y burro sugeridos.</li>
   <li>Lee cada paquete con la pistola (o escribe el código en <strong>Chip</strong> y presiona Enter).</li>
-  <li>Revisa que cada renglón quede <span class="badge ok">Completo</span>.</li>
+  <li>Revisa que cada renglón quede <span class="badge ok">LISTO</span>.</li>
 </ol>
 <figure><img src="img/bodega-15-despacho-leyendo.jpg" alt=""><figcaption>Primer renglón completo con dos paquetes.</figcaption></figure>
 <div class="box tip"><span class="title">Paquete usado en parte</span><p>Si de un paquete solo se necesita una parte, el despacho lo indica («Preparado: 6 de 24 perfiles»). Al confirmar la salida, ese paquete queda abierto y el resto de sus perfiles pasa a sueltos.</p></div>
 
 <h2>5.3 Incidencias</h2>
-<p>Si lees un paquete que <strong>no corresponde</strong> (otra referencia, otro color u otro origen), aparece una <strong>incidencia</strong> y ese material no cuenta para el despacho. Retira el paquete, escribe <strong>cómo se resolvió</strong> y presiona <span class="ui">Resolver</span>. La salida solo se confirma cuando no quedan incidencias abiertas.</p>
+<p>Si lees un paquete que <strong>no corresponde</strong> (otra referencia, otro color o, si está exigido, otro origen), aparece una <strong>incidencia</strong> y ese material no cuenta para el despacho. Retira el paquete, escribe <strong>cómo se resolvió</strong> y presiona <span class="ui">Resolver</span>. La salida solo se confirma cuando no quedan incidencias abiertas.</p>
 <figure><img src="img/bodega-16-incidencia.jpg" alt=""><figcaption>Incidencia: se leyó un sillar negro y el despacho pide blanco.</figcaption></figure>
 
 <h2>5.4 Confirmar la salida</h2>
@@ -233,11 +244,17 @@
 </ol>
 <figure><img src="img/bodega-17-despacho-preparado.jpg" alt=""><figcaption>Todo preparado: 40 de 40 perfiles y ninguna incidencia abierta.</figcaption></figure>
 <figure class="short"><img src="img/bodega-18-confirmar-salida.jpg" alt=""><figcaption>Confirmación de la salida física.</figcaption></figure>
-<p>Al confirmar, se descuenta del inventario, se consumen las reservas de la orden, se completa tu tarea y se avisa al vendedor.</p>
+<p>Al confirmar, se descuentan solo los perfiles completos y los usados como tira, se completa tu tarea y se avisa al vendedor.</p>
 <figure><img src="img/bodega-19-despacho-confirmado.jpg" alt=""><figcaption>Despacho con la salida confirmada.</figcaption></figure>
 <div class="box note"><span class="title">Si no lo puedes hacer</span><p>Si no vas a poder preparar un despacho a tiempo, avisa: el despacho se puede <strong>reasignar</strong> a otra persona de la misma bodega. Un despacho atrasado sigue pendiente hasta que se confirme su salida.</p></div>
 
 <!-- 6 ------------------------------------------------------------------- -->
+<h2>5.5 Entregar una venta de Retal</h2>
+<p>En <strong>Tareas</strong> abre «Entregar retal». Comprueba referencia, color, cantidad y medida. Una vez entregues los pedazos, pulsa <strong>Marcar entregado</strong> y confirma con <strong>Sí, marcar entregado</strong>. No leas chips ni registres una salida aparte.</p>
+<h2>5.6 Recibir devoluciones</h2>
+<p>En <strong>Tareas</strong> pulsa <strong>Recibir devolución</strong>. Cuenta las piezas en buen estado y las dañadas por separado. No leas el chip original de una pieza cortada. Tampoco sumes retales a los perfiles sueltos.</p>
+<figure><img src="img/bodega-36-devolucion.jpg" alt="Recepción de una pieza de 1,50 m"><figcaption>La medida identifica la pieza. Bodega registra la recepción sin reintegrarla al inventario.</figcaption></figure>
+<p>Si también hay perfiles completos, registra sus cantidades en su propio renglón. Lee el chip únicamente si el paquete volvió entero, cerrado y la pantalla lo permite. Comprueba el conteo y presiona <strong>Confirmar recepción</strong>.</p>
 <h1 class="chapter" id="c6"><span class="num">6</span>Solicitudes de materiales</h1>
 <p>Ventas pide perfiles de una bodega para un almacén. La bodega prepara <strong>paquetes completos</strong> y confirma la salida; el almacén marca el pedido como recibido.</p>
 

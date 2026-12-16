@@ -1458,6 +1458,8 @@ model DispatchLine {
   dispatchId         String
   salesOrderLineId   String
   quantity           Int
+  // Short pieces sourced outside stock. Null = undecided or not applicable.
+  offcutPieces       Int?
   // Confirmed delivery; set only by the dispatch confirmation.
   dispatchedQuantity Int    @default(0)
 

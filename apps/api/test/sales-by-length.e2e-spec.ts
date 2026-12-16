@@ -1,3 +1,4 @@
+import { ledgerProblems } from './support/concurrency.js';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -72,18 +73,43 @@ describe('Sales by length (e2e)', () => {
     }
   });
 
+  beforeAll(async () => {
+    await http()
+      .post('/inventory/bundles')
+      .set(as('WAREHOUSE'))
+      .send({
+        epc: `LENCHIP${S}0001`,
+        referenceId: ids.ref,
+        finishId: ids.finish,
+        quantity: 10,
+        inventoryLocationId: ids.loc,
+        rackId: ids.rack,
+        registrationType: 'ENTRY',
+        arrivalDatePrecision: 'UNKNOWN',
+        origin: 'NATIONAL',
+        supplierId: ids.n1,
+      })
+      .expect(201);
+  });
+
   afterAll(async () => {
     delete process.env.TRUST_PROXY;
     if (prisma) {
       const users = Object.values(U);
       const refs = [ids.ref, ids.whole];
       const oIds = (await prisma.salesOrder.findMany({ where: { createdById: { in: users } }, select: { id: true } })).map((o) => o.id);
+      const dIds = (await prisma.dispatch.findMany({ where: { salesOrderId: { in: oIds } }, select: { id: true } })).map((d) => d.id);
       const bIds = (await prisma.bundle.findMany({ where: { referenceId: { in: refs } }, select: { id: true } })).map((b) => b.id);
       const steps: (() => Promise<unknown>)[] = [
         () => prisma.notificationOutbox.deleteMany({ where: { userId: { in: users } } }),
+        () => prisma.dispatchIncident.deleteMany({ where: { dispatchId: { in: dIds } } }),
+        () => prisma.readerObservation.deleteMany({ where: { dispatchId: { in: dIds } } }),
+        () => prisma.dispatchPick.deleteMany({ where: { dispatchId: { in: dIds } } }),
         () => prisma.stockReservation.deleteMany({ where: { bundleId: { in: bIds } } }),
         () => prisma.task.deleteMany({ where: { OR: [{ assigneeId: { in: users } }, { createdById: { in: users } }] } }),
         () => prisma.inventoryMovement.deleteMany({ where: { bundleId: { in: bIds } } }),
+        () => prisma.dispatchLine.deleteMany({ where: { dispatchId: { in: dIds } } }),
+        () => prisma.dispatch.deleteMany({ where: { id: { in: dIds } } }),
         () => prisma.salesOrderLine.deleteMany({ where: { salesOrderId: { in: oIds } } }),
         () => prisma.salesOrderPayment.deleteMany({ where: { salesOrderId: { in: oIds } } }),
         () => prisma.salesOrder.deleteMany({ where: { id: { in: oIds } } }),
@@ -156,22 +182,6 @@ describe('Sales by length (e2e)', () => {
   });
 
   it('the order keeps the length and the amounts; each piece reserves a whole profile', async () => {
-    await http()
-      .post('/inventory/bundles')
-      .set(as('WAREHOUSE'))
-      .send({
-        epc: `LENCHIP${S}0001`,
-        referenceId: ids.ref,
-        finishId: ids.finish,
-        quantity: 10,
-        inventoryLocationId: ids.loc,
-        rackId: ids.rack,
-        registrationType: 'ENTRY',
-        arrivalDatePrecision: 'UNKNOWN',
-        origin: 'NATIONAL',
-        supplierId: ids.n1,
-      })
-      .expect(201);
     const saved = await quote([line(ids.ref, 2, '3.5')]).expect(201);
     const order = (await http().post(`/quotes/${saved.body.id}/convert`).set(as('SALES')).send({ operationKey: randomUUID() }).expect(200)).body as {
       id: string;
@@ -220,5 +230,87 @@ describe('Sales by length (e2e)', () => {
     // The stock never moved.
     const stockAfter = await prisma.bundle.aggregate({ where: { referenceId: ids.ref }, _sum: { quantity: true } });
     expect(stockAfter._sum.quantity).toBe(stockBefore._sum.quantity);
+  });
+  // Part 3: the total delivered includes offcuts but the stock ledger does not.
+  async function piecesDispatch(count: number, whole = false) {
+    const saved = await quote([line(ids.ref, count, '3.5'), ...(whole ? [line(ids.ref, 1)] : [])]).expect(201);
+    const order = (await http().post(`/quotes/${saved.body.id}/convert`).set(as('SALES')).send({ operationKey: randomUUID() }).expect(200)).body as {
+      id: string; lines: { id: string; quantity: number }[];
+    };
+    await http().post(`/sales-orders/${order.id}/confirm`).set(as('SALES')).send({ branchId: ids.branch }).expect(200);
+    const create = async () => {
+      const res = await http().post(`/sales-orders/${order.id}/dispatches`).set(as('SALES')).send({
+        operationKey: randomUUID(), assigneeId: U.WAREHOUSE, dueAt: new Date(Date.now() + 3600000).toISOString(),
+        lines: order.lines.map((l) => ({ salesOrderLineId: l.id, quantity: l.quantity })),
+      }).expect(201);
+      const id = (res.body as { id: string }).id;
+      const path = `/dispatches/${id}`;
+      const lines = await prisma.dispatchLine.findMany({ where: { dispatchId: id }, orderBy: { salesOrderLine: { lineNo: 'asc' } } });
+      const decide = (offcut: number, index = 0, who = 'WAREHOUSE') =>
+        http().post(`${path}/lines/${lines[index].id}/pieces`).set(as(who)).send({ offcut });
+      const confirm = () => http().post(`${path}/confirm`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() });
+      const held = async () => (await prisma.stockReservation.aggregate({ where: { dispatchLineId: lines[0].id, status: 'ACTIVE' }, _sum: { quantity: true } }))._sum.quantity ?? 0;
+      return { id, path, decide, confirm, held, order, create };
+    };
+    return create();
+  }
+
+  it('restores reservations when correcting or cancelling; whole lines reject a split', async () => {
+    const d = await piecesDispatch(2, true);
+    await d.decide(1, 1).expect(400);
+    await d.decide(1).expect(200);
+    expect(await d.held()).toBe(1);
+    await d.decide(0, 0, 'ADMIN').expect(200);
+    expect(await d.held()).toBe(2);
+    await d.decide(2).expect(200);
+    await http().post(`${d.path}/cancel`).set(as('SALES')).send({ reason: 'Volver a preparar el despacho' }).expect(200);
+    const again = await d.create();
+    expect(await again.held()).toBe(2);
+    await again.confirm().expect(409);
+  });
+
+  it('all offcuts: no preparation or inventory movements, but completes the order', async () => {
+    const d = await piecesDispatch(1);
+    const saved = await d.decide(1).expect(200);
+    expect(saved.body).toMatchObject({ progress: { readyToConfirm: true, prepared: 0 } });
+    expect(await d.held()).toBe(0);
+    await d.confirm().expect(200);
+    expect(await prisma.inventoryMovement.count({ where: { dispatchId: d.id } })).toBe(0);
+    expect(await prisma.salesOrder.findUnique({ where: { id: d.order.id } })).toMatchObject({ status: 'COMPLETED' });
+    await d.decide(0).expect(409);
+  });
+
+  it('requires a split, dispatches two profiles for three pieces and protects prepared quantities', async () => {
+    const d = await piecesDispatch(3);
+    expect(await d.held()).toBe(3);
+    await d.confirm().expect(409);
+    await d.decide(1, 0, 'SALES').expect(403);
+    for (const invalid of [-1, 1.5, 4]) await d.decide(invalid).expect(400);
+    const saved = await d.decide(1).expect(200);
+    expect(saved.body).toMatchObject({ lines: [{ pending: 2, pieces: { offcut: 1, decided: true, total: 3 } }] });
+    expect(await d.held()).toBe(2);
+    const epc = `LENCHIP${S}0001`;
+    const bundle = await prisma.bundle.findUniqueOrThrow({ where: { epc } });
+    const scan = await http().post(`${d.path}/scan`).set(as('WAREHOUSE')).send({ epc }).expect(200);
+    expect(scan.body).toMatchObject({ result: 'PREPARED', quantity: 2 });
+    await d.decide(2).expect(409);
+    await http().patch(`${d.path}/picks/${bundle.id}`).set(as('WAREHOUSE')).send({ quantity: 3 }).expect(400);
+    await d.confirm().expect(200);
+    const order = await http().get(`/sales-orders/${d.order.id}`).set(as('SALES')).expect(200);
+    expect(order.body).toMatchObject({ status: 'COMPLETED', lines: [{ dispatchedQuantity: 3, deliveredOffcuts: 1 }] });
+    expect(await prisma.inventoryMovement.findMany({ where: { dispatchId: d.id, type: 'EXIT' } })).toMatchObject([{ quantity: 2 }]);
+    expect(await ledgerProblems(prisma, [bundle.id])).toEqual([]);
+  });
+
+  it('does not reclaim stock already assigned to another order on correction or cancellation', async () => {
+    const d = await piecesDispatch(1);
+    await d.decide(1).expect(200);
+    const stock = await prisma.bundle.findMany({ where: { referenceId: ids.ref }, include: { reservations: { where: { status: 'ACTIVE' } } } });
+    const free = stock.reduce((sum, b) => sum + b.quantity - b.reservations.reduce((n, r) => n + r.quantity, 0), 0);
+    const other = await piecesDispatch(free);
+    await d.decide(0).expect(409);
+    await http().post(`${d.path}/cancel`).set(as('SALES')).send({ reason: 'Intento sin disponibilidad' }).expect(409);
+    expect(await other.held()).toBe(free);
+    await d.confirm().expect(200);
   });
 });

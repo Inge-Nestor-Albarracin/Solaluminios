@@ -6077,6 +6077,120 @@ proporcional sobre el precio normal, que no descuenta inventario.
 
 **Con migración. Commit: hecho el 16/12/2026 (sin push).**
 
+## Ventas por medida, parte 3: despacho de tira y retal (16/12/2026)
+
+**Pedido.** En Detal y Ventanería, identificar por renglón de piezas cortas
+el material realmente retirado. No confundir con la modalidad de venta Retal
+(entrega por tarea sin reservas). Base GitHub d2b19d81, incluye 42364eea:
+las notas anteriores de «sin push» de partes 1 y 2 eran históricas.
+
+**Decisiones.** Sin valor por defecto. Bodega autorizada o administrador
+escriben cuántas son de retal, incluso cero. La diferencia sale de tira
+(paquete o suelto). Se puede corregir hasta confirmar. El operador quita
+los preparados sobrantes primero; no se modifican silenciosamente. Sin
+notificación adicional. Auditoría y desglose confirmado en la orden.
+La cantidad entregada y el precio no cambian. No se rastrea el sobrante.
+
+**Migración y API.** Prisma: 20261216220000_dispatch_offcut_pieces añade
+DispatchLine.offcutPieces nullable con CHECK 0..quantity. Sin rellenar históricos.
+En dispatch.controller.ts, dto/dispatch.dto.ts y dispatch.service.ts:
+POST /dispatches/:id/lines/:lineId/pieces, cuerpo { "offcut": 1 }. Se comprueban
+sesión, alcance, despacho abierto, pertenencia, medida y entero en rango.
+Se bloquea el despacho y se redistribuyen reservas en la misma transacción.
+Auditoría OFFCUT_PIECES con valor previo, nuevo y responsable. No se repite
+al guardar el mismo valor. Lecturas, sueltos, ajustes, pendientes y confirmación
+usan cantidad autorizada menos retal. Si se cancela y la orden confirmada
+mantiene el compromiso, se recupera primero la reserva completa. Si no hay
+stock se revierte la operación con 409. La salida registra solo perfiles de
+tira y entrega el total. sales.service.ts suma retales de entregas confirmadas
+sin inferir el reparto histórico.
+
+**Web.** DispatchLineGuide.tsx, DispatchView.tsx, dispatchGuide.ts, commerce.ts,
+App.css y OrderView.tsx. «FALTA DECIDIR», validación y cálculo en pantalla,
+tareas después de decidir, confirmación con descuento físico y reparto en
+la orden. Se conservó CRLF en OrderView.tsx.
+
+**Pruebas y limpieza.** En una copia aislada de fuentes, con PostgreSQL 18.7,
+pnpm install --frozen-lockfile, prisma generate, migrate deploy y status:
+49 migraciones, desarrollo local al día. Vitest migró las bases de prueba.
+- API: pnpm build y lint sin errores (dos avisos previos en order-payments).
+  pnpm test 123/123 tras recuperar el logo original necesario para PDF.
+- pnpm exec vitest run --config ./vitest.config.e2e.ts --maxWorkers=4:
+  345/346 en 50 archivos con locale C. Falló solo la búsqueda de «angulo»
+  por «Ángulo» en catalog-import. En otra base con C.UTF-8 se repitieron
+  catalog-import y sales-by-length: 16/16. No se modificó el catálogo.
+  Sigue el aviso de pg por consultas simultáneas en un cliente.
+- sales-by-length.e2e-spec.ts: cuatro casos añadidos (corrección/cancelación
+  y completos, todo retal, mixto con permisos y límites, stock reasignado).
+  Se comprueban reservas, entregas, movimientos y consistencia del inventario.
+- Web: pnpm build, lint y test correctos (53 comprobaciones). Avisos del
+  empaquetador por tamaño y configuración de PWA.
+- Chromium 375 × 812 con API real de pruebas: sin desborde, confirmación
+  bloqueada antes de decidir, 3 piezas de 3,50 m, 1 de retal, lectura de EPC
+  por teclado, salida confirmada y EXIT de 2 verificado en BD. Sin lector físico.
+  Datos ficticios con sufijo único: usuarios, sucursal, ubicación, catálogo,
+  compra, cliente, paquete, cotizaciones, órdenes y despachos. Limpieza por
+  IDs en afterAll; prueba de navegador temporal retirada y servicios detenidos.
+
+**Pendiente.** Integrar el parche. Parte 4: devoluciones económicas sin
+reingreso, PDF reales, Excel, Facturación y manuales. No se verificó equipo
+RFID físico, servidor ni migraciones de producción. Con migración. Sin commit,
+push ni despliegue.
+
+## Ventas por medida, parte 4: devoluciones y revisión final (16/12/2026)
+
+**Pedido.** Cerrar el flujo de piezas y Retal, revisar documentos reales y
+actualizar manuales. Incluir en el commit el despacho de la parte 3, que
+estaba en el parche anterior.
+
+**Decisión.** Para una devolución importa qué se vendió, no de dónde salió
+el corte. Si el renglón tiene medida, se cuenta lo recibido y se reconoce
+su valor, pero no se reconstruye una tira de 6 m ni se crea stock de
+sobrantes. Aplica también a piezas de Ventanería y a la modalidad Retal.
+Una entrega mixta cuenta todas las piezas entregadas, no solo las tiras
+descontadas. Los perfiles enteros mantienen su tratamiento habitual.
+
+**API y web.** En returns.service.ts se expone lengthMeters al solicitar y
+consultar la devolución, se omiten paquetes de origen para piezas, se
+rechazan EPC cerrados para ellas y se evita el movimiento RETURN incluso
+si el renglón controla stock. Se conservan cantidades buenas y dañadas,
+saldo, crédito y reembolso según el flujo existente. En lib/returns.ts,
+ReturnFormView y ReturnView se muestra la medida, se explica el efecto
+económico y se evita pedir lectura para piezas.
+
+**Pruebas.** sales-returns.e2e-spec.ts: devolver una de dos piezas con IVA
+del 19 % reconoce $5.950 (Detal, 3 m) o $2.975 (Retal, 1,50 m), sin
+reingreso. Se comprueba también el rechazo de paquete cerrado. Suite
+completa de API en PostgreSQL aislado C.UTF-8: 348/348, 50 archivos
+(incluye concurrencia y el caso de tildes de la parte 3). Unitarias:
+API 123/123 y web 53/53. Build y lint de ambas aplicaciones correctos.
+Avisos: dos de ordenamiento en pagos, tamaño del JS, opción obsoleta
+de PWA y consultas concurrentes de pg.
+
+**Navegador y documentos reales.** Chromium con datos ficticios: Ventas
+descargó el PDF, Bodega recibió una devolución de Retal sin chip y
+Administración exportó Excel. Se abrieron cuatro PDF de la API (cotización
+y orden de cada modalidad probada, órdenes con rol Facturación) y se
+contrastaron con Órdenes y Renglones del Excel. A $10.000 por tira sin IVA:
+
+| Caso | Unitario | Subtotal | IVA | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Detal, 3 × 3,50 m | 5.833,33 | 17.499,99 | 3.325 | 20.824,99 |
+| Retal, 3 × 1,50 m | 2.500 | 7.500 | 1.425 | 8.925 |
+
+Coincidieron los valores. Facturación usa el PDF de orden; no hizo falta
+cambiar ese módulo ni los generadores de PDF o Excel.
+
+**Manuales.** Ventas y Bodega en HTML y PDF, con cinco capturas nuevas.
+Se corrigieron origen, precio, sucursal, mínimos, marca de referencia,
+reparto, entrega por tarea y recepción de devoluciones. Se retiró el
+entorno temporal de pruebas al terminar.
+
+**Pendiente.** Validar en Android y con lector físico, confirmar reglas
+de negocio abiertas en ventas-por-medida.md e integrar antes de desplegar.
+Sin migración propia. Commit local conjunto con parte 3 (migración
+20261216220000_dispatch_offcut_pieces). Sin push ni acceso a producción.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

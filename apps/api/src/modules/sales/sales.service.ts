@@ -115,7 +115,7 @@ const orderInclude = {
       discountApprovedBy: { select: { id: true, name: true } },
       deliveredBy: { select: { id: true, name: true } },
       reservations: { where: { status: 'ACTIVE' }, select: { quantity: true, dispatchLineId: true } },
-      dispatchLines: { select: { quantity: true, dispatchedQuantity: true, dispatch: { select: { status: true } } } },
+      dispatchLines: { select: { quantity: true, offcutPieces: true, dispatchedQuantity: true, dispatch: { select: { status: true } } } },
     },
   },
   dispatches: {
@@ -1949,6 +1949,10 @@ export class SalesService {
         reservedQuantity: reserved,
         authorisedQuantity: authorised,
         dispatchedQuantity: dispatched,
+        deliveredOffcuts: line.lengthMeters !== null && dispatched > 0 &&
+          live.every((dl) => !dl.dispatchedQuantity || dl.offcutPieces !== null)
+          ? live.reduce((sum, dl) => sum + (dl.dispatchedQuantity ? dl.offcutPieces ?? 0 : 0), 0)
+          : undefined,
         pendingQuantity: line.quantity - dispatched,
         unauthorisedQuantity: line.quantity - authorised,
       };

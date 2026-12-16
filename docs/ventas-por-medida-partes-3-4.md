@@ -1,10 +1,31 @@
 # Ventas por medida — partes 3 y 4: guía detallada para otra sesión
 
-**Para:** una sesión nueva de Claude (otra cuenta) que no tiene el historial
-de la conversación. **Escrito:** 16/12/2026. **Último commit:** `42364eea`
-«Ventas por medida (partes 1 y 2) y traspaso del proyecto» (commit local;
-si trabajas en otro equipo y no lo ves en `origin/main`, pide al usuario que
-haga push).
+**Actualización 16/12/2026.** Base comprobada: d2b19d81 (incluye 42364eea).
+Partes 3 y 4 terminadas en la rama local ventas-por-medida. Las secciones
+1 a 3 se conservan como plan histórico, no como tareas pendientes.
+Las cuatro decisiones del §2.2 quedaron aprobadas según la recomendación;
+también se muestra el reparto confirmado en la orden.
+
+**Diferencias de implementación frente al diseño:**
+
+- Migración real: `20261216220000_dispatch_offcut_pieces`. Se conservan
+  los totales autorizados; se calcula aparte lo que sí sale del inventario.
+- Solo ADMIN y WAREHOUSE con acceso al despacho pueden guardar la decisión.
+  No se incluye ACCESSORIES: los accesorios no se cortan. Se conserva el
+  control de alcance y el bloqueo del despacho. Auditoría OFFCUT_PIECES.
+- La guía oculta tareas de retiro de ese renglón hasta decidir. La API
+  mantiene las lecturas previas compatibles y exige decidir para confirmar.
+  Si se **aumenta** el retal por encima de lo compatible con los preparados,
+  hay que corregir los preparados primero (409). Al reducir el retal se
+  necesita disponibilidad. Al cancelar, si la orden conserva reservas, se
+  reconstruyen antes de devolverlas a la orden o se revierte todo.
+- Pruebas integradas en sales-by-length.e2e-spec.ts para reutilizar los datos
+  aislados y su limpieza. Resultados en docs/development-status.md.
+- Parte 4: devolución económica sin reingreso para cualquier pieza con
+  medida. Se mantiene el tratamiento habitual de perfiles completos.
+  PDF, Facturación y Excel verificados; manuales de Ventas y Bodega
+  regenerados. Véanse pruebas y decisiones en docs/development-status.md
+  y próximos pasos en docs/next-task.md.
 
 Lee antes, en este orden:
 
@@ -29,7 +50,7 @@ Lee antes, en este orden:
   sobrante no se rastrea («se pierde la trazabilidad»).
 - **Retal** (`SaleType.OFFCUT`) es una modalidad aparte: pedazos encontrados
   sueltos, sin reserva ni salida; bodega marca la entrega. Ya está hecha.
-- **Lo que falta** (pedido textual del usuario): «en el despacho, si la orden
+- **Pedido original** (pedido textual del usuario): «en el despacho, si la orden
   tiene un perfil que no vendieron completo, es decir menos de 6 m, el
   bodeguero tenga que decir si lo sacó de tira (paquete o suelto) o de
   retal». Y «el retal no descuenta inventario, ni cuando el bodeguero lo

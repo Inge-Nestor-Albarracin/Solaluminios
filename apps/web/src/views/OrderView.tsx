@@ -266,7 +266,12 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                   <td className="num" data-label="Pedido">{piecesText(line.quantity, line.lengthMeters)}</td>
                   <td className="num" data-label="Reservado">{line.reservedQuantity}</td>
                   <td className="num" data-label="En despachos">{line.authorisedQuantity}</td>
-                  <td className="num" data-label="Entregado">{line.dispatchedQuantity}</td>
+                  <td className="num" data-label="Entregado">
+                    {line.dispatchedQuantity}
+                    {line.deliveredOffcuts != null ? (
+                      <small className="field-hint"> · {line.dispatchedQuantity - line.deliveredOffcuts} de tira · {line.deliveredOffcuts} de retal</small>
+                    ) : null}
+                  </td>
                   <td className="num" data-label="Total">{formatMoney(line.lineTotal)}</td>
                 </tr>
               ))}

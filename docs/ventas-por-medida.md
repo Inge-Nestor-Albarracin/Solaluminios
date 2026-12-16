@@ -1,7 +1,7 @@
 # Ventas por medida (perfiles de 6 m) y modalidad Retal: plan y estado
 
 Documento vivo. Se actualiza al terminar cada paso. Última actualización:
-16/12/2026 (partes 1 y 2 hechas y en commit local, sin push; partes 3 y 4 pendientes).
+16/12/2026 (partes 1 y 2 en main; partes 3 y 4 completas en rama local).
 
 ## Lo que pidió el usuario
 
@@ -70,7 +70,7 @@ Y después (16/12/2026):
 
 ## Plan por partes
 
-### Parte 1 — Medida y precio proporcional en cotización y orden · HECHA (commit, sin push)
+### Parte 1 — Medida y precio proporcional en cotización y orden · HECHA (42364eea)
 
 Qué se hizo:
 
@@ -117,15 +117,12 @@ Qué se hizo:
   respuesta del precio y ahora incluye `soldByLength`; se actualizó y pasó
   27/27). Revisado en el navegador.
 
-Qué falta de esta parte:
+PDF real y manual revisados en la parte 4. Falta:
 
-- Revisar a ojo el PDF de una cotización con piezas (la prueba unitaria del
-  PDF pasa, pero no se abrió un PDF real).
-- Manual de ventas (se hará en la parte 4).
 - Confirmar con el usuario que la marca editable (y no una lista fija) es lo
   que quiere para S369/S351 (se implementó la marca, que era la recomendada).
 
-### Parte 2 — Modalidad Retal · HECHA (commit, sin push)
+### Parte 2 — Modalidad Retal · HECHA (42364eea)
 
 Decisiones (propuestas por Claude y aplicadas al decir el usuario «sigue»;
 se pueden cambiar): el Retal acepta **cualquier medida de más de 0 y menos
@@ -168,22 +165,43 @@ Qué se hizo:
   sin despacho, entrega que completa la orden y stock intacto. Suite e2e
   completa: **342/342** (50 archivos). Revisado en el navegador.
 
-Qué falta de esta parte: nada propio; las devoluciones de retal se revisan
+Qué falta de esta parte: nada propio; las devoluciones de retal se verificaron
 en la parte 4.
 
-### Parte 3 — Despacho: «de tira» o «de retal» · PENDIENTE
+### Parte 3 — Despacho: «de tira» o «de retal» · IMPLEMENTADA (sin publicar)
 
-Guía detallada (diseño, archivos, preguntas, pruebas):
-`docs/ventas-por-medida-partes-3-4.md`.
+Decisiones aprobadas el 16/12/2026. En Detal y Ventanería, por cada renglón
+con medida, el bodeguero autorizado de la sucursal o el administrador
+escribe cuántas piezas salen de retal. Sin valor predeterminado: 0 significa
+todo de tira. Se calcula el resto sobre la cantidad de **este despacho**.
+Los perfiles completos, accesorios y la entrega de la modalidad Retal no cambian.
 
-- Decisión por renglón en la guía (`DispatchLineGuide.tsx`); en el servidor,
-  piezas «de retal» liberan su reserva y no se preparan; la confirmación
-  exige la decisión.
+- Ejemplo: 3 piezas de 3,50 m, 1 de retal. Al confirmar la orden se reservan
+  3 perfiles; al guardar se libera 1 y se preparan 2. Al confirmar salen 2
+  perfiles completos y se entregan 3 piezas. No se recalcula el precio ni
+  se crea inventario de sobrantes. Si todo es retal se confirma sin lectura.
+- Se puede cambiar antes de confirmar. Si sobran preparados, el operador
+  los reduce o quita primero en «Corregir cantidades». No se deshace una
+  apertura física. Si hacen falta perfiles se vuelven a reservar; si otra
+  orden los ocupó se rechaza la operación entera. Al cancelar un despacho
+  de una orden confirmada se exige recuperar la reserva para poder recrearlo.
+- Auditoría con responsable y distribución anterior/nueva, sin aviso extra.
+  La orden suma únicamente distribuciones confirmadas. No se inventa la
+  distribución de despachos históricos. Los abiertos deben decidir.
+- Implementación y pruebas: entrada de la parte 3 en
+  `docs/development-status.md`. Guía original y diferencias:
+  `docs/ventas-por-medida-partes-3-4.md`.
 
-### Parte 4 — Revisión completa · PENDIENTE
+### Parte 4 — Revisión completa · HECHA (sin publicar)
 
-- Devoluciones, exportes, PDF, manual de ventas; pruebas e2e completas;
-  revisión en el navegador como vendedor y como bodeguero.
+- Las piezas cortadas, incluso en modalidad Retal, se reciben por cantidad
+  y se reconocen económicamente sin devolver stock. No se permite EPC
+  cerrado para esas piezas. Una tira entera sigue el flujo anterior.
+- Se verificaron PDF reales de cotización y orden, Facturación, Excel y
+  recepción de Retal en navegador. Ejemplos, cálculos y pruebas en la
+  entrada de la parte 4 de `docs/development-status.md`.
+- Manuales de Ventas y Bodega actualizados en HTML y PDF. La parte 4 no
+  agrega migración. Para integrar ambas partes ver `docs/next-task.md`.
 
 ## Por confirmar con el usuario
 

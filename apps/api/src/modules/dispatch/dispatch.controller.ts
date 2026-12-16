@@ -25,6 +25,7 @@ import {
   ResolveIncidentDto,
   ScanDto,
   SetPickDto,
+  SetPiecesDto,
 } from './dto/dispatch.dto.js';
 
 function sessionUser(request: AuthenticatedRequest) {
@@ -77,6 +78,13 @@ export class DispatchController {
   @Patch('dispatches/:id/picks/:bundleId')
   setPick(@Param('id') id: string, @Param('bundleId') bundleId: string, @Body() dto: SetPickDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.setPick(id, bundleId, dto.quantity, sessionUser(request));
+  }
+
+  @Roles('ADMIN', 'WAREHOUSE')
+  @Post('dispatches/:id/lines/:lineId/pieces')
+  @HttpCode(HttpStatus.OK)
+  setPieces(@Param('id') id: string, @Param('lineId') lineId: string, @Body() dto: SetPiecesDto, @Req() request: AuthenticatedRequest) {
+    return this.dispatches.setPieces(id, lineId, dto.offcut, sessionUser(request));
   }
 
   // Loose profiles: apply «loose first» again (e.g. after opening a bundle)

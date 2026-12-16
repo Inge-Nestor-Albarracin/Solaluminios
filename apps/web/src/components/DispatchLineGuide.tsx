@@ -21,6 +21,7 @@ export function DispatchLineGuide({
   edits,
   busy: parentBusy,
   onEdit,
+  onPieceEdit,
   onSetPick,
   onChanged,
 }: {
@@ -29,6 +30,7 @@ export function DispatchLineGuide({
   executor: boolean
   edits: Record<string, string>
   busy: boolean
+  onPieceEdit: (editing: boolean) => void
   onEdit: (bundleId: string, value: string | null) => void
   onSetPick: (bundleId: string, quantity: number) => void
   onChanged: () => void
@@ -46,8 +48,18 @@ export function DispatchLineGuide({
   const restriction = restrictionText(line.origin, line.supplierRequired)
   const missing = shortage(line)
   const toTake = line.loose.items.filter((item) => item.toTake > 0)
-  const done = line.pending === 0
-  const percent = line.authorised > 0 ? Math.round((line.prepared / line.authorised) * 100) : 0
+  const [draft, setDraft] = useState<string | null>(null)
+  const pieces = line.pieces
+  const undecided = pieces?.offcut === null && open
+  const fromStock = line.authorised - (pieces?.offcut ?? 0)
+  const done = !undecided && line.pending === 0
+  const percent = fromStock ? Math.round((line.prepared / fromStock) * 100) : 100
+  const valid = draft !== null && /^\d+$/.test(draft) && Number(draft) <= line.authorised
+  const editSplit = (value: string | null) => {
+    setDraft(value)
+    onPieceEdit(value !== null)
+    setOpening(null)
+  }
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
@@ -103,15 +115,43 @@ export function DispatchLineGuide({
           </p>
         </div>
         <div className={`guide-status${done ? ' ok' : ''}`}>
-          {dispatch.status === 'CANCELLED' ? 'SIN SALIDA' : done ? '✓ LISTO' : `FALTAN ${line.pending}`}
-          <small>{line.prepared} de {line.authorised} perfiles</small>
+          {dispatch.status === 'CANCELLED' ? 'SIN SALIDA' : undecided ? 'FALTA DECIDIR' : done ? '✓ LISTO' : `FALTAN ${line.pending}`}
+          {!undecided && fromStock > 0 ? <small>{line.prepared} de {fromStock} perfiles</small> : null}
         </div>
       </header>
-      <div className="guide-bar" role="progressbar" aria-valuemin={0} aria-valuemax={line.authorised} aria-valuenow={line.prepared}>
+      <div className="guide-bar" role="progressbar" aria-valuemin={0} aria-label="Preparación" aria-valuemax={100} aria-valuenow={percent}>
         <span style={{ width: `${percent}%` }} />
       </div>
 
-      {open && !done ? (
+      {pieces ? (
+        <div className="guide-pieces">
+          <strong>{plural(pieces.total, 'pieza', 'piezas')} de {Number(pieces.lengthMeters).toFixed(2).replace('.', ',')} m</strong>
+          {pieces.decided ? <span>{fromStock} de tira · {pieces.offcut} de retal</span> : null}
+          {executor && open && (undecided || draft !== null) ? (
+            <>
+              <strong>¿De dónde las sacas?</strong>
+              <small>De tira: un perfil entero por pieza, de paquete o suelto. De retal: no descuenta inventario.</small>
+              <label>De retal
+                <input type="text" inputMode="numeric" value={draft ?? ''} placeholder={`0 a ${pieces.total}`}
+                  disabled={busy || parentBusy} onChange={(e) => editSplit(e.target.value)} />
+              </label>
+              <span aria-live="polite">{valid ? `De tira: ${pieces.total - Number(draft)}` : `Indica un entero entre 0 y ${pieces.total}. Si todo sale de tira, escribe 0.`}</span>
+              <div className="actions">
+                <button type="button" className="button" disabled={busy || parentBusy || !valid}
+                  onClick={() => void run(async () => {
+                    await request(`/dispatches/${enc(dispatch.id)}/lines/${enc(line.id)}/pieces`, { method: 'POST', body: { offcut: Number(draft) } })
+                    editSplit(null)
+                  })}>Guardar distribución</button>
+                {pieces.decided ? <button type="button" className="text-button" disabled={busy} onClick={() => { editSplit(null); setError(null) }}>Volver</button> : null}
+              </div>
+            </>
+          ) : open && executor ? (
+            <button type="button" className="text-button" disabled={busy || parentBusy} onClick={() => editSplit(String(pieces.offcut))}>Cambiar distribución</button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {open && !done && !undecided && draft === null ? (
         <ol className="guide-tasks">
           {toTake.map((item) => (
             <li key={item.bundleId} className={item.chipless ? 'task-chipless' : 'task-loose'}>

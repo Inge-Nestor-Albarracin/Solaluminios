@@ -142,6 +142,9 @@ export function ReturnView({ id, navigate, onChanged }: { id: string; navigate: 
                   <td data-label="#">{line.lineNo}</td>
                   <td data-label="Material">
                     {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                    {line.lengthMeters ? (
+                      <small className="cell-sub">Pieza de {Number(line.lengthMeters).toFixed(2).replace('.', ',')} m · Se reconoce el valor sin reintegrar la pieza al inventario.</small>
+                    ) : null}
                     {line.movements.length > 0 ? (
                       <small className="cell-sub">
                         Volvió a:{' '}
@@ -392,8 +395,8 @@ function ReceiveForm({ item, onSaved }: { item: SalesReturn; onSaved: () => void
     <section className="card">
       <h2 className="subtitle">Recibir en bodega</h2>
       <p className="field-hint">
-        Cuenta lo que trajo el cliente. Lo que está en buen estado vuelve al inventario de {item.location.name}, a los paquetes de donde salió (con su origen);
-        lo dañado queda registrado pero no vuelve al inventario.
+        Cuenta lo que trajo el cliente. Solo los perfiles completos en buen estado vuelven al inventario de {item.location.name}.
+        Las piezas cortadas, los retales y el material dañado se registran sin reingreso.
       </p>
       <div className="table-wrap">
         <table>
@@ -412,6 +415,9 @@ function ReceiveForm({ item, onSaved }: { item: SalesReturn; onSaved: () => void
                 <td data-label="#">{line.lineNo}</td>
                 <td data-label="Material">
                   {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                  {line.lengthMeters ? (
+                    <small className="cell-sub">Pieza de {Number(line.lengthMeters).toFixed(2).replace('.', ',')} m · Se reconoce el valor sin reintegrar la pieza al inventario.</small>
+                  ) : null}
                   {line.sources && line.sources.length > 0 ? (
                     <small className="cell-sub">
                       Salió de:{' '}

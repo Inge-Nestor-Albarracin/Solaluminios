@@ -34,6 +34,12 @@ export class DispatchLineInputDto {
   quantity!: number;
 }
 
+export class SetPiecesDto {
+  @IsInt()
+  @Min(0)
+  offcut!: number;
+}
+
 export class CreateDispatchDto {
   @IsUUID('4', { message: 'operationKey debe ser un UUID generado por el cliente' })
   operationKey!: string;

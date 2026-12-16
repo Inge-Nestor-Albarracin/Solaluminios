@@ -1,5 +1,10 @@
 # Manuales de usuario
 
+**16/12/2026 · Ventas y Bodega, versión 2.** HTML y PDF regenerados con
+Chromium. Se añadieron capturas de demostración ventas-43 y 44 y bodega-34
+a 36 para piezas, Retal, distribución y devoluciones. Antes de entregar,
+validar el flujo en el Android y lector físicos del cliente.
+
 | Manual | Fuente | PDF |
 | --- | --- | --- |
 | Ventas | `manual-ventas.html` | `Manual-Ventas.pdf` |

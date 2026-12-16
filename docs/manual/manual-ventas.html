@@ -17,7 +17,7 @@
   <h1>Ventas</h1>
   <p class="subtitle">Solualuminios · Inventario de perfiles. Cotizaciones, órdenes de venta, despachos y solicitudes de material.</p>
   <div class="meta">
-    <strong>Versión 1</strong> · Noviembre de 2026<br>
+    <strong>Versión 2</strong> · Diciembre de 2026<br>
     Para el rol <strong>Ventas</strong> (vendedores de almacén y de bodega)<br>
     Los clientes, precios y personas de los pantallazos son de ejemplo.
   </div>
@@ -31,7 +31,7 @@
     <li><a href="#c2">Consultar el inventario</a>
       <ol><li>Resumen de existencias</li><li>Paquetes</li><li>Consultar un chip</li></ol></li>
     <li><a href="#c3">Cotizaciones</a>
-      <ol><li>Reglas que debes conocer</li><li>Crear una cotización</li><li>Agregar renglones</li><li>Disponibilidad por ubicación</li><li>Totales y descuento global</li><li>Guardar, revisar y descargar el PDF</li><li>Precio manual</li><li>Descuento global mayor al 3 %</li><li>Respuestas del administrador</li><li>Ventanería: ensamble e instalación</li></ol></li>
+      <ol><li>Reglas que debes conocer</li><li>Crear una cotización</li><li>Agregar renglones</li><li>Medida y disponibilidad por sucursal</li><li>Totales y descuento global</li><li>Guardar, revisar y descargar el PDF</li><li>Precio manual</li><li>Descuento global mayor al 3 %</li><li>Respuestas del administrador</li><li>Ventanería: ensamble e instalación</li></ol></li>
     <li><a href="#c4">Órdenes de venta</a>
       <ol><li>Convertir una cotización en orden</li><li>Estados de la orden</li><li>Confirmar y reservar</li><li>Estado de pago</li><li>Facturación electrónica</li><li>Cancelar una orden</li></ol></li>
     <li><a href="#c5">Despachos</a></li>
@@ -137,8 +137,8 @@
 <ul>
   <li><strong>Una cotización no reserva ni descuenta inventario.</strong> El material se reserva cuando la orden de venta se confirma.</li>
   <li><strong>El precio lo habilita administración</strong> para cada referencia, color y origen. Si no hay precio, puedes pedir un <strong>precio manual</strong>, que debe autorizar un administrador.</li>
-  <li><strong>China y Nacional son materiales distintos</strong>, aunque coincidan la referencia y el color: cada renglón dice qué origen exige.</li>
-  <li>La cantidad va en <strong>perfiles enteros</strong>, no en paquetes.</li>
+  <li><strong>Selecciona referencia y color</strong>. No eliges China o Nacional. Si hay varios precios habilitados se toma el más alto.</li>
+  <li>Indica cuántas piezas necesita el cliente, no el número de paquetes ni la suma de metros.</li>
   <li><strong>Descuentos:</strong> hasta <strong>3 % por renglón</strong> y hasta <strong>3 % de descuento global</strong> los aplicas tú. Un descuento global mayor necesita autorización de un administrador.</li>
   <li>El <strong>IVA de venta</strong> viene en 19 % y puedes cambiarlo por renglón.</li>
   <li>Los precios y totales los calcula el sistema y se conservan con las condiciones del día en que guardaste.</li>
@@ -147,11 +147,11 @@
 <h2>3.2 Crear una cotización</h2>
 <ol class="steps">
   <li>Entra a <span class="ui">Ventas</span> y presiona <span class="ui">Nueva cotización</span>.</li>
-  <li>Elige la <strong>modalidad</strong>: <strong>Detal</strong> (materiales y accesorios) o <strong>Ventanería</strong> (además, ensamble e instalación si se cobran; ver 3.10).</li>
+  <li>Elige la <strong>modalidad</strong>: <strong>Detal</strong> (materiales y accesorios), <strong>Ventanería</strong> (permite ensamble e instalación) o <strong>Retal</strong> (pedazos disponibles sin inventario).</li>
   <li>En <strong>Cliente</strong>, escribe parte del nombre o del NIT y <strong>elige uno de los resultados</strong>.</li>
   <li>Opcional: <strong>Válida hasta</strong>, <strong>Notas</strong>, <strong>Forma de pago</strong> y <strong>Condiciones de pago</strong>. Si es solo una consulta, deja la forma de pago en «Por definir»: se pide al convertir en orden.</li>
 </ol>
-<figure><img src="img/ventas-11-buscar-cliente.jpg" alt=""><figcaption>Modalidad y búsqueda del cliente: al escribir «constru» aparece Constructora Ejemplo S.A.S.</figcaption></figure>
+<figure><img src="img/ventas-44-retal.jpg" alt="Tres modalidades de venta"><figcaption>Elige Retal solo si vas a vender pedazos ya disponibles.</figcaption></figure>
 <p>Si el cliente no existe, presiona <span class="ui">+ Cliente nuevo</span>, escribe su nombre (y su NIT si lo tienes) y presiona <span class="ui">Crear cliente</span>.</p>
 <figure class="short"><img src="img/ventas-12-cliente-nuevo.jpg" alt=""><figcaption>Crear un cliente desde la cotización.</figcaption></figure>
 
@@ -160,24 +160,22 @@
 <ol class="steps">
   <li><strong>Familia</strong> (opcional): filtra la lista de referencias, por ejemplo «744 PUERTA CORREDIZA».</li>
   <li><strong>Referencia</strong> y <strong>Acabado (color)</strong>.</li>
-  <li><strong>Origen requerido</strong>: China o Nacional.</li>
-  <li><strong>Perfiles</strong>: la cantidad.</li>
-  <li>Revisa el <strong>precio habilitado sin IVA</strong>; si quieres, pon un <strong>descuento</strong> (hasta 3 %) o cambia el <strong>IVA</strong>.</li>
+  <li>Escribe la <strong>cantidad</strong>. Para perfiles completos deja la medida vacía o escribe 6. Para cortes, indica la <strong>medida de cada pieza</strong> en metros, con hasta dos decimales. Usa renglones distintos si las medidas cambian.</li>
+  <li>Revisa el precio por pieza, el descuento y el IVA antes de guardar.</li>
 </ol>
-<p>Para más materiales presiona <span class="ui">+ Agregar renglón</span>; para quitar uno, <span class="ui">Quitar renglón</span>.</p>
-<figure class="tall"><img src="img/ventas-13-renglon.jpg" alt=""><figcaption>Renglón completo: precio, disponibilidad por ubicación, precio con IVA y total del renglón.</figcaption></figure>
-
-<h2>3.4 Disponibilidad por ubicación</h2>
-<p>Debajo de cada renglón ves cuántos perfiles hay disponibles <strong>de ese origen</strong>:</p>
-<ul>
-  <li><strong>En tu ubicación</strong> (la que te asignó el administrador), primero.</li>
-  <li><strong>En otras ubicaciones</strong>, aparte.</li>
-  <li>Un <strong>aviso amarillo</strong> si en tu ubicación no alcanza para la cantidad pedida.</li>
-</ul>
-<div class="box warn"><span class="title">La orden sale de una sola ubicación</span>
-  <p>Al confirmar la orden se reserva todo en <strong>una</strong> bodega o almacén. Si en tu ubicación no alcanza, al confirmar elige la ubicación que sí tiene el material, o pide un traslado (capítulo 6). Si no hay en ninguna, la orden queda <strong>pendiente de abastecimiento</strong>.</p>
-</div>
-<p>El material de <strong>origen desconocido</strong> (paquetes sin clasificar) se muestra aparte y no se usa hasta que administración lo clasifique.</p>
+<p>Para más materiales presiona <span class="ui">+ Agregar renglón</span>.</p>
+<h2>3.4 Medida y disponibilidad por sucursal</h2>
+<table>
+<tr><th>Modalidad</th><th>Medida por pieza</th><th>Al confirmar la orden</th></tr>
+<tr><td>Detal</td><td>De 3 a 6 m</td><td>Reserva un perfil entero por pieza.</td></tr>
+<tr><td>Ventanería</td><td>De 1 a 6 m</td><td>La misma reserva. Puedes agregar mano de obra.</td></tr>
+<tr><td>Retal</td><td>De 0,01 a 5,99 m</td><td>Bodega recibe una tarea de entrega. Sin reserva ni mano de obra.</td></tr>
+</table>
+<p>Si la referencia solo se vende completa, como S369 y S351 en la configuración inicial, no la vendas por medida ni como retal.</p>
+<div class="box tip"><span class="title">Ejemplo: tres piezas de 3,50 m</span>
+<p>Con un perfil de 6 m a $10.000 antes de IVA, cada pieza cuesta $10.000 × 3,50 ÷ 6 = $5.833,33. El subtotal de tres es $17.499,99. No escribas 10,50 como medida.</p></div>
+<figure><img src="img/ventas-43-piezas.jpg" alt="Tres piezas y su precio proporcional"><figcaption>Revisa cantidad, medida y valor unitario. El PDF indica el precio de cada pieza.</figcaption></figure>
+<p>Compara el disponible de tu sucursal con las demás. En Detal y Ventanería no cuentes con retales para cubrir faltantes: Bodega decide si los usa al preparar la entrega.</p>
 
 <h2>3.5 Totales y descuento global</h2>
 <p>Al final ves el subtotal, los descuentos, el IVA y el <strong>total</strong> de la cotización. El <strong>descuento global</strong> se aplica sobre toda la cotización, antes del IVA.</p>
@@ -196,15 +194,15 @@
 
 <h2>3.7 Precio manual</h2>
 <p>Si un material no tiene precio habilitado («Sin precio habilitado»), o el caso lo pide (un precio acordado con el cliente), usa <strong>precio manual</strong>:</p>
-<figure class="short"><img src="img/ventas-25-sin-precio.jpg" alt=""><figcaption>Blanco mate sin precio habilitado para origen China.</figcaption></figure>
+
 <ol class="steps">
   <li>Marca <span class="ui">Precio manual (requiere autorización de un administrador)</span>.</li>
-  <li>Escribe el <strong>precio manual sin IVA</strong> por perfil.</li>
+  <li>Escribe el <strong>precio manual con IVA incluido</strong> por perfil de 6 m. El sistema calcula el valor proporcional de cada pieza.</li>
   <li>Opcional: el <strong>costo de compra estimado</strong> por perfil; el sistema calcula el margen estimado para el administrador.</li>
   <li>Explica <strong>por qué el precio es manual</strong> (obligatorio).</li>
   <li>Elige el <strong>administrador que autoriza</strong> y guarda con <span class="ui">Guardar y solicitar autorización</span>.</li>
 </ol>
-<figure class="tall"><img src="img/ventas-26-precio-manual.jpg" alt=""><figcaption>Precio manual con costo estimado y justificación.</figcaption></figure>
+
 <div class="box warn"><span class="title">Mientras no lo autoricen</span><p>La cotización no se convierte en orden ni se descarga en PDF. Si cambias un precio manual o envías otra solicitud, la anterior se cancela.</p></div>
 
 <h2>3.8 Descuento global mayor al 3 %</h2>
@@ -223,7 +221,7 @@
   <li><strong>Ensamble:</strong> armar la ventana en el taller.</li>
   <li><strong>Instalación:</strong> instalar la ventana en la obra.</li>
 </ul>
-<figure><img src="img/ventas-39-ventaneria.jpg" alt=""><figcaption>Cotización de Ventanería con ensamble e instalación.</figcaption></figure>
+
 <p>En la lista de Ventas, estas cotizaciones llevan la marca <span class="badge info">Ventanería · con mano de obra</span>.</p>
 
 <!-- 4 ------------------------------------------------------------------- -->
@@ -232,7 +230,7 @@
 <h2>4.1 Convertir una cotización en orden</h2>
 <ol class="steps">
   <li>Abre la cotización y presiona <span class="ui">Convertir en orden de venta</span>.</li>
-  <li>Elige la <strong>forma de pago</strong> (obligatoria): contado en efectivo, contado por transferencia, abono o cartera (crédito).</li>
+  <li>Elige la <strong>forma de pago</strong> (obligatoria): contado en efectivo, contado por transferencia, contado mixto (efectivo y transferencia), abono o cartera (crédito).</li>
   <li>Opcional: las <strong>condiciones de pago</strong>, por ejemplo «50 % de anticipo y saldo contra entrega».</li>
   <li>Si el cliente necesita factura electrónica, marca <span class="ui">Requiere facturación</span> (ver 4.5).</li>
   <li>Presiona <span class="ui">Convertir en orden de venta</span>.</li>
@@ -241,27 +239,24 @@
 <p>Para facturar, el cliente necesita <strong>NIT o cédula</strong> y <strong>correo</strong>. Si le faltan, la ventana los pide y quedan guardados en el cliente:</p>
 <figure class="short"><img src="img/ventas-31-convertir-datos-facturacion.jpg" alt=""><figcaption>Cliente sin correo: se pide al marcar «Requiere facturación».</figcaption></figure>
 <p>La orden recibe un número (<strong>OV-…</strong>) y queda <span class="badge">Por confirmar</span>.</p>
-<figure><img src="img/ventas-18-orden.jpg" alt=""><figcaption>Orden de venta recién creada.</figcaption></figure>
+
 
 <h2>4.2 Estados de la orden</h2>
 <table>
   <tr><th>Estado</th><th>Qué significa</th></tr>
   <tr><td><span class="badge">Por confirmar</span></td><td>La orden existe, pero todavía no tiene material reservado.</td></tr>
   <tr><td><span class="badge warn">Pendiente de abastecimiento</span></td><td>Se intentó confirmar y faltó material: no se reservó nada.</td></tr>
-  <tr><td><span class="badge ok">Reservada</span></td><td>Todo el material está reservado en una ubicación; ya puedes pedir despachos.</td></tr>
+  <tr><td><span class="badge ok">Reservada</span></td><td>El material con inventario queda reservado en la sucursal. En Retal revisa la tarea de entrega.</td></tr>
   <tr><td><span class="badge ok">Entregada</span></td><td>Se entregó todo lo pedido.</td></tr>
   <tr><td><span class="badge">Cancelada</span></td><td>Se canceló; sus reservas se liberaron.</td></tr>
 </table>
 
 <h2>4.3 Confirmar y reservar</h2>
-<p>Confirmar reserva la <strong>cantidad completa de cada renglón en la ubicación elegida, o nada</strong>.</p>
 <ol class="steps">
-  <li>En <strong>Confirmar y reservar</strong>, elige la <strong>sucursal</strong> y la <strong>bodega o almacén</strong> de donde saldrá el material.</li>
-  <li>Presiona <span class="ui">Confirmar orden</span>.</li>
+<li>En <strong>Confirmar y reservar</strong>, elige la sucursal. El sistema considera sus bodegas y almacenes; no elijas una bodega individual.</li>
+<li>Presiona <span class="ui">Confirmar orden</span>. Si falta material, revisa el faltante y confirma en otra sucursal o cuando llegue el material.</li>
 </ol>
-<p>Si falta material en esa ubicación, verás qué renglón falta y cuánto, y la orden queda <strong>pendiente de abastecimiento</strong>. Puedes volver a confirmar desde otra ubicación o cuando llegue el material.</p>
-<figure class="short"><img src="img/ventas-19-confirmar-faltante.jpg" alt=""><figcaption>En el Almacén 7 de agosto solo hay 12 de los 30 perfiles: no se reservó nada.</figcaption></figure>
-<figure><img src="img/ventas-20-orden-confirmada.jpg" alt=""><figcaption>Confirmada desde la Bodega 116: la orden queda «Reservada · sale de Bodega 116».</figcaption></figure>
+<div class="box note"><span class="title">Si vendiste Retal</span><p>No crees despacho ni salida manual. La bodega de la sucursal marca la entrega en Tareas.</p></div>
 <div class="box tip"><span class="title">Entrega parcial</span><p>Si el cliente necesita llevarse una parte antes de que esté todo, usa <span class="ui">Autorizar entrega parcial</span>: se reserva solo lo que autorices y el resto de la orden queda pendiente.</p></div>
 
 <h2>4.4 Estado de pago</h2>
@@ -287,18 +282,23 @@
 <ol class="steps">
   <li>En una orden <strong>Reservada</strong>, presiona <span class="ui">Crear despacho</span>.</li>
   <li>Revisa las cantidades de cada renglón.</li>
-  <li>Elige el <strong>responsable de bodega</strong> (solo aparecen los usuarios de bodega de la ubicación de salida).</li>
+  <li>Elige el <strong>responsable de bodega</strong> (solo aparecen los usuarios de bodega de la sucursal de salida).</li>
   <li>Pon la <strong>fecha límite</strong> y la <strong>hora</strong> (hora de Colombia).</li>
   <li>Presiona <span class="ui">Crear despacho y tarea</span>.</li>
 </ol>
-<figure class="short"><img src="img/ventas-21-crear-despacho.jpg" alt=""><figcaption>Formulario del despacho.</figcaption></figure>
+
 <h2>5.2 Seguir un despacho</h2>
+<p>Si se vendieron piezas, revisa en la orden el reparto confirmado. «2 de tira · 1 de retal» significa que se entregaron tres piezas y salieron dos perfiles del inventario. El importe no cambia.</p>
 <p>El despacho recibe un número (<strong>DES-…</strong>) y muestra lo autorizado, lo preparado, lo entregado y las incidencias, con los paquetes sugeridos y su pasillo y burro.</p>
-<figure class="short"><img src="img/ventas-22-despacho.jpg" alt=""><figcaption>Despacho abierto con los paquetes sugeridos.</figcaption></figure>
+
 <p>En <span class="ui">Despachos</span> ves todos los tuyos por estado: <strong>Abiertos</strong>, <strong>Confirmados</strong> (salida confirmada) y <strong>Cancelados</strong>. Desde el despacho también puedes <span class="ui">Reasignar responsable</span> o <span class="ui">Cancelar despacho…</span>.</p>
 <figure class="short"><img src="img/ventas-23-despachos.jpg" alt=""><figcaption>Lista de despachos.</figcaption></figure>
 
 <!-- 6 ------------------------------------------------------------------- -->
+<h2>5.3 Devolver una pieza</h2>
+<p>Abre la orden entregada y registra la devolución. Indica el motivo y la cantidad de piezas, no los metros. Elige cómo liquidar el excedente y solicita autorización. Bodega cuenta lo recibido. Una pieza cortada o un retal no se reincorpora como perfil entero.</p>
+<p>El valor proporcional reduce primero la deuda de la orden. Si sobra dinero, se tramita como saldo a favor o reintegro. Si corresponde, Facturación gestiona la nota crédito.</p>
+
 <h1 class="chapter" id="c6"><span class="num">6</span>Solicitudes a bodega</h1>
 <p>Sirven para <strong>pedir perfiles a una bodega para un almacén</strong>, por ejemplo de la Bodega 116 al Almacén 7 de agosto. No necesitas leer chips: bodega prepara paquetes completos, confirma la salida y el almacén marca el pedido como recibido.</p>
 <div class="box note"><span class="title">Importante</span><p>Enviar una solicitud no mueve ni reserva inventario. El material cambia de ubicación cuando bodega confirma la salida y el almacén lo recibe.</p></div>
@@ -348,9 +348,9 @@
 <h1 class="chapter" id="c9"><span class="num">9</span>Preguntas frecuentes</h1>
 <dl class="faq">
   <dt>La cotización dice que hay perfiles, pero al confirmar la orden faltan.</dt>
-  <dd>La orden se reserva en una sola ubicación. Revisa en el renglón cuánto hay <strong>en tu ubicación</strong> y cuánto <strong>en otras</strong>, y confirma desde la ubicación que tiene el material, o pide un traslado.</dd>
+  <dd>Compara las existencias por sucursal. Elige una que cubra la orden o solicita un traslado.</dd>
   <dt>Aparece «Sin precio habilitado».</dt>
-  <dd>Administración no ha fijado precio para esa referencia, color y origen. Pídelo a administración o usa precio manual (3.7).</dd>
+  <dd>Administración no ha fijado precio para esa referencia y color. Pídelo a administración o usa precio manual (3.7).</dd>
   <dt>No me deja convertir la cotización en orden.</dt>
   <dd>Revisa si hay una solicitud de precio manual o de descuento <strong>pendiente de autorización</strong>, y que hayas elegido la forma de pago. Si marcaste «Requiere facturación», el cliente necesita NIT o cédula y correo.</dd>
   <dt>No me deja guardar.</dt>

@@ -42,6 +42,7 @@ export const SETTLEMENTS: { id: ReturnSettlement; label: string; hint: string }[
 ]
 
 export interface ReturnableLine {
+  lengthMeters: string | null
   id: string
   lineNo: number
   referenceCode: string
@@ -82,6 +83,7 @@ interface Person {
 }
 
 export interface SalesReturnLine {
+  lengthMeters: string | null
   id: string
   salesOrderLineId: string
   lineNo: number
