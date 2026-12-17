@@ -36,8 +36,8 @@ con lectura de chips, devoluciones, facturación, tareas y avisos.
 - Monorepo **pnpm**: `apps/api` (NestJS, TypeScript ESM) y `apps/web`
   (React 19 + Vite, PWA).
 - **PostgreSQL** + **Prisma 7.8** (cliente generado en
-  `apps/api/src/generated/prisma`; adapter-pg). 49 migraciones en esta rama; la última es
-  `20261216220000_dispatch_offcut_pieces` (sin publicar).
+  `apps/api/src/generated/prisma`; adapter-pg). 50 migraciones en esta rama; la última es
+  `20261216230000_mixed_payments` (sin publicar).
 - Módulos del API (`apps/api/src/modules`): accessories, auth, catalog,
   dispatch, inventory, locations, material-requests, notifications,
   packing-lists, push, readers, returns, sales, supply, tasks, users.
@@ -77,6 +77,7 @@ Detalle de cada punto en `docs/development-status.md` (busca el título).
     autorización, descuento global, modalidad Detal / Ventanería (ensamble e
     instalación), forma de pago, abonos, cartera, facturación electrónica
     (tarea a Facturación), PDF y Excel;
+  - pagos mixtos con varias cuentas, efectivo y Redeban en contado, abonos y cartera (ver `docs/pagos-mixtos.md`);
   - la «venta sin inventario» se retiró el 16/12/2026 (órdenes viejas
     conservan cómo se vendieron).
 - **Despachos**: un despacho por sucursal; **guía para el bodeguero**
@@ -118,7 +119,7 @@ Retal reconocen el valor sin reingreso al inventario.
 - Comprobar la revisión instalada y `pnpm exec prisma migrate status`
   en apps/api. No se comprobó producción en esta sesión. Revisar las
   migraciones de sucursal, venta por medida, Retal y, cuando se integre
-  la rama, `20261216220000_dispatch_offcut_pieces`. Respaldar antes
+  la rama, `20261216220000_dispatch_offcut_pieces` y `20261216230000_mixed_payments`. Respaldar antes
   del despliegue y aplicar las pendientes con `pnpm exec prisma migrate deploy`.
 - Borrar `/tmp/clientes.xlsx` del servidor si aún existe
   (`sudo rm /tmp/clientes.xlsx`).

@@ -1,3 +1,5 @@
+import { checkParts, newPart, payloadParts } from '../lib/paymentParts'
+import { PaymentParts } from './PaymentParts'
 import { useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
 import {
@@ -30,8 +32,6 @@ const cents = (value: string) => {
   return /^\d{1,12}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : null
 }
 const asCents = (value: string) => Math.round(Number(value) * 100)
-// Cents as people type them: «3453» or «3453,11» (read back by parseMoney).
-const typedPesos = (cents: number) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2).replace('.', ','))
 const dayLabel = (value: string) => {
   const [y, m, d] = value.split('-')
   return `${d}/${m}/${y}`
@@ -284,6 +284,7 @@ function PaymentForm({
   onSaved: () => void
 }) {
   const { request } = useSession()
+  const [parts, setParts] = useState([newPart()])
   const [draft, setDraft] = useState<Draft>(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -295,8 +296,9 @@ function PaymentForm({
   const unknownAllowed = payment?.medium === 'TRANSFER' && !payment.transferEntity
   const amountCents = cents(draft.amount)
   const after = amountCents === null ? null : room - amountCents
-  const problem =
-    amountCents === null
+  const problem = !payment
+    ? checkParts(parts, room, false, credit).problem ?? (!draft.paidOn || draft.paidOn > today() ? 'revisa la fecha del pago' : null)
+    : amountCents === null
       ? 'escribe el valor recibido'
       : amountCents <= 0
         ? 'el valor debe ser mayor que cero'
@@ -339,14 +341,14 @@ function PaymentForm({
           await request(`/sales-orders/${encodeURIComponent(order.id)}/payments/${encodeURIComponent(payment.id)}`, { method: 'PATCH', body })
         }
       } else {
+        const [first, ...additionalParts] = payloadParts(parts)
         key.current ??= uuid()
         await request(`/sales-orders/${encodeURIComponent(order.id)}/payments`, {
           method: 'POST',
           body: {
             operationKey: key.current,
-            amount,
-            medium: draft.medium,
-            ...(draft.medium === 'TRANSFER' ? { transferEntityId: draft.entity } : {}),
+            ...first,
+            additionalParts,
             paidOn: draft.paidOn,
             ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
           },
@@ -368,27 +370,19 @@ function PaymentForm({
       <p>
         <strong>{title}</strong>
       </p>
+      {!payment && (
+        <PaymentParts parts={parts} due={room} exact={false} credit={credit} entities={entities ?? []} busy={busy}
+          onChange={(next) => { key.current = null; setError(null); setParts(next) }} />
+      )}
       <div className="form-grid">
-        <Field
-          label={payment ? 'Valor correcto de este pago' : 'Valor recibido'}
-          hint={
-            lockAmount
-              ? 'El valor de un pago de contado no se cambia: el contado suma el total de la orden.'
-              : payment
-                ? `Reemplaza el valor anterior (no se suma como otro pago). Máximo: ${formatMoney(room / 100)}.`
-                : `Solo lo que se acaba de recibir. Saldo disponible: ${formatMoney(room / 100)}.`
-          }
-        >
-          <input inputMode="decimal" autoFocus={!lockAmount} value={draft.amount} disabled={busy || lockAmount} onChange={(e) => change({ amount: e.target.value })} />
-          {!payment && room > 0 && amountCents !== room ? (
-            // The whole balance, cents included, without typing them.
-            <button type="button" className="text-button" disabled={busy} onClick={() => change({ amount: typedPesos(room) })}>
-              Pagar todo el saldo: {formatMoney(room / 100)}
-            </button>
-          ) : null}
-        </Field>
         <Field label="Fecha del pago">
           <input type="date" value={draft.paidOn} max={today()} disabled={busy} onChange={(e) => change({ paidOn: e.target.value })} />
+        </Field>
+        {payment && <>
+        <Field label="Valor correcto de este pago" hint={lockAmount
+          ? 'El valor de un pago de contado no se cambia: el contado suma el total de la orden.'
+          : `Reemplaza el valor anterior (no se suma como otro pago). Máximo: ${formatMoney(room / 100)}.`}>
+          <input inputMode="decimal" autoFocus={!lockAmount} value={draft.amount} disabled={busy || lockAmount} onChange={(e) => change({ amount: e.target.value })} />
         </Field>
         <Field label="Medio de pago">
           <select
@@ -414,6 +408,8 @@ function PaymentForm({
           <Field label={ENTITY_QUESTION} hint="La entidad de Solaluminios que recibió el dinero (no la del cliente).">
             <select required value={draft.entity} disabled={busy} onChange={(e) => change({ entity: e.target.value })}>
               <option value="">{unknownAllowed ? ENTITY_UNKNOWN + ' (sin cambiar)' : ENTITY_PLACEHOLDER}</option>
+              {payment.transferEntity && !(entities ?? []).some((e) => e.id === payment.transferEntity?.id) &&
+                <option value={payment.transferEntity.id}>{payment.transferEntity.name} (histórica)</option>}
               {(entities ?? []).map((entity) => (
                 <option key={entity.id} value={entity.id}>
                   {entity.name}
@@ -422,11 +418,12 @@ function PaymentForm({
             </select>
           </Field>
         ) : null}
+        </>}
         <Field label="Observación (opcional)">
           <input value={draft.note} maxLength={300} disabled={busy} onChange={(e) => change({ note: e.target.value })} />
         </Field>
       </div>
-      {after !== null && after >= 0 && !lockAmount ? (
+      {payment && after !== null && after >= 0 && !lockAmount ? (
         <p className="cell-sub" aria-live="polite">
           Saldo pendiente después de guardar: <strong>{formatMoney(after / 100)}</strong>
           {after === 0 ? ' · la orden queda pagada' : ''}

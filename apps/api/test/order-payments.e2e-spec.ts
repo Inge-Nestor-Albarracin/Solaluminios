@@ -47,7 +47,7 @@ describe('Order payments (e2e)', () => {
   const yesterday = () => new Date(Date.parse(`${businessToday()}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
   // Price 10.000 per unit (cost 8.000 + 25 %), no VAT: totals are round.
-  const order = async (quantity: number, paymentMethod: string, split: Record<string, string> = {}, status = 200) => {
+  const order = async (quantity: number, paymentMethod: string, split: Record<string, unknown> = {}, status = 200) => {
     const quote = (
       await http()
         .post('/quotes')
@@ -136,7 +136,7 @@ describe('Order payments (e2e)', () => {
     await edit(body.id, cash.id, { amount: '30000' }).expect(409);
     // Becoming a transfer requires its entity.
     await edit(body.id, cash.id, { medium: 'TRANSFER', note: 'Era transferencia' }).expect(400);
-    const fixed = (await edit(body.id, cash.id, { medium: 'TRANSFER', transferEntityId: 'BANCO_CAJA_SOCIAL', note: 'Era transferencia' }).expect(200)).body as Order;
+    const fixed = (await edit(body.id, cash.id, { medium: 'TRANSFER', transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS', note: 'Era transferencia' }).expect(200)).body as Order;
     expect(amounts(fixed)).toEqual([['TRANSFER', 35000], ['TRANSFER', 65000]]);
     expect(fixed.paymentSummary?.balance).toBe('0.00');
   });
@@ -180,7 +180,7 @@ describe('Order payments (e2e)', () => {
     await edit(body.id, secondId, { amount: '1500' }).expect(200);
 
     // The last abono leaves the balance at zero: paid, by the abonos.
-    const last = (await add(body.id, { amount: '3500', medium: 'TRANSFER', transferEntityId: 'BANCO_CAJA_SOCIAL' }).expect(201)).body as Order;
+    const last = (await add(body.id, { amount: '3500', medium: 'TRANSFER', transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS' }).expect(201)).body as Order;
     expect(last.paymentSummary).toMatchObject({ paid: '10000.00', balance: '0.00', complete: true });
     expect(last.paymentStatus).toBe('PAID');
     await add(body.id, { amount: '1' }).expect(400);
@@ -252,15 +252,46 @@ describe('Order payments (e2e)', () => {
     await add(abono.id, { amount: '1000' }).expect(201);
   });
 
-  it('stores where each transfer was received: 65.000 to Banco Caja Social, not the order total', async () => {
+  it('accepts multiple destinations and Redeban in contado, and a first partial collection', async () => {
+    const paymentParts = [
+      { medium: 'TRANSFER', transferEntityId: 'BANCOLOMBIA_DIANA_MUNOZ', amount: '1500' },
+      { medium: 'TRANSFER', transferEntityId: 'CAJA_SOCIAL_SOLUALUMINOS', amount: '3000' },
+      { medium: 'REDEBAN', amount: '5000' },
+      { medium: 'CASH', amount: '500' },
+    ];
+    const { body } = await order(1, 'MIXED', { paymentParts });
+    expect(body.paymentSummary?.complete).toBe(true);
+    expect(body.payments).toHaveLength(4);
+    expect(body.payments!.filter((p) => p.medium === 'TRANSFER').map((p) => p.transferEntity?.id).sort()).toEqual(['BANCOLOMBIA_DIANA_MUNOZ', 'CAJA_SOCIAL_SOLUALUMINOS']);
+    await order(2, 'MIXED', { paymentParts }, 400);
+    const partial = await order(2, 'PARTIAL', { paymentParts });
+    expect(Number(partial.body.paymentSummary?.balance)).toBe(10000);
+    expect(partial.body.payments!.every((p) => !p.atSale)).toBe(true);
+  });
+
+  it('saves a cartera collection atomically, rejects invalid transfers and replays only an identical split', async () => {
+    const { body } = await order(1, 'CREDIT');
+    const transfer = { medium: 'TRANSFER', amount: '3000', transferEntityId: 'BANCOLOMBIA_ADUVIDRIOS' };
+    for (const invalid of [{ ...transfer, transferEntityId: 'BANCO_CAJA_SOCIAL' }, { medium: 'TRANSFER', amount: '100' }, { ...transfer, medium: 'REDEBAN' }, { ...transfer, amount: '0' }]) {
+      await add(body.id, { amount: '100', additionalParts: [invalid] }).expect(400);
+    }
+    expect((await get(body.id)).payments).toHaveLength(0);
+    const input = { operationKey: randomUUID(), amount: '2000', additionalParts: [transfer, { medium: 'REDEBAN', amount: '5000' }] };
+    await Promise.all([add(body.id, input).expect(201), add(body.id, input).expect(201)]);
+    expect((await get(body.id))).toMatchObject({ paymentStatus: 'PAID', payments: expect.any(Array) });
+    expect((await get(body.id)).payments).toHaveLength(3);
+    await add(body.id, { ...input, additionalParts: [transfer] }).expect(409);
+  });
+
+  it('stores where each transfer was received: 65.000 to Caja Social Aduvidrios, not the order total', async () => {
     const list = (await http().get('/transfer-entities').set(as('SALES')).expect(200)).body as { id: string; name: string }[];
-    expect(list).toEqual(expect.arrayContaining([{ id: 'NEQUI', name: 'Nequi' }, { id: 'BANCO_CAJA_SOCIAL', name: 'Banco Caja Social' }]));
+    expect(list).toEqual(expect.arrayContaining([{ id: 'NEQUI', name: 'Nequi' }, { id: 'CAJA_SOCIAL_ADUVIDRIOS', name: 'Caja Social Aduvidrios' }]));
     await http().get('/transfer-entities').set(as('WAREHOUSE')).expect(403);
 
-    const { body } = await order(10, 'CASH_TRANSFER', { cashAmount: '35000', transferAmount: '65000', transferEntityId: 'BANCO_CAJA_SOCIAL' });
+    const { body } = await order(10, 'CASH_TRANSFER', { cashAmount: '35000', transferAmount: '65000', transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS' });
     expect(body.payments!.map((p) => [p.medium, Number(p.amount), p.transferEntity?.id ?? null])).toEqual([
       ['CASH', 35000, null],
-      ['TRANSFER', 65000, 'BANCO_CAJA_SOCIAL'],
+      ['TRANSFER', 65000, 'CAJA_SOCIAL_ADUVIDRIOS'],
     ]);
     // What a future report reads: amount per entity, never the order total.
     const perEntity = await prisma.salesOrderPayment.groupBy({
@@ -268,7 +299,7 @@ describe('Order payments (e2e)', () => {
       where: { salesOrderId: body.id, medium: 'TRANSFER' },
       _sum: { amount: true },
     });
-    expect(perEntity.map((row) => [row.transferEntityId, Number(row._sum.amount)])).toEqual([['BANCO_CAJA_SOCIAL', 65000]]);
+    expect(perEntity.map((row) => [row.transferEntityId, Number(row._sum.amount)])).toEqual([['CAJA_SOCIAL_ADUVIDRIOS', 65000]]);
 
     // The entity is required, must be one of the list and never goes with cash.
     expect((await order(1, 'TRANSFER', {}, 400)).body.message).toMatch(/dónde se recibió/);
@@ -283,10 +314,10 @@ describe('Order payments (e2e)', () => {
     await add(body.id, { amount: '3000', medium: 'TRANSFER', transferEntityId: 'DAVIPLATA' }).expect(400);
     await add(body.id, { amount: '3000', medium: 'CASH', transferEntityId: 'NEQUI' }).expect(400);
     await add(body.id, { amount: '3000', medium: 'TRANSFER', transferEntityId: 'NEQUI', paidOn: yesterday() }).expect(201);
-    const both = (await add(body.id, { amount: '2000', medium: 'TRANSFER', transferEntityId: 'BANCO_CAJA_SOCIAL' }).expect(201)).body as Order;
+    const both = (await add(body.id, { amount: '2000', medium: 'TRANSFER', transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS' }).expect(201)).body as Order;
     expect(both.payments!.map((p) => [p.paidOn, Number(p.amount), p.transferEntity?.name])).toEqual([
       [yesterday(), 3000, 'Nequi'],
-      [businessToday(), 2000, 'Banco Caja Social'],
+      [businessToday(), 2000, 'Caja Social Aduvidrios'],
     ]);
     expect(both.paymentSummary).toMatchObject({ paid: '5000.00', balance: '5000.00' });
 
@@ -296,15 +327,15 @@ describe('Order payments (e2e)', () => {
     expect(cash.payments![1]).toMatchObject({ medium: 'CASH', transferEntity: null });
     expect(cash.payments![1].changes.at(-1)!.changed).toEqual({
       medium: { from: 'TRANSFER', to: 'CASH' },
-      transferEntityId: { from: 'BANCO_CAJA_SOCIAL', to: null },
+      transferEntityId: { from: 'CAJA_SOCIAL_ADUVIDRIOS', to: null },
     });
     await edit(body.id, second.id, { medium: 'CASH', transferEntityId: 'NEQUI' }).expect(400);
     await edit(body.id, second.id, { medium: 'TRANSFER' }).expect(400);
     const back = (await edit(body.id, second.id, { medium: 'TRANSFER', transferEntityId: 'NEQUI' }).expect(200)).body as Order;
     expect(back.payments![1].transferEntity?.id).toBe('NEQUI');
     // Another entity of the list replaces it; the change is audited.
-    const moved = (await edit(body.id, second.id, { transferEntityId: 'BANCO_CAJA_SOCIAL' }).expect(200)).body as Order;
-    expect(moved.payments![1].changes.at(-1)!.changed).toEqual({ transferEntityId: { from: 'NEQUI', to: 'BANCO_CAJA_SOCIAL' } });
+    const moved = (await edit(body.id, second.id, { transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS' }).expect(200)).body as Order;
+    expect(moved.payments![1].changes.at(-1)!.changed).toEqual({ transferEntityId: { from: 'NEQUI', to: 'CAJA_SOCIAL_ADUVIDRIOS' } });
     await edit(body.id, second.id, { transferEntityId: '' }).expect(400);
   });
 

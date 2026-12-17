@@ -982,6 +982,7 @@ enum PaymentMethod {
   // Contado repartido libremente entre efectivo y transferencia (la suma es
   // el total de la orden).
   CASH_TRANSFER
+  MIXED // Contado con uno o más medios, incluido Redeban
 }
 
 // Medium of money actually received: one payment record of an order.
@@ -991,6 +992,7 @@ enum PaymentMedium {
   // The customer's credit from returns (saldo a favor, docs: devoluciones):
   // no money changes hands; the balance is derived (returns − payments).
   CREDIT_BALANCE
+  REDEBAN
 }
 
 // Return of delivered material by the customer (documento DV).

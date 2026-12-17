@@ -6191,6 +6191,54 @@ de negocio abiertas en ventas-por-medida.md e integrar antes de desplegar.
 Sin migración propia. Commit local conjunto con parte 3 (migración
 20261216220000_dispatch_offcut_pieces). Sin push ni acceso a producción.
 
+## Inventario sin chip: Excel operativo de tres hojas (16/12/2026)
+
+**Pedido y decisiones.** BODEGA PRINCIPAL para bodega; ALMACEN IMPORTADO
+y ALMACEN VITRAL juntas para almacén. Todo China. Negativos por fila = 0.
+Solo REFERENCIA y STOCK; sin movimientos laterales. El archivo recibido
+es una muestra, no existencias vigentes.
+
+**API y web.** chipless.ts reconoce el formato además de la plantilla;
+chipless.service.ts y chipless.dto.ts validan el burro activo del pasillo
+y conservan la ubicación al guardar. ChiplessAdmin muestra hoja, código,
+fila y burro, filtro de problemas y páginas de 25. Se mantienen las
+cargas aditivas por destino. Reglas y límites en inventario-sin-chip.md.
+
+**Validación.** Lectura en memoria con ExcelJS: bodega 478 filas / 26.692
+perfiles; importado 29 / 1.859; Vitral 201 / 2.536. Se omitieron 14 y 2
+negativos en bodega y Vitral. 13 filas de bodega y 17 de almacén requieren
+revisión por formato antes de validar catálogo. Vitest 124/124, TypeScript
+API y web, lint de los archivos y build web correctos. Sin datos creados
+en BD ni migración. Pendiente probar guardado con catálogo y ubicaciones
+de prueba y revisar el libro actualizado. Sin despliegue.
+
+## Pagos mixtos en contado, abono y cartera (16/12/2026)
+
+**Pedido.** Varios medios en un cobro, transferencias por cuenta y Redeban.
+Guía operativa y ejemplo en docs/pagos-mixtos.md.
+
+**Decisiones y API.** Migración 20261216230000_mixed_payments: cuatro
+cuentas, Nequi se conserva, Banco Caja Social genérico solo histórico.
+Redeban como medio independiente. Hasta diez renglones. Conversión con
+abono inicial opcional; en contado el reparto cubre el total restante.
+Al agregar un abono se bloquea la orden, se valida el conjunto y se guarda
+todo o nada con auditoría e idempotencia. Saldo a favor validado en conjunto.
+Se conserva la edición individual y la compatibilidad de los contratos.
+
+**Web.** QuoteView y OrderPaymentsPanel comparten PaymentParts: selector
+de cuenta por transferencia, completar valor, quitar/agregar medio, total
+y saldo en centavos. Fecha y observación comunes al registrar desde la orden.
+
+**Verificación.** PostgreSQL 18.7 aislado payments_test, migraciones aplicadas.
+11/11 e2e de pagos (incluye dos transferencias, Redeban, rechazo de cuenta
+inactiva, reintentos simultáneos y abono inicial), 61/61 e2e relacionados
+(devoluciones, comisiones y ventas/despachos), 20/20 unitarias de pagos y
+devoluciones. TypeScript API y web, lint de cambios y build Vite correctos.
+Comprobados importes colombianos con centavos en la lógica web. Avisos de
+pg, listeners de pruebas, tamaño JS y opción PWA obsoleta. Datos sintéticos
+en clúster desechable. Pendientes: prueba visual con usuarios y actualización
+del manual. Sin despliegue ni cambios en producción.
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

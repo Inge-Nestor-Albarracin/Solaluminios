@@ -202,7 +202,7 @@ export class SaveQuoteDto {
   // in a quote (it may be just an inquiry); required when it becomes an
   // order (ConvertQuoteDto).
   @IsOptional()
-  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: contado en efectivo, contado por transferencia, contado en efectivo y transferencia, abono o cartera (crédito)' })
+  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: contado en efectivo, contado por transferencia, contado mixto o Redeban, abono o cartera (crédito)' })
   paymentMethod?: PaymentMethod;
 
   // Details agreed with the customer, e.g. advance amount or credit days.
@@ -351,14 +351,37 @@ export class OrderListQueryDto extends ListQueryDto {
   billing?: 'PENDING' | 'BILLED';
 }
 
+export class PaymentPartDto {
+  @Matches(PAYMENT_AMOUNT_PATTERN, { message: 'El valor debe estar en pesos, con hasta 2 decimales' })
+  amount!: string;
+
+  @IsEnum(PaymentMedium, { message: 'El medio de pago es CASH (efectivo), TRANSFER (transferencia) REDEBAN o CREDIT_BALANCE (saldo a favor)' })
+  medium!: PaymentMedium;
+
+  // Transfer: where Solaluminios received it (required). Cash: not sent.
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  transferEntityId?: string;
+}
+
 export class ConvertQuoteDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => PaymentPartDto)
+  paymentParts?: PaymentPartDto[];
+
   @IsUUID('4', { message: 'operationKey debe ser un UUID generado por el cliente' })
   operationKey!: string;
 
   // Chosen when the customer confirms the purchase. Omitted: the one saved in
   // the quote; a quote without one cannot become an order.
   @IsOptional()
-  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: contado en efectivo, contado por transferencia, contado en efectivo y transferencia, abono o cartera (crédito)' })
+  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: contado en efectivo, contado por transferencia, contado mixto o Redeban, abono o cartera (crédito)' })
   paymentMethod?: PaymentMethod;
 
   // Omitted: the terms saved in the quote; empty clears them.
@@ -403,22 +426,16 @@ export class ConvertQuoteDto {
 
 // One payment (abono) received for an abono / cartera order: only what was
 // just received; the system adds it up. The day is chosen (today by default).
-export class AddOrderPaymentDto {
+export class AddOrderPaymentDto extends PaymentPartDto {
   @IsUUID('4', { message: 'operationKey debe ser un UUID generado por el cliente' })
   operationKey!: string;
 
-  @Matches(PAYMENT_AMOUNT_PATTERN, { message: 'El valor debe estar en pesos, con hasta 2 decimales' })
-  amount!: string;
-
-  @IsEnum(PaymentMedium, { message: 'El medio de pago es CASH (efectivo), TRANSFER (transferencia) o CREDIT_BALANCE (saldo a favor)' })
-  medium!: PaymentMedium;
-
-  // Transfer: where Solaluminios received it (required). Cash: not sent.
-  @Transform(trim)
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  transferEntityId?: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(9)
+  @ValidateNested({ each: true })
+  @Type(() => PaymentPartDto)
+  additionalParts?: PaymentPartDto[];
 
   @Matches(DAY_PATTERN, { message: 'La fecha del pago debe tener el formato AAAA-MM-DD' })
   paidOn!: string;
@@ -438,7 +455,7 @@ export class EditOrderPaymentDto {
   amount?: string;
 
   @IsOptional()
-  @IsEnum(PaymentMedium, { message: 'El medio de pago es CASH (efectivo) o TRANSFER (transferencia)' })
+  @IsEnum(PaymentMedium, { message: 'El medio de pago es CASH, TRANSFER, REDEBAN o CREDIT_BALANCE' })
   medium?: PaymentMedium;
 
   // Entity of a transfer. Required when a cash payment becomes a transfer;

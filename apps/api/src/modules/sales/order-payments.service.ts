@@ -15,6 +15,7 @@ import {
   lockCustomer,
   orderReturns,
   parsePaymentDay,
+  paymentPart,
   pesos,
   requireTransferEntity,
   snapshot,
@@ -24,8 +25,8 @@ import { SalesService } from './sales.service.js';
 
 // Money received for sales orders (one SalesOrderPayment per payment).
 //
-// - Contado (CASH, TRANSFER, CASH_TRANSFER): recorded with the conversion of
-//   the quote, split in one or two media; it must add up exactly to the order
+// - Contado (CASH, TRANSFER, CASH_TRANSFER, MIXED): recorded with the conversion of
+//   the quote, split in one or more media; it must add up exactly to the order
 //   total (see contadoSplit). Its amounts are then fixed.
 // - Abono / cartera (PARTIAL, CREDIT): each abono is recorded from the order
 //   (only what was just received); the payment status follows the balance.
@@ -47,21 +48,32 @@ export class OrderPaymentsService {
   // Records an abono of an abono / cartera order: amount (> 0, at most the
   // balance), day and medium; the note is optional.
   async add(orderId: string, dto: AddOrderPaymentDto, user: SafeUser) {
-    const amount = money(dec(dto.amount));
     const paidOn = parsePaymentDay(dto.paidOn);
     const note = dto.note || null;
-    // A transfer says where Solaluminios received it; cash and saldo a favor
-    // never do.
-    const transferEntityId = dto.transferEntityId || null;
-    if (dto.medium !== 'TRANSFER' && transferEntityId) throw new BadRequestException(CASH_HAS_NO_ENTITY);
-    if (dto.medium === 'TRANSFER' && !transferEntityId) throw new BadRequestException(ENTITY_REQUIRED);
-    const input = { amount, medium: dto.medium, transferEntityId, paidOn, note };
+    const inputs = [dto, ...(dto.additionalParts ?? [])].map((part, index) => ({
+      ...paymentPart(part), paidOn, note,
+      operationKey: index === 0 ? dto.operationKey : `${dto.operationKey}:part:${index}`,
+    }));
+    const amount = sum(inputs.map((part) => part.amount));
+    const credit = sum(inputs.filter((part) => part.medium === 'CREDIT_BALANCE').map((part) => part.amount));
+    const replay = async (client: Pick<Tx, 'salesOrderPayment'>) => {
+      const saved = await client.salesOrderPayment.findMany({
+        where: { OR: [{ operationKey: dto.operationKey }, { operationKey: { startsWith: `${dto.operationKey}:part:` } }] },
+      });
+      if (!saved.length) return false;
+      if (saved.length !== inputs.length) throw new ConflictException('La clave de guardado ya se usó con otro abono');
+      for (const input of inputs) {
+        const row = saved.find((entry) => entry.operationKey === input.operationKey);
+        if (!row) throw new ConflictException('El reparto del pago cambió');
+        requireSameAbono(row, orderId, input, user);
+      }
+      return true;
+    };
     try {
       await this.prisma.$transaction(
         async (tx) => {
           const order = await this.sales.lockOrder(tx, orderId, user);
-          const saved = await tx.salesOrderPayment.findUnique({ where: { operationKey: dto.operationKey } });
-          if (saved) return requireSameAbono(saved, orderId, input, user);
+          if (await replay(tx)) return;
           if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada: no recibe abonos');
           if (!order.paymentMethod || !COLLECTED_LATER.includes(order.paymentMethod)) {
             throw new ConflictException(
@@ -81,18 +93,20 @@ export class OrderPaymentsService {
           if (amount.gt(balance)) {
             throw new BadRequestException(`El abono (${pesos(amount)}) supera el saldo pendiente (${pesos(balance)})`);
           }
-          if (transferEntityId) await requireTransferEntity(tx, transferEntityId);
-          if (dto.medium === 'CREDIT_BALANCE') await this.requireCredit(tx, order.customerId, amount);
-          const payment = await tx.salesOrderPayment.create({
-            data: { salesOrderId: orderId, medium: dto.medium, transferEntityId, amount, paidOn, note, operationKey: dto.operationKey, createdById: user.id },
-          });
-          await audit(tx, {
-            entity: 'SalesOrderPayment',
-            entityId: payment.id,
-            action: 'PAYMENT_RECORDED',
-            userId: user.id,
-            data: { orderId, ...snapshot(payment) },
-          });
+          for (const part of inputs) if (part.transferEntityId) await requireTransferEntity(tx, part.transferEntityId);
+          if (credit.gt(ZERO)) await this.requireCredit(tx, order.customerId, credit);
+          for (const part of inputs) {
+            const payment = await tx.salesOrderPayment.create({
+              data: { salesOrderId: orderId, ...part, createdById: user.id },
+            });
+            await audit(tx, {
+              entity: 'SalesOrderPayment',
+              entityId: payment.id,
+              action: 'PAYMENT_RECORDED',
+              userId: user.id,
+              data: { orderId, ...snapshot(payment) },
+            });
+          }
           await this.followBalance(tx, order, orderMoney({ total: order.total, paid: paid.plus(amount), ...returns }).balance, user);
         },
         { maxWait: 10000, timeout: 20000 },
@@ -100,9 +114,7 @@ export class OrderPaymentsService {
     } catch (error) {
       if (isUniqueViolation(error)) {
         // A concurrent retry with the same key won: same data returns it.
-        const saved = await this.prisma.salesOrderPayment.findUnique({ where: { operationKey: dto.operationKey } });
-        if (saved) requireSameAbono(saved, orderId, input, user);
-        else throw error;
+        if (!(await replay(this.prisma))) throw error;
       } else if (isCheckViolation(error)) {
         throw new ConflictException('Otro abono se registró al mismo tiempo y este superaría el total de la orden. Revisa el saldo e intenta de nuevo');
       } else if (isLockTimeout(error)) {
@@ -252,7 +264,7 @@ export class OrderPaymentsService {
   }
 }
 
-const CASH_HAS_NO_ENTITY = 'Solo una transferencia lleva entidad: el efectivo y el saldo a favor no';
+const CASH_HAS_NO_ENTITY = 'Solo una transferencia lleva entidad';
 
 function requireSameAbono(
   saved: PaymentRow,

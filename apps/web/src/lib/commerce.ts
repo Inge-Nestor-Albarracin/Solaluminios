@@ -290,24 +290,26 @@ export interface DispatchSummary {
   _count: { incidents: number }
 }
 
-export type PaymentMethod = 'CASH' | 'TRANSFER' | 'CASH_TRANSFER' | 'PARTIAL' | 'CREDIT'
+export type PaymentMethod = 'CASH' | 'TRANSFER' | 'CASH_TRANSFER' | 'MIXED' | 'PARTIAL' | 'CREDIT'
 
 // Insertion order is the order of the selectors.
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   CASH: 'Contado – efectivo',
   TRANSFER: 'Contado – transferencia',
+  MIXED: 'Contado – mixto / Redeban',
   CASH_TRANSFER: 'Contado – efectivo y transferencia',
   PARTIAL: 'Abono',
   CREDIT: 'Cartera (crédito)',
 }
 
 // Paid in full at the sale (the money is recorded with the conversion).
-export const CONTADO_METHODS: PaymentMethod[] = ['CASH', 'TRANSFER', 'CASH_TRANSFER']
+export const CONTADO_METHODS: PaymentMethod[] = ['CASH', 'TRANSFER', 'CASH_TRANSFER', 'MIXED']
 
 // Example for the free terms field, by method.
 export const PAYMENT_TERMS_HINT: Record<PaymentMethod, string> = {
   CASH: 'Opcional.',
   TRANSFER: 'Opcional, p. ej. la cuenta o el plazo de la transferencia.',
+  MIXED: 'Opcional. Distribuye el total entre efectivo, transferencias y Redeban al convertir.',
   CASH_TRANSFER: 'Opcional. El reparto entre efectivo y transferencia se escribe al convertir en orden.',
   PARTIAL: 'P. ej. «anticipo del 50 %, saldo contra entrega». Cada abono se registra en la orden.',
   CREDIT: 'P. ej. «30 días». Los pagos se registran en la orden como abonos.',
@@ -315,8 +317,8 @@ export const PAYMENT_TERMS_HINT: Record<PaymentMethod, string> = {
 
 // Medium of money actually received. CREDIT_BALANCE: the customer's saldo
 // a favor (from returns, see lib/returns.ts); no money changes hands.
-export type PaymentMedium = 'CASH' | 'TRANSFER' | 'CREDIT_BALANCE'
-export const PAYMENT_MEDIUM_LABEL: Record<PaymentMedium, string> = { CASH: 'Efectivo', TRANSFER: 'Transferencia', CREDIT_BALANCE: 'Saldo a favor' }
+export type PaymentMedium = 'CASH' | 'TRANSFER' | 'REDEBAN' | 'CREDIT_BALANCE'
+export const PAYMENT_MEDIUM_LABEL: Record<PaymentMedium, string> = { CASH: 'Efectivo', TRANSFER: 'Transferencia', REDEBAN: 'Redeban', CREDIT_BALANCE: 'Saldo a favor' }
 
 // One payment of an order: contado (atSale) or an abono. Amounts in pesos as
 // decimal strings; `changes` are the corrections (author for ADMIN only).

@@ -4884,7 +4884,14 @@ button.doc-row:focus-visible {
   color: var(--blue-ink);
 }
 
-/* Split of a «Contado – efectivo y transferencia» while converting. */
+.payment-part {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-strong);
+  align-items: start;
+}
+
+.payment-part .text-button { justify-self: start; }
+
 .payment-split {
   margin-top: 10px;
 }

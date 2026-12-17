@@ -6,14 +6,25 @@ import { ZERO, dec, money, type Decimal } from '../../shared/money.js';
 // Pure rules of the payments of sales orders (shared by the conversion of a
 // quote and OrderPaymentsService).
 
-export const CONTADO: readonly PaymentMethod[] = ['CASH', 'TRANSFER', 'CASH_TRANSFER'];
+export const CONTADO: readonly PaymentMethod[] = ['CASH', 'TRANSFER', 'CASH_TRANSFER', 'MIXED'];
 export const COLLECTED_LATER: readonly PaymentMethod[] = ['PARTIAL', 'CREDIT'];
 
-export const MEDIUM_LABEL: Record<PaymentMedium, string> = { CASH: 'Efectivo', TRANSFER: 'Transferencia', CREDIT_BALANCE: 'Saldo a favor' };
+export const MEDIUM_LABEL: Record<PaymentMedium, string> = { CASH: 'Efectivo', REDEBAN: 'Redeban', TRANSFER: 'Transferencia', CREDIT_BALANCE: 'Saldo a favor' };
 
 export const pesos = (value: Decimal) => `$${Number(value.toFixed(2)).toLocaleString('es-CO', { maximumFractionDigits: 2 })}`;
 
 export const ENTITY_REQUIRED = 'Indica dónde se recibió la transferencia (la entidad de Solaluminios que recibió el dinero)';
+
+type PartInput = { medium: PaymentMedium; amount: string; transferEntityId?: string };
+
+export function paymentPart(input: PartInput) {
+  const transferEntityId = input.transferEntityId || null;
+  if (input.medium === 'TRANSFER' && !transferEntityId) throw new BadRequestException(ENTITY_REQUIRED);
+  if (input.medium !== 'TRANSFER' && transferEntityId) throw new BadRequestException('Solo una transferencia lleva entidad');
+  const amount = money(dec(input.amount));
+  if (!amount.gt(ZERO)) throw new BadRequestException('Cada valor recibido debe ser mayor que cero');
+  return { medium: input.medium, amount, transferEntityId };
+}
 
 // How the money received with a new order is split. Throws when it does not
 // add up.
@@ -22,18 +33,30 @@ export const ENTITY_REQUIRED = 'Indica dónde se recibió la transferencia (la e
 // - Contado: the rest (total − saldo a favor) in cash, transfer or both,
 //   adding up exactly. The transferred part carries the entity where it was
 //   received (checked against the list by requireTransferEntity).
-// - Abono / cartera: only the saldo a favor is recorded now; the rest, as
-//   abonos from the order.
+// - MIXED: one or more parts cover the rest. PARTIAL / CREDIT allow an
+//   optional first collection; later collections are entered on the order.
 export function contadoSplit(
   method: PaymentMethod,
   total: Decimal,
-  amounts: { cashAmount?: string; transferAmount?: string; transferEntityId?: string; creditAmount?: string },
+  amounts: { paymentParts?: PartInput[]; cashAmount?: string; transferAmount?: string; transferEntityId?: string; creditAmount?: string },
 ): { medium: PaymentMedium; amount: Decimal; transferEntityId: string | null }[] {
   const credit = amounts.creditAmount !== undefined ? money(dec(amounts.creditAmount)) : ZERO;
   if (credit.gt(total)) {
     throw new BadRequestException(`El saldo a favor usado (${pesos(credit)}) supera el total de la orden (${pesos(total)})`);
   }
   const creditPart = credit.gt(ZERO) ? [{ medium: 'CREDIT_BALANCE' as const, amount: credit, transferEntityId: null }] : [];
+  if (amounts.paymentParts !== undefined || method === 'MIXED') {
+    if (method !== 'MIXED' && !COLLECTED_LATER.includes(method)) throw new BadRequestException('Selecciona contado mixto, abono o cartera');
+    if (amounts.cashAmount !== undefined || amounts.transferAmount !== undefined || amounts.transferEntityId !== undefined) {
+      throw new BadRequestException('No combines dos formatos de pago');
+    }
+    const parts = (amounts.paymentParts ?? []).map(paymentPart);
+    if (parts.some((p) => p.medium === 'CREDIT_BALANCE')) throw new BadRequestException('Indica el saldo a favor por separado');
+    const rest = total.minus(parts.reduce((paid, p) => paid.plus(p.amount), credit));
+    if (rest.lt(ZERO)) throw new BadRequestException(`Los pagos superan el total por ${pesos(rest.negated())}`);
+    if (method === 'MIXED' && rest.gt(ZERO)) throw new BadRequestException(`Faltan ${pesos(rest)} para completar el contado`);
+    return [...creditPart, ...parts];
+  }
   if (!CONTADO.includes(method)) {
     if (amounts.cashAmount !== undefined || amounts.transferAmount !== undefined || amounts.transferEntityId !== undefined) {
       throw new BadRequestException('El reparto en efectivo y transferencia solo aplica al contado; los abonos se registran desde la orden');

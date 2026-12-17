@@ -6,6 +6,22 @@ describe('contadoSplit', () => {
   const total = dec('100000.50');
   const parts = (list: ReturnType<typeof contadoSplit>) => list.map((p) => [p.medium, p.amount.toFixed(2), p.transferEntityId]);
 
+  it('checks the exact remainder after credit and only accepts a bank on a transfer', () => {
+    const paymentParts = [
+      { medium: 'REDEBAN' as const, amount: '40000.25' },
+      { medium: 'TRANSFER' as const, amount: '50000.25', transferEntityId: 'NEQUI' },
+    ];
+    expect(parts(contadoSplit('MIXED', total, { creditAmount: '10000', paymentParts }))).toEqual([
+      ['CREDIT_BALANCE', '10000.00', null],
+      ['REDEBAN', '40000.25', null],
+      ['TRANSFER', '50000.25', 'NEQUI'],
+    ]);
+    expect(() => contadoSplit('MIXED', total, { creditAmount: '9999.99', paymentParts })).toThrow(/Faltan/);
+    expect(() => contadoSplit('PARTIAL', total, { creditAmount: '10000.01', paymentParts })).toThrow(/superan/);
+    expect(() => contadoSplit('CREDIT', total, { paymentParts: [{ ...paymentParts[0], transferEntityId: 'NEQUI' }] })).toThrow(/transferencia/);
+    expect(() => contadoSplit('MIXED', total, { cashAmount: '10000', paymentParts })).toThrow(/formatos/);
+  });
+
   it('records the whole total in the single medium of a plain contado; only a transfer has an entity', () => {
     expect(parts(contadoSplit('CASH', total, {}))).toEqual([['CASH', '100000.50', null]]);
     expect(parts(contadoSplit('TRANSFER', total, { transferAmount: '100000.5', transferEntityId: 'NEQUI' }))).toEqual([['TRANSFER', '100000.50', 'NEQUI']]);

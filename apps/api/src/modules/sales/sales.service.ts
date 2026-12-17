@@ -160,6 +160,7 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   TRANSFER: 'Contado – transferencia',
   PARTIAL: 'Abono',
   CREDIT: 'Cartera (crédito)',
+  MIXED: 'Contado – mixto / Redeban',
   CASH_TRANSFER: 'Contado – efectivo y transferencia',
 };
 
@@ -1556,7 +1557,7 @@ export class SalesService {
         });
         await tx.quote.update({ where: { id }, data: { status: 'CONVERTED' } });
         const paidOn = new Date(`${businessToday()}T00:00:00.000Z`);
-        for (const part of contado) {
+        for (const [index, part] of contado.entries()) {
           const payment = await tx.salesOrderPayment.create({
             data: {
               salesOrderId: order.id,
@@ -1567,7 +1568,7 @@ export class SalesService {
               // Contado is fixed at the sale; saldo a favor of an abono /
               // cartera order is an abono like the others.
               atSale: CONTADO.includes(paymentMethod),
-              operationKey: `${dto.operationKey}:contado:${part.medium}`,
+              operationKey: `${dto.operationKey}:contado:${index}:${part.medium}`,
               createdById: user.id,
             },
           });
