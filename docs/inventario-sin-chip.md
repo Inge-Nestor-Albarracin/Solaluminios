@@ -43,11 +43,23 @@ otros saldos. Ceros y negativos se omiten. La carga suma, no sincroniza
 ni borra existencias anteriores. Máximo 500 filas por destino; si supera
 el límite, dividir sin repetir filas. La revisión no guarda datos.
 
-Usar «Solo filas con problemas» para verificar TECHO, ubicaciones faltantes,
-medidas como 4,80 o 5,20, CURVO y códigos fuera del catálogo. Corregir
-o quitar; nunca registrar una longitud especial como una tira estándar
-sin verificar. Se reconocen BM, BP, NP, CH, CR (crudo) y BR (brillo).
-Se busca el código SLU completo antes de probar sin ese prefijo.
+Reglas del usuario (17/12/2026):
+
+- **Solo se cargan referencias y colores que ya existen en el catálogo.**
+  Las filas de referencias o colores desconocidos (por ejemplo 2996, 2875,
+  MADERA, NOGAL OSCURO, ROBLE TEXT, CHL o los CURVO) se omiten y se listan
+  en un aviso; no se ofrecen para corregir.
+- **TECHO es el burro 10** de su pasillo: P3TECHO-… = pasillo 3, burro 10.
+- **Las medidas especiales (4,80, 5,20…) y CURVO no importan aún**: se
+  omiten y se cuentan en el aviso de cada hoja.
+- Una fila sin pasillo ni burro en el código (por ejemplo «T237BP» en
+  BODEGA PRINCIPAL) queda para escoger su ubicación en pantalla.
+
+Se reconocen BM, BP, NP, CH, CR (crudo) y BR (brillo). Se busca el código
+SLU completo antes de probar sin ese prefijo. Con el libro «Inventario
+07-08-26» y el catálogo real: bodega 470 de 471 filas listas (26.508
+perfiles; solo «T237BP» pide ubicación) y almacén 199 de 199 (3.967
+perfiles).
 
 ## Cómo funciona con la plantilla anterior
 

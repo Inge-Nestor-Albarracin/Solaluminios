@@ -167,8 +167,12 @@ export function HomeView({
     { name: 'accessories', title: 'Canastas', subtitle: 'Leer chip, ingresos y salidas', icon: TILE_ICONS.accessories },
     { name: 'vouchers', title: 'Comprobantes', subtitle: 'Ingresos y salidas sin venta', icon: TILE_ICONS.vouchers },
   ]
-  const tiles: Tile[] = accessories
-    ? [...accessoryTiles, taskTile]
+  const salesTile: Tile = { name: 'sales', title: 'Ventas', subtitle: 'Cotizaciones y órdenes', icon: TILE_ICONS.sales }
+  // Sellers («Ventas», «Ventas y accesorios») and Accesorios see Ventas first
+  // (user, 17/12/2026); the administrator keeps the usual order.
+  const salesFirst = seller && !admin
+  const ordered: Tile[] = accessories
+    ? [salesTile, ...accessoryTiles, taskTile]
     : billing
     ? [{ name: 'billing', title: 'Facturación', subtitle: 'Órdenes por facturar', icon: TILE_ICONS.billing }, taskTile]
     : [
@@ -185,10 +189,11 @@ export function HomeView({
       ...(dispatcher ? [{ name: 'dispatches' as const, title: 'Despachos', subtitle: 'Preparar y confirmar salidas', icon: TILE_ICONS.dispatches }] : []),
       ...(seller || operator ? [{ name: 'requests' as const, title: 'Solicitudes', subtitle: 'Materiales a bodega y almacén', icon: TILE_ICONS.requests }] : []),
       ...(operator && CHINA_RECEPTION ? [{ name: 'receive' as const, title: 'Recepción China', subtitle: 'Paquetes prerregistrados', icon: TILE_ICONS.receive }] : []),
-      ...(seller ? [{ name: 'sales' as const, title: 'Ventas', subtitle: 'Cotizaciones y órdenes', icon: TILE_ICONS.sales }] : []),
+      ...(seller && !salesFirst ? [salesTile] : []),
       ...(admin ? [{ name: 'accessories' as const, title: 'Accesorios', subtitle: 'Canastas y comprobantes', icon: TILE_ICONS.accessories }] : []),
       ...(admin ? [{ name: 'admin' as const, title: 'Administración', subtitle: 'Catálogo y usuarios', icon: TILE_ICONS.admin }] : []),
     ]
+  const tiles: Tile[] = !accessories && !billing && salesFirst ? [salesTile, ...ordered] : ordered
   const firstName = name.trim().split(/\s+/)[0] ?? ''
 
   return (

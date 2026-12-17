@@ -48,14 +48,15 @@ describe('stock without chip: the Excel', () => {
     }
     const file = Buffer.from(await book.xlsx.writeBuffer());
     const { rows, errors } = await readChiplessWorkbook(file);
-    expect(rows).toHaveLength(4);
+    // The special length (4,80) is skipped; TECHO is rack 10.
+    expect(rows).toHaveLength(3);
     expect(rows[0]).toMatchObject({ sheetName: 'BODEGA PRINCIPAL', rowNumber: 5, aisleNumber: 10, rackNumber: 12, referenceText: 'SLU82', colorText: 'BM', quantity: 39, origin: 'CHINA', issues: [] });
     expect(rows[1].quantity).toBe(7);
-    expect(rows[2].issues[0].field).toBe('rack');
-    expect(rows[3].issues[0].field).toBe('reference');
+    expect(rows[2]).toMatchObject({ aisleNumber: 10, rackNumber: 10, referenceText: '123', colorText: 'BR', issues: [] });
     expect(errors[0]).toContain('1 con saldo negativo');
+    expect(errors[0]).toContain('1 de medidas especiales o curvas');
     const retail = await readChiplessWorkbook(file, true);
-    expect(retail.rows).toHaveLength(8);
+    expect(retail.rows).toHaveLength(6);
     expect(retail.rows.map((r) => r.sheetName)).not.toContain('BODEGA PRINCIPAL');
     expect(retail.rows.every((r) => r.aisleNumber === null && r.rackNumber === null && r.origin === 'CHINA')).toBe(true);
   });

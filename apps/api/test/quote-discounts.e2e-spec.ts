@@ -62,7 +62,7 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
   // VAT, and 3 × price without discount and 0 % VAT.
   const lines = [
     { referenceId: '', finishId: '', origin: 'NATIONAL', quantity: 10, discountPercent: '3', taxRatePercent: '19' },
-    { referenceId: '', finishId: '', origin: 'NATIONAL', quantity: 3, discountPercent: '0', taxRatePercent: '0' },
+    { referenceId: '', finishId: '', origin: 'NATIONAL', quantity: 3, discountPercent: '0', taxRatePercent: '19' },
   ];
   const body = (globalDiscountPercent?: string) => ({
     customerId: ids.customer,

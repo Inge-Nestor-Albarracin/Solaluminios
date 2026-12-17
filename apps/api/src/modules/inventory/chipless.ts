@@ -113,6 +113,7 @@ export function parseChiplessRows(rows: Cell[][]): { rows: ChiplessRow[]; errors
 }
 
 const warehouseName = 'BODEGAPRINCIPAL';
+const TECHO_RACK = 10;
 const retailNames = ['ALMACENIMPORTADO', 'ALMACENVITRAL'];
 const keyOf = (value: string) => titleKey({ value, percent: false });
 
@@ -133,6 +134,9 @@ function inventorySnapshot(sheets: ExcelJS.Worksheet[], retail: boolean) {
     if (!header) return fail(`En ${sheet.name} se espera REFERENCIA en B y STOCK en G.`);
     let zero = 0;
     let negative = 0;
+    // Special lengths (4,80, 5,20…) and CURVO do not matter yet (user,
+    // 17/12/2026): skipped, only counted.
+    let special = 0;
     const start = rows.length;
     sheet.eachRow((row, rowNumber) => {
       if (rowNumber <= header) return;
@@ -152,20 +156,24 @@ function inventorySnapshot(sheets: ExcelJS.Worksheet[], retail: boolean) {
       const location = /^P(\d+)(?:B(\d+)|TECHO)-/.exec(code);
       const material = code.slice(location?.[0].length ?? 0);
       const parts = /^([A-Z0-9]+?)(BM|BP|NP|CH|CR|BR|MADERA|NOGALOSCURO|ROBLETEXT|CHL)(\d+[.,]\d+|CURVO)?$/.exec(material);
-      if (!parts || parts[3]) issues.push({ field: 'reference', blocking: true, message: 'Código o medida especial: confirma la referencia o quita la fila.' });
-      if (!retail && !location?.[2]) issues.push({ field: 'rack', blocking: true, message: 'Sin burro identificado: elige la ubicación real.' });
+      if (parts?.[3]) { special++; return; }
+      // TECHO is rack 10 of its aisle (user, 17/12/2026): P3TECHO = aisle 3, rack 10.
+      const rackNumber = !retail && location ? (location[2] ? Number(location[2]) : TECHO_RACK) : null;
+      if (!retail && rackNumber === null) issues.push({ field: 'rack', blocking: true, message: 'Sin burro identificado: elige la ubicación real.' });
       const valid = stock !== null && Number.isInteger(stock) && stock > 0 && stock <= 1_000_000;
       if (!valid) issues.push({ field: 'quantity', blocking: true, message: value === null ? 'STOCK sin resultado: recalcula y guarda en Excel.' : `STOCK inválido (${value}): corrige o quita la fila.` });
       rows.push({
         sheetName: sheet.name, rowNumber, originalCode, issues,
         referenceText: parts?.[1] ?? material, colorText: parts?.[2] ?? '',
         aisleNumber: !retail && location ? Number(location[1]) : null,
-        rackNumber: !retail && location?.[2] ? Number(location[2]) : null,
+        rackNumber,
         origin: 'CHINA', originText: 'China', quantity: valid ? stock : null,
       });
     });
     if (rows.length > MAX_CHIPLESS_ROWS) return fail(`Más de ${MAX_CHIPLESS_ROWS} filas para este destino. Divide el archivo; no se cargó ninguna fila.`);
-    errors.push(`${sheet.name}: ${rows.length - start} filas para revisar. Se omitieron ${zero} en cero y ${negative} con saldo negativo (se toman como cero).`);
+    errors.push(
+      `${sheet.name}: ${rows.length - start} filas para revisar. Se omitieron ${zero} en cero, ${negative} con saldo negativo (se toman como cero) y ${special} de medidas especiales o curvas.`,
+    );
   }
   return rows.length ? { rows, errors } : fail('No hay filas con STOCK distinto de cero para este destino.');
 }

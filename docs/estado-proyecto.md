@@ -98,16 +98,18 @@ Detalle de cada punto en `docs/development-status.md` (busca el título).
 
 ### Base de trabajo verificada
 
-Base d2b19d81 (incluye las partes 1 y 2 de 42364eea). Partes 3 y 4 en
-un commit local. Bodega declara piezas de retal por despacho; se libera
+Todo integrado en `main` (17/12/2026, commit local sin push): partes 1 a 4
+de ventas por medida, Excel operativo de inventario sin chip, pagos mixtos,
+IVA de venta fijo en 19 % y «Ventas» como primer icono del inicio para
+vendedores y Accesorios. Bodega declara piezas de retal por despacho; se libera
 la reserva correspondiente y solo se descuentan las tiras necesarias.
 La orden resume las entregas confirmadas. Las devoluciones de piezas y
 Retal reconocen el valor sin reingreso al inventario.
 
-### Verificación más reciente (16/12/2026)
+### Verificación más reciente (17/12/2026)
 
-- API 123/123 unitarias y 348/348 e2e con PostgreSQL C.UTF-8; web 53/53.
-  Build y lint de ambos correctos con avisos detallados en la bitácora.
+- API 125/125 unitarias y 354/354 e2e (51 archivos, `--maxWorkers=4`);
+  web lint, build y pruebas correctos. Detalle en la bitácora.
 - Chromium: despacho mixto a 375 px, recepción de Retal, descarga de
   PDF y Excel. Verificados importes y PDF de orden con Facturación.
   Manuales de Ventas y Bodega actualizados en HTML y PDF.
@@ -118,8 +120,9 @@ Retal reconocen el valor sin reingreso al inventario.
 
 - Comprobar la revisión instalada y `pnpm exec prisma migrate status`
   en apps/api. No se comprobó producción en esta sesión. Revisar las
-  migraciones de sucursal, venta por medida, Retal y, cuando se integre
-  la rama, `20261216220000_dispatch_offcut_pieces` y `20261216230000_mixed_payments`. Respaldar antes
+  migraciones de sucursal, venta por medida, Retal,
+  `20261216220000_dispatch_offcut_pieces` y `20261216230000_mixed_payments`
+  (ya en main). Respaldar antes
   del despliegue y aplicar las pendientes con `pnpm exec prisma migrate deploy`.
 - Borrar `/tmp/clientes.xlsx` del servidor si aún existe
   (`sudo rm /tmp/clientes.xlsx`).

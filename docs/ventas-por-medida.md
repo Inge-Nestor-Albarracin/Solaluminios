@@ -168,7 +168,7 @@ Qué se hizo:
 Qué falta de esta parte: nada propio; las devoluciones de retal se verificaron
 en la parte 4.
 
-### Parte 3 — Despacho: «de tira» o «de retal» · IMPLEMENTADA (sin publicar)
+### Parte 3 — Despacho: «de tira» o «de retal» · HECHA (en main, sin push)
 
 Decisiones aprobadas el 16/12/2026. En Detal y Ventanería, por cada renglón
 con medida, el bodeguero autorizado de la sucursal o el administrador
@@ -184,7 +184,10 @@ Los perfiles completos, accesorios y la entrega de la modalidad Retal no cambian
   los reduce o quita primero en «Corregir cantidades». No se deshace una
   apertura física. Si hacen falta perfiles se vuelven a reservar; si otra
   orden los ocupó se rechaza la operación entera. Al cancelar un despacho
-  de una orden confirmada se exige recuperar la reserva para poder recrearlo.
+  de una orden confirmada se intenta recuperar la reserva; si otra orden ya
+  tomó ese material, el despacho se cancela igual y la orden vuelve a
+  «pendiente de abastecimiento» sin nada reservado (corrección del
+  17/12/2026; antes la cancelación quedaba bloqueada).
 - Auditoría con responsable y distribución anterior/nueva, sin aviso extra.
   La orden suma únicamente distribuciones confirmadas. No se inventa la
   distribución de despachos históricos. Los abiertos deben decidir.
@@ -192,7 +195,7 @@ Los perfiles completos, accesorios y la entrega de la modalidad Retal no cambian
   `docs/development-status.md`. Guía original y diferencias:
   `docs/ventas-por-medida-partes-3-4.md`.
 
-### Parte 4 — Revisión completa · HECHA (sin publicar)
+### Parte 4 — Revisión completa · HECHA (en main, sin push)
 
 - Las piezas cortadas, incluso en modalidad Retal, se reciben por cantidad
   y se reconocen económicamente sin devolver stock. No se permite EPC

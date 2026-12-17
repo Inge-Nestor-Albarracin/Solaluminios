@@ -133,6 +133,19 @@ export class ChiplessService {
 
     // What there already is without chip in this warehouse (uploading the same
     // file twice would add it again).
+    // Operative workbook (rows with a sheet name): only references and
+    // colours already in the catalog are taken (user, 17/12/2026); the rest is
+    // skipped and listed, never offered for correction.
+    const report = parsed.rows.some((row) => row.sheetName);
+    const skipped = report ? rows.filter((row) => !row.reference || !row.finish) : [];
+    const kept = report ? rows.filter((row) => row.reference && row.finish) : rows;
+    const notices = [...parsed.errors];
+    if (skipped.length > 0) {
+      const codes = [...new Set(skipped.map((row) => row.originalCode ?? row.referenceText))];
+      notices.push(
+        `Se omitieron ${skipped.length} filas de referencias o colores que no están en el catálogo: ${codes.slice(0, 20).join(', ')}${codes.length > 20 ? ` y ${codes.length - 20} más` : ''}.`,
+      );
+    }
     const already: Record<string, number> = {};
     for (const bundle of existing) {
       const key = `${bundle.referenceId}|${bundle.finishId}|${bundle.lot?.origin ?? ''}`;
@@ -140,13 +153,13 @@ export class ChiplessService {
     }
     return {
       location: { id: location.id, name: location.name, retail: location.type === 'RETAIL_STORE' },
-      rows,
-      unknownReferences: [...unknownReferences.values()],
-      unknownColors: [...unknownColors.values()],
+      rows: kept,
+      unknownReferences: report ? [] : [...unknownReferences.values()],
+      unknownColors: report ? [] : [...unknownColors.values()],
       catalog: { references: referenceOptions, finishes: finishOptions },
       aisles: aisles.map((a) => ({ id: a.id, number: a.number, label: aisleLabel(a.number), racks: a.racks.map((rack) => rack.number) })),
       existing: already,
-      notices: parsed.errors,
+      notices,
     };
   }
 

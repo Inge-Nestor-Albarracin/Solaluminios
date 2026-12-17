@@ -706,8 +706,9 @@ function LineEditor({
           <input inputMode="decimal" value={line.discountPercent} onChange={(e) => set({ discountPercent: e.target.value })} />
           {discountError ? <span className="field-error">{discountError}</span> : null}
         </Field>
-        <Field label="IVA de venta (%)" hint="19 % por defecto; puedes cambiarlo.">
-          <input inputMode="decimal" value={line.taxRatePercent} onChange={(e) => set({ taxRatePercent: e.target.value })} />
+        {/* Fixed at 19 % (user, 17/12/2026): shown, never edited. */}
+        <Field label="IVA de venta (%)" hint="Fijo: 19 %.">
+          <input readOnly value="19" aria-readonly="true" />
         </Field>
       </div>
       <label className="check manual-toggle">
@@ -875,9 +876,11 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           quantity: String(line.quantity),
           lengthMeters: line.lengthMeters ? String(Number(line.lengthMeters)).replace('.', ',') : '',
           discountPercent: line.discountPercent,
-          taxRatePercent: line.taxRatePercent,
+          // VAT is fixed at 19 %: a quote saved with another rate is
+          // re-saved at 19 %.
+          taxRatePercent: '19',
           manual: line.manualPrice,
-          manualPrice: line.manualPrice ? priceWithTax(line.unitPrice, line.taxRatePercent) : '',
+          manualPrice: line.manualPrice ? priceWithTax(line.unitPrice, '19') : '',
           priceReason: line.priceReason ?? '',
           estimatedCost: line.estimatedUnitCost ? String(Number(line.estimatedUnitCost)) : '',
         }))

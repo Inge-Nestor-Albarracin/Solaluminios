@@ -6239,6 +6239,111 @@ pg, listeners de pruebas, tamaño JS y opción PWA obsoleta. Datos sintéticos
 en clúster desechable. Pendientes: prueba visual con usuarios y actualización
 del manual. Sin despliegue ni cambios en producción.
 
+## Verificación de lo hecho por Codex: partes 3 y 4 y Excel operativo (17/12/2026)
+
+Pedido del usuario: verificar las partes 3 y 4 de ventas por medida y la
+carga de inventario por Excel («solo se toma inventario y las hojas de bodega
+y almacén»), con el archivo «Inventario 07-08-26».
+
+- **Estado del repositorio**: las partes 3 y 4 están en el commit `b6532539`
+  (autor Codex) en la rama local `pruebas/solaluminios-local`, **no en
+  main ni subido**. El Excel operativo y los pagos mixtos están preparados
+  (staged) **sin commit** sobre esa rama. Migraciones nuevas:
+  `20261216220000_dispatch_offcut_pieces` y `20261216230000_mixed_payments`
+  (aplicadas en la base de pruebas; la local ya las tenía).
+- **Pruebas** (con todo lo de Codex): e2e 50 archivos **350/350**; API
+  unitarias 125/125; `tsc` API solo con el error previo de `load-spec`; web
+  `tsc`, `oxlint` y pruebas correctos; lint API con una advertencia nueva
+  menor de Codex en `order-payments.e2e-spec.ts:265`.
+- **Parte 3 en el navegador** (bodeguero, celular, base de pruebas, sufijo
+  `7a1e91e5`): despacho de 3 piezas de 3,5 m → «FALTA DECIDIR» → «1 de
+  retal» → «2 de tira · 1 de retal», «Abre el paquete de 10 y saca 2» →
+  lectura del chip → «✓ TODO PREPARADO» → «¿Entregaste las 3 unidades? 1 de
+  retal. Se descontarán 2 perfiles» → confirmada. En la base: paquete 10 →
+  8 (abierto), orden COMPLETED, `offcutPieces` 1, `dispatchedQuantity` 3,
+  0 reservas activas. Datos borrados por ID (quedan 0).
+- **Observación parte 3**: si después de marcar retal otra orden toma el
+  material liberado, cancelar ese despacho responde 409 (no puede volver a
+  reservar); hay que confirmarlo o cancelar la orden. Lo cubre la prueba de
+  Codex; es una decisión aceptable, pero el usuario debe saberlo.
+- **Excel operativo**: el lector toma solo REFERENCIA (B) y STOCK (G) de la
+  tabla de inventario; en bodega solo «BODEGA PRINCIPAL», en almacén «ALMACEN
+  IMPORTADO» + «ALMACEN VITRAL»; ignora la tabla de movimientos de la
+  derecha.
+  - Conteo independiente con ExcelJS idéntico: bodega 478 filas / 26.692
+    perfiles; almacén 29 + 201 filas / 1.859 + 2.536 perfiles. Los 366 + 629
+    + 114 «en cero» tienen `<v>0</v>` guardado en el archivo (son ceros
+    reales, no fórmulas sin calcular); 14 + 2 negativos se omiten.
+  - Contra el catálogo real de la base local (solo lectura): bodega 462 de
+    478 filas listas (26.159 perfiles); por corregir 9 sin burro (TECHO o
+    sin B), 4 medidas especiales (4,80/5,20) y 4 «CURVO» que no están en el
+    catálogo (631, 704CURVO, 705CURVO; sugiere «631 CURVO»…). Almacén 199 de
+    230 listas (3.967 perfiles); por corregir 17 medidas especiales, colores
+    CHL, MADERA, NOGAL OSCURO y ROBLE TEXT (10 filas) y referencias 2996,
+    2875 y 2536.
+  - Codex no había probado el guardado: nueva
+    `apps/api/test/chipless-workbook.e2e-spec.ts` (4/4) con un libro del
+    mismo formato: ubicación P3B2 → pasillo 3 burro 2, ceros/negativos
+    omitidos, TECHO y burro inexistente bloqueados, medida especial
+    bloqueada, guardado en el burro correcto con lote China del proveedor
+    configurado, almacén con las dos hojas sin pasillo, y rechazo si faltan
+    las hojas del destino.
+  - En el navegador (administrador): el archivo real se revisa en ~2 s, 478
+    renglones / 26.692 perfiles, páginas de 25 y «Solo filas con
+    problemas». No se guardó nada.
+  - **Por confirmar con el usuario**: todo entra como **China** (también
+    ALMACEN VITRAL); la carga **suma** (no reemplaza ni sincroniza): subir el
+    mismo archivo dos veces duplica.
+
+**Sin migración propia. Commit: hecho el 17/12/2026 junto con la integración (sin push).**
+
+## Integración de partes 3 y 4, IVA fijo, Ventas primero y reglas del Excel (17/12/2026)
+
+Pedido del usuario: IVA de venta del 19 % fijo y no editable; Ventas como
+primer icono del inicio para «Ventas» y «Ventas y accesorios» (y
+Accesorios); integrar las partes 3 y 4 y corregir lo visto; en el Excel de
+inventario, solo referencias que ya existen, TECHO = burro 10 y las medidas
+especiales no importan aún.
+
+- **Integración**: el trabajo de Codex quedó en main como tres commits
+  (`b6532539` partes 3 y 4, `8b045082` Excel operativo, `95122019` pagos
+  mixtos), por avance rápido desde la rama `pruebas/solaluminios-local`.
+- **IVA fijo**: `SALE_VAT_PERCENT` (19) en `pricing.ts`; el API usa siempre
+  19 % y rechaza otro valor («el IVA de venta es fijo, 19 %»);
+  `taxRatePercent` es opcional en el DTO. En la cotización el campo «IVA de
+  venta (%)» es de solo lectura («Fijo: 19 %») y una cotización guardada con
+  otro IVA se vuelve a guardar al 19 %.
+- **Inicio**: `HomeView.tsx` pone «Ventas» primero para vendedores (con o sin
+  accesorios) y para el rol Accesorios; el administrador conserva su orden.
+- **Excel operativo** (`chipless.ts`, `chipless.service.ts`): TECHO = burro
+  10; medidas especiales y CURVO se omiten y se cuentan; filas de
+  referencias o colores que no existen se omiten y se listan en un aviso.
+  Con el libro real y el catálogo local: bodega 470 de 471 listas (26.508
+  perfiles; solo «T237BP» pide ubicación), almacén 199 de 199 (3.967).
+- **Cancelación tras retal** (`dispatch.service.ts → cancel`): si otra orden
+  tomó el material liberado, el despacho se cancela igual y la orden vuelve
+  a PENDING_SUPPLY sin reservas fuera de otros despachos abiertos (antes:
+  409 y no se podía cancelar). Auditoría `BACK_TO_PENDING_SUPPLY`.
+- **Pruebas**:
+  - `chipless-workbook.e2e-spec.ts` (4/4) actualizada: TECHO → burro 10,
+    especiales y referencias desconocidas omitidas;
+  - `chipless.spec.ts` unitaria actualizada;
+  - `sales-by-length.e2e-spec.ts`: la cancelación ahora responde 200 y deja
+    la orden pendiente sin reservas (10/10);
+  - pruebas que cotizaban con IVA 0 pasaron a 19 %: `order-payments` usa un
+    precio de 8.403,36 (costo 8.000 + 5,042 %) para que 1, 2 y 3 unidades
+    sigan dando 10.000, 20.000 y 30.000 con IVA (11/11);
+    `quote-discounts` y `sales-dispatch-concurrency` con IVA 19;
+  - advertencia de lint de Codex en `order-payments.e2e-spec.ts` corregida;
+  - e2e completo **354/354** (51 archivos); API unitarias 125/125; `tsc`
+    solo con el error previo de `load-spec`; lint solo las 2 advertencias
+    previas; web `oxlint`, build y pruebas correctos.
+- **Navegador** (base de pruebas, sufijo `371cd428`): vendedor y «Ventas y
+  accesorios» ven «Ventas» como primer icono; en la cotización «IVA de venta
+  (%)» muestra 19, de solo lectura. Datos borrados por ID.
+
+**Sin migración nueva. Commit: hecho el 17/12/2026 (sin push).**
+
 ## Pendiente
 
 1. ~~Familias~~ (hecho). Negocio: cargar familias reales; roles que crean

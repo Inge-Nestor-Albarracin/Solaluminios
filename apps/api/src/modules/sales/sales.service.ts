@@ -53,6 +53,7 @@ import {
   NO_SERVICES,
   PROFILE_LENGTH_M,
   SALE_TYPE_NAME,
+  SALE_VAT_PERCENT,
   SELLER_GLOBAL_DISCOUNT_LIMIT,
   SELLER_LINE_DISCOUNT_LIMIT,
   documentTotals,
@@ -752,8 +753,12 @@ export class SalesService {
         supplierName = supplier.name;
       }
       const discountPercent = dec(line.discountPercent);
-      const taxRatePercent = dec(line.taxRatePercent);
-      if (discountPercent.greaterThan(100) || taxRatePercent.greaterThan(100)) {
+      // Sales VAT is fixed at 19 %: never taken from the client.
+      if (line.taxRatePercent !== undefined && !dec(line.taxRatePercent).equals(SALE_VAT_PERCENT)) {
+        throw new BadRequestException(`Renglón ${index + 1}: el IVA de venta es fijo, 19 %`);
+      }
+      const taxRatePercent = SALE_VAT_PERCENT;
+      if (discountPercent.greaterThan(100)) {
         throw new BadRequestException(`Renglón ${index + 1}: los porcentajes no pueden superar 100`);
       }
       // A seller gives up to 3 % per line. More only on a manual-price line

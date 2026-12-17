@@ -1168,18 +1168,40 @@ export class DispatchService {
       if (user.role !== 'ADMIN' && user.role !== 'SALES' && user.role !== 'ACCESSORIES') throw new ForbiddenException('Solo ventas o administración cancelan despachos');
       if (dispatch.status !== 'OPEN') throw new ConflictException('Solo se cancela un despacho abierto; las salidas confirmadas se conservan');
       const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: dispatch.salesOrderId } });
-      // A replacement dispatch needs the full reservation again. If another
-      // order took the freed stock, roll back instead of losing the dispatch.
+      // A replacement dispatch needs the full reservation again: pieces marked
+      // «de retal» released theirs, so they are reserved back.
+      let shortage = false;
       if (order.status === 'CONFIRMED') {
         const split = await tx.dispatchLine.findMany({ where: { dispatchId: id, offcutPieces: { gt: 0 } }, orderBy: { id: 'asc' } });
         for (const line of split) {
           await tx.dispatchLine.update({ where: { id: line.id }, data: { offcutPieces: null } });
-          await this.rebalance(tx, dispatch, line.id, user.id);
+          try {
+            await this.rebalance(tx, dispatch, line.id, user.id);
+          } catch (error) {
+            // Another order took the freed profiles (rebalance refuses before
+            // writing anything).
+            if (!(error instanceof ConflictException)) throw error;
+            shortage = true;
+            break;
+          }
         }
       }
-      // A fully reserved order keeps its material; a partial authorisation
-      // releases what it had reserved.
-      await cancelOpenDispatches(tx, { dispatchIds: [id], reason, userId: user.id, keepReservations: order.status === 'CONFIRMED' });
+      if (shortage) {
+        // The dispatch is cancelled all the same and the order goes back to
+        // «pending supply» with nothing reserved outside other open
+        // dispatches; confirming it again reserves what is missing.
+        await cancelOpenDispatches(tx, { dispatchIds: [id], reason, userId: user.id, keepReservations: false });
+        await tx.stockReservation.updateMany({
+          where: { salesOrderLine: { salesOrderId: order.id }, dispatchLineId: null, status: 'ACTIVE' },
+          data: { status: 'RELEASED', closedAt: new Date() },
+        });
+        await tx.salesOrder.update({ where: { id: order.id }, data: { status: 'PENDING_SUPPLY' } });
+        await audit(tx, { entity: 'SalesOrder', entityId: order.id, action: 'BACK_TO_PENDING_SUPPLY', userId: user.id, reason: `Despacho ${dispatch.number} cancelado sin material para volver a reservar` });
+      } else {
+        // A fully reserved order keeps its material; a partial authorisation
+        // releases what it had reserved.
+        await cancelOpenDispatches(tx, { dispatchIds: [id], reason, userId: user.id, keepReservations: order.status === 'CONFIRMED' });
+      }
     });
     return this.get(id, user);
   }

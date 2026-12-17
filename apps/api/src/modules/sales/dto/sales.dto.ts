@@ -177,9 +177,11 @@ export class QuoteLineDto {
   @Matches(DECIMAL_PATTERN, { message: `discountPercent ${DECIMAL_MESSAGE}` })
   discountPercent!: string;
 
-  // Sales VAT of the line (the screen preloads 19 %; editable, may be 0).
+  // Sales VAT of the line: fixed at 19 % (user, 17/12/2026). Optional; any
+  // other value is refused.
+  @IsOptional()
   @Matches(DECIMAL_PATTERN, { message: `taxRatePercent ${DECIMAL_MESSAGE}` })
-  taxRatePercent!: string;
+  taxRatePercent?: string;
 }
 
 export class SaveQuoteDto {

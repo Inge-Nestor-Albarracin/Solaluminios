@@ -1,4 +1,4 @@
-# Próxima tarea · 16/12/2026 · Integración y validación en campo
+# Próxima tarea · 17/12/2026 · Validación en campo
 
 Leer AGENTS.md, CLAUDE.md, docs/estado-proyecto.md y las entradas de
 partes 3 y 4 antes de «Pendiente» en docs/development-status.md.
@@ -6,10 +6,11 @@ Reglas en docs/ventas-por-medida.md; el plan de partes 3 y 4 es histórico.
 
 ## Integración
 
-Base d2b19d81. El commit de ventas-por-medida incluye las dos partes:
-no aplicar también el parche de la parte 3. Revisar rama, git status y
-git log antes de integrar. Si el parche ya se aplicó o main avanzó,
-comparar primero y conservar los cambios locales. No subir docs/serializado/.
+Hecha el 17/12/2026: partes 3 y 4, Excel operativo y pagos mixtos están en
+`main` (commit local; si no lo ves en `origin/main`, pide al usuario que haga
+push). Además: IVA de venta fijo en 19 %, «Ventas» primero en el inicio y
+reglas nuevas del Excel (solo referencias existentes, TECHO = burro 10,
+medidas especiales omitidas). No subir docs/serializado/.
 
 ## Antes de entregar
 

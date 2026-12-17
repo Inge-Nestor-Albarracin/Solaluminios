@@ -309,8 +309,11 @@ describe('Sales by length (e2e)', () => {
     const free = stock.reduce((sum, b) => sum + b.quantity - b.reservations.reduce((n, r) => n + r.quantity, 0), 0);
     const other = await piecesDispatch(free);
     await d.decide(0).expect(409);
-    await http().post(`${d.path}/cancel`).set(as('SALES')).send({ reason: 'Intento sin disponibilidad' }).expect(409);
+    // Cancelling is still possible: the order goes back to pending supply
+    // with nothing reserved, and the other order keeps its material.
+    await http().post(`${d.path}/cancel`).set(as('SALES')).send({ reason: 'Intento sin disponibilidad' }).expect(200);
     expect(await other.held()).toBe(free);
-    await d.confirm().expect(200);
+    expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: d.order.id } })).status).toBe('PENDING_SUPPLY');
+    expect(await prisma.stockReservation.count({ where: { salesOrderLine: { salesOrderId: d.order.id }, status: 'ACTIVE' } })).toBe(0);
   });
 });

@@ -46,13 +46,15 @@ describe('Order payments (e2e)', () => {
   };
   const yesterday = () => new Date(Date.parse(`${businessToday()}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
-  // Price 10.000 per unit (cost 8.000 + 25 %), no VAT: totals are round.
+  // Sales VAT is fixed at 19 % (17/12/2026): price 8.403,36 (cost 8.000 +
+  // 5,042 %) makes 1 unit = 10.000, 2 = 20.000 and 3 = 30.000 with VAT, so
+  // the amounts stay round.
   const order = async (quantity: number, paymentMethod: string, split: Record<string, unknown> = {}, status = 200) => {
     const quote = (
       await http()
         .post('/quotes')
         .set(as('SALES'))
-        .send({ customerId: ids.customer, lines: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'NATIONAL', quantity, discountPercent: '0', taxRatePercent: '0' }] })
+        .send({ customerId: ids.customer, lines: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'NATIONAL', quantity, discountPercent: '0', taxRatePercent: '19' }] })
         .expect(201)
     ).body as { id: string; total: string };
     const converted = await http().post(`/quotes/${quote.id}/convert`).set(as('SALES')).send({ operationKey: randomUUID(), paymentMethod, ...split }).expect(status);
@@ -89,7 +91,7 @@ describe('Order payments (e2e)', () => {
       })
       .expect(201);
     const confirmed = await http().post(`/purchases/${purchase.body.id}/confirm`).set(as('ADMIN')).expect(200);
-    await http().post('/sale-prices').set(as('ADMIN')).send({ purchaseId: purchase.body.id, purchaseLineId: confirmed.body.lines[0].id, markupPercent: '25', enabled: true }).expect(201);
+    await http().post('/sale-prices').set(as('ADMIN')).send({ purchaseId: purchase.body.id, purchaseLineId: confirmed.body.lines[0].id, markupPercent: '5.042', enabled: true }).expect(201);
   });
 
   afterAll(async () => {
@@ -117,18 +119,18 @@ describe('Order payments (e2e)', () => {
   });
 
   it('mixed contado accepts any split that adds up to the total and refuses one that does not', async () => {
-    const { body } = await order(10, 'CASH_TRANSFER', { cashAmount: '35000', transferAmount: '65000', transferEntityId: 'NEQUI' });
-    expect(Number(body.total)).toBe(100000);
+    const { body } = await order(3, 'CASH_TRANSFER', { cashAmount: '10500', transferAmount: '19500', transferEntityId: 'NEQUI' });
+    expect(Number(body.total)).toBe(30000);
     expect(body.paymentMethod).toBe('CASH_TRANSFER');
-    expect(amounts(body)).toEqual([['CASH', 35000], ['TRANSFER', 65000]]);
-    expect(body.paymentSummary).toMatchObject({ paid: '100000.00', balance: '0.00', complete: true });
+    expect(amounts(body)).toEqual([['CASH', 10500], ['TRANSFER', 19500]]);
+    expect(body.paymentSummary).toMatchObject({ paid: '30000.00', balance: '0.00', complete: true });
     expect(await prisma.salesOrder.count({ where: { quoteId: (await prisma.salesOrder.findUniqueOrThrow({ where: { id: body.id } })).quoteId } })).toBe(1);
 
-    const missing = await order(10, 'CASH_TRANSFER', { cashAmount: '35000', transferAmount: '60000', transferEntityId: 'NEQUI' }, 400);
+    const missing = await order(3, 'CASH_TRANSFER', { cashAmount: '10500', transferAmount: '14500', transferEntityId: 'NEQUI' }, 400);
     expect(missing.body.message).toMatch(/faltan \$5\.000/);
-    const over = await order(10, 'CASH_TRANSFER', { cashAmount: '35000', transferAmount: '70000', transferEntityId: 'NEQUI' }, 400);
+    const over = await order(3, 'CASH_TRANSFER', { cashAmount: '10500', transferAmount: '24500', transferEntityId: 'NEQUI' }, 400);
     expect(over.body.message).toMatch(/sobran \$5\.000/);
-    await order(10, 'CASH_TRANSFER', { cashAmount: '100000', transferEntityId: 'NEQUI' }, 400);
+    await order(3, 'CASH_TRANSFER', { cashAmount: '30000', transferEntityId: 'NEQUI' }, 400);
     expect(await prisma.salesOrder.findUnique({ where: { quoteId: missing.quoteId } })).toBeNull();
 
     // A contado amount is fixed; its medium, day and note can be corrected.
@@ -137,7 +139,7 @@ describe('Order payments (e2e)', () => {
     // Becoming a transfer requires its entity.
     await edit(body.id, cash.id, { medium: 'TRANSFER', note: 'Era transferencia' }).expect(400);
     const fixed = (await edit(body.id, cash.id, { medium: 'TRANSFER', transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS', note: 'Era transferencia' }).expect(200)).body as Order;
-    expect(amounts(fixed)).toEqual([['TRANSFER', 35000], ['TRANSFER', 65000]]);
+    expect(amounts(fixed)).toEqual([['TRANSFER', 10500], ['TRANSFER', 19500]]);
     expect(fixed.paymentSummary?.balance).toBe('0.00');
   });
 
@@ -262,7 +264,7 @@ describe('Order payments (e2e)', () => {
     const { body } = await order(1, 'MIXED', { paymentParts });
     expect(body.paymentSummary?.complete).toBe(true);
     expect(body.payments).toHaveLength(4);
-    expect(body.payments!.filter((p) => p.medium === 'TRANSFER').map((p) => p.transferEntity?.id).sort()).toEqual(['BANCOLOMBIA_DIANA_MUNOZ', 'CAJA_SOCIAL_SOLUALUMINOS']);
+    expect(body.payments!.filter((p) => p.medium === 'TRANSFER').map((p) => p.transferEntity?.id ?? '').sort((a, b) => a.localeCompare(b))).toEqual(['BANCOLOMBIA_DIANA_MUNOZ', 'CAJA_SOCIAL_SOLUALUMINOS']);
     await order(2, 'MIXED', { paymentParts }, 400);
     const partial = await order(2, 'PARTIAL', { paymentParts });
     expect(Number(partial.body.paymentSummary?.balance)).toBe(10000);
@@ -283,15 +285,15 @@ describe('Order payments (e2e)', () => {
     await add(body.id, { ...input, additionalParts: [transfer] }).expect(409);
   });
 
-  it('stores where each transfer was received: 65.000 to Caja Social Aduvidrios, not the order total', async () => {
+  it('stores where each transfer was received: 19.500 to Caja Social Aduvidrios, not the order total', async () => {
     const list = (await http().get('/transfer-entities').set(as('SALES')).expect(200)).body as { id: string; name: string }[];
     expect(list).toEqual(expect.arrayContaining([{ id: 'NEQUI', name: 'Nequi' }, { id: 'CAJA_SOCIAL_ADUVIDRIOS', name: 'Caja Social Aduvidrios' }]));
     await http().get('/transfer-entities').set(as('WAREHOUSE')).expect(403);
 
-    const { body } = await order(10, 'CASH_TRANSFER', { cashAmount: '35000', transferAmount: '65000', transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS' });
+    const { body } = await order(3, 'CASH_TRANSFER', { cashAmount: '10500', transferAmount: '19500', transferEntityId: 'CAJA_SOCIAL_ADUVIDRIOS' });
     expect(body.payments!.map((p) => [p.medium, Number(p.amount), p.transferEntity?.id ?? null])).toEqual([
-      ['CASH', 35000, null],
-      ['TRANSFER', 65000, 'CAJA_SOCIAL_ADUVIDRIOS'],
+      ['CASH', 10500, null],
+      ['TRANSFER', 19500, 'CAJA_SOCIAL_ADUVIDRIOS'],
     ]);
     // What a future report reads: amount per entity, never the order total.
     const perEntity = await prisma.salesOrderPayment.groupBy({
@@ -299,11 +301,11 @@ describe('Order payments (e2e)', () => {
       where: { salesOrderId: body.id, medium: 'TRANSFER' },
       _sum: { amount: true },
     });
-    expect(perEntity.map((row) => [row.transferEntityId, Number(row._sum.amount)])).toEqual([['CAJA_SOCIAL_ADUVIDRIOS', 65000]]);
+    expect(perEntity.map((row) => [row.transferEntityId, Number(row._sum.amount)])).toEqual([['CAJA_SOCIAL_ADUVIDRIOS', 19500]]);
 
     // The entity is required, must be one of the list and never goes with cash.
     expect((await order(1, 'TRANSFER', {}, 400)).body.message).toMatch(/dónde se recibió/);
-    await order(10, 'CASH_TRANSFER', { cashAmount: '35000', transferAmount: '65000' }, 400);
+    await order(3, 'CASH_TRANSFER', { cashAmount: '10500', transferAmount: '19500' }, 400);
     await order(1, 'TRANSFER', { transferEntityId: 'BANCOLOMBIA' }, 400);
     await order(1, 'CASH', { transferEntityId: 'NEQUI' }, 400);
   });

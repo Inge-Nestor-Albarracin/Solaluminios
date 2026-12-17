@@ -25,6 +25,8 @@ export const SELLER_LINE_DISCOUNT_LIMIT = new Decimal(3);
 // shorter pieces: each piece costs the whole profile's price in proportion
 // to its length, rounded to cents. null/undefined = the whole profile.
 export const PROFILE_LENGTH_M = new Decimal(6);
+// Sales VAT: fixed at 19 % (user, 17/12/2026); the seller cannot change it.
+export const SALE_VAT_PERCENT = new Decimal(19);
 // Minimum length of a piece by kind of sale: 3 m in Detal, 1 m in
 // Ventanería; Retal (pieces found loose) takes any length.
 export const MIN_PIECE_LENGTH_M = { RETAIL: new Decimal(3), WINDOWS: new Decimal(1), OFFCUT: new Decimal('0.01') } as const;

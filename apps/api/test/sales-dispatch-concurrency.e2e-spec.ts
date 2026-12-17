@@ -37,7 +37,7 @@ describe('Sales and dispatch races repeated 20 times (e2e)', () => {
     const quote = await http()
       .post('/quotes')
       .set(H.SALES)
-      .send({ customerId: ids.customer, paymentMethod: 'CASH', lines: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'NATIONAL', quantity, discountPercent: '0', taxRatePercent: '0' }] })
+      .send({ customerId: ids.customer, paymentMethod: 'CASH', lines: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'NATIONAL', quantity, discountPercent: '0', taxRatePercent: '19' }] })
       .expect(201);
     const converted = await http().post(`/quotes/${quote.body.id}/convert`).set(H.SALES).send({ operationKey: randomUUID() }).expect(200);
     return converted.body as { id: string; lines: { id: string }[] };
@@ -153,7 +153,7 @@ describe('Sales and dispatch races repeated 20 times (e2e)', () => {
       const quote = await http()
         .post('/quotes')
         .set(H.SALES)
-        .send({ customerId: ids.customer, paymentMethod: 'CASH', lines: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'NATIONAL', quantity: 1, discountPercent: '0', taxRatePercent: '0' }] })
+        .send({ customerId: ids.customer, paymentMethod: 'CASH', lines: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'NATIONAL', quantity: 1, discountPercent: '0', taxRatePercent: '19' }] })
         .expect(201);
       const results = await Promise.all([1, 2].map(() => http().post(`/quotes/${quote.body.id}/convert`).set(H.SALES).send({ operationKey: randomUUID() })));
       outcomes.push(`${sorted(results)}:${await prisma.salesOrder.count({ where: { quoteId: quote.body.id } })}`);
