@@ -6539,3 +6539,36 @@ Decisiones del usuario:
   `accessories-sales`.
 
 **Sin migración nueva.**
+
+
+## Despachos: un solo paquete o un solo lugar cuando alcanza (17/12/2026)
+
+Reporte de Gabi, con video, sobre la orden OV-000007: una orden de 6 perfiles
+de 1101 NP pidió 3 sueltos de la bodega (paquete …00047) y 3 del almacén
+(paquete …00004), aunque el paquete del almacén tenía los 6.
+
+**Causa, comprobada en producción:** la reserva tomaba los sueltos por fecha
+de apertura. El paquete …00047 se abrió el 14/12 y el …00004 el 16/12, así
+que se usaba primero el de 3, sin mirar si otro alcanzaba solo ni dónde
+estaba.
+
+**Regla nueva:** `chooseBundles` en `sales/reservations.service.ts`, que usa
+`plan()` (confirmar la orden y crear el despacho).
+- **Se mantiene** el orden sueltos → cerrados → sin chip.
+- **Dentro de cada grupo:**
+  - si un solo paquete cubre lo que falta, se usa ese: el más antiguo que
+    alcance, prefiriendo un lugar ya usado;
+  - si ninguno alcanza, se completa lugar por lugar: primero los lugares ya
+    usados, luego el que tiene más libre, empezando por los paquetes más
+    grandes.
+- **No cambia** el reacomodo durante el despacho (`rebalance`), que conserva
+  las reservas que ya tiene el renglón.
+
+**Pruebas:**
+- `sales/reservations.spec.ts` (4) y `test/reservation-choice.e2e-spec.ts`
+  (4: caso del video, 9 = 6 + 3, el más antiguo que alcanza y el faltante);
+- suite e2e completa 367/367 antes de la prueba nueva;
+- unitarias y lint al día.
+
+**Sin migración nueva.**
+

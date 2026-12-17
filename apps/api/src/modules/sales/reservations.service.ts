@@ -67,6 +67,57 @@ export const USE_ORDER: Prisma.BundleOrderByWithRelationInput[] = [
   { id: 'asc' },
 ];
 
+// A bundle that can give stock, in USE_ORDER, with what is free on it.
+export interface UseCandidate {
+  id: string;
+  free: number;
+  locationId: string;
+  // 0 = loose with chip (opened), 1 = closed with chip, 2 = without chip.
+  tier: 0 | 1 | 2;
+}
+
+export const useTier = (bundle: { openedAt: Date | null; chipless: boolean }): UseCandidate['tier'] => (bundle.chipless ? 2 : bundle.openedAt ? 0 : 1);
+
+// Which bundles give `quantity` (user, 17/12/2026: «coja los seis que
+// quedan ahí»). The tiers keep their order (loose → closed → without chip);
+// inside a tier:
+// - one bundle that covers what is missing by itself is used alone (the
+//   oldest in USE_ORDER, preferring a place already used);
+// - otherwise the stock is completed place by place (places already used,
+//   then the one with more free), its biggest bundles first, so the warehouse
+//   goes to fewer places and splits fewer bundles.
+export function chooseBundles(candidates: UseCandidate[], quantity: number): Allocation[] {
+  const allocations: Allocation[] = [];
+  const used = new Set<string>();
+  let remaining = quantity;
+  for (const tier of [0, 1, 2] as const) {
+    if (remaining <= 0) break;
+    const list = candidates.filter((c) => c.tier === tier && c.free > 0);
+    const covering = list.filter((c) => c.free >= remaining);
+    const single = covering.find((c) => used.has(c.locationId)) ?? covering[0];
+    if (single) {
+      allocations.push({ bundleId: single.id, quantity: remaining });
+      used.add(single.locationId);
+      remaining = 0;
+      break;
+    }
+    const places = [...new Set(list.map((c) => c.locationId))];
+    const freeIn = (place: string) => list.filter((c) => c.locationId === place).reduce((sum, c) => sum + c.free, 0);
+    places.sort((a, b) => Number(used.has(b)) - Number(used.has(a)) || freeIn(b) - freeIn(a));
+    for (const place of places) {
+      const here = list.filter((c) => c.locationId === place).sort((a, b) => b.free - a.free);
+      for (const bundle of here) {
+        if (remaining <= 0) break;
+        const use = Math.min(bundle.free, remaining);
+        allocations.push({ bundleId: bundle.id, quantity: use });
+        used.add(place);
+        remaining -= use;
+      }
+    }
+  }
+  return allocations;
+}
+
 // Reservations of bundles for sales order lines.
 //
 // Physical stock and commitments are kept apart: a reservation never changes
@@ -100,7 +151,8 @@ export class ReservationsService {
     return new Map(groups.map((group) => [group.bundleId, group._sum.quantity ?? 0]));
   }
 
-  // Plan over locked candidates in USE_ORDER (loose first). `taken` holds
+  // Plan over locked candidates (chooseBundles: loose first, one bundle or
+  // one place when possible). `taken` holds
   // quantities planned in the same transaction for other lines. `locked`
   // limits the plan to the bundles the caller locked: one that became
   // eligible after the lock (new entry, transfer, classification) is not
@@ -115,23 +167,20 @@ export class ReservationsService {
   ): Promise<{ allocations: Allocation[]; shortage: number; available: number }> {
     const bundles = await tx.bundle.findMany({
       where: { ...eligibleWhere(requirement, locationIds), ...(locked ? { id: { in: [...locked] } } : {}) },
-      select: { id: true, quantity: true },
+      select: { id: true, quantity: true, openedAt: true, chipless: true, inventoryLocationId: true },
       orderBy: USE_ORDER,
     });
     const reserved = await this.reservedByBundle(tx, bundles.map((bundle) => bundle.id));
-    const allocations: Allocation[] = [];
-    let remaining = quantity;
-    let available = 0;
-    for (const bundle of bundles) {
-      const free = bundle.quantity - (reserved.get(bundle.id) ?? 0) - (taken.get(bundle.id) ?? 0);
-      if (free <= 0) continue;
-      available += free;
-      if (remaining === 0) continue;
-      const use = Math.min(free, remaining);
-      allocations.push({ bundleId: bundle.id, quantity: use });
-      remaining -= use;
-    }
-    return { allocations, shortage: remaining, available };
+    const candidates = bundles.map((bundle) => ({
+      id: bundle.id,
+      free: bundle.quantity - (reserved.get(bundle.id) ?? 0) - (taken.get(bundle.id) ?? 0),
+      locationId: bundle.inventoryLocationId,
+      tier: useTier(bundle),
+    }));
+    const available = candidates.reduce((sum, c) => sum + Math.max(0, c.free), 0);
+    const allocations = chooseBundles(candidates, quantity);
+    const planned = allocations.reduce((sum, a) => sum + a.quantity, 0);
+    return { allocations, shortage: quantity - planned, available };
   }
 
   // Availability summary by provenance for quoting and order screens
