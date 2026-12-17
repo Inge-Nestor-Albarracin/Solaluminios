@@ -28,6 +28,11 @@ export class ChiplessRowDto {
   @IsString()
   @MaxLength(50)
   aisleId?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  rackNumber?: number;
 }
 
 export class SaveChiplessDto {

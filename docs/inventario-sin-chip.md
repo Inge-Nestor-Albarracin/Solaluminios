@@ -24,7 +24,32 @@ chip.
 - Se espera que el material sin chip dure unos 8 días, mientras se marcan los
   chips.
 
-## Cómo funciona
+## Excel operativo de Solaluminios (16/12/2026)
+
+En Administración → Inventario sin chip, usa el mismo libro dos veces,
+**una vez por destino**, solo si el stock contado todavía no tiene chip:
+
+1. Elige la bodega y revisa BODEGA PRINCIPAL. P10B1-173BM significa
+   pasillo 10, burro 1, referencia 173, acabado BM. Comprueba el burro
+   antes de guardar. No se crea un burro inexistente.
+2. Elige el almacén: se leen juntas ALMACEN IMPORTADO y ALMACEN VITRAL.
+   Sus filas se conservan por separado con nombre de hoja y número de
+   fila. El almacén no usa pasillos ni burros.
+
+Origen China para las tres hojas. Se usa REFERENCIA (B) y STOCK (G)
+guardado por Excel; recalcular y guardar antes de subir. No sumar entradas
+ni restar salidas otra vez. Cada negativo cuenta como cero, sin compensar
+otros saldos. Ceros y negativos se omiten. La carga suma, no sincroniza
+ni borra existencias anteriores. Máximo 500 filas por destino; si supera
+el límite, dividir sin repetir filas. La revisión no guarda datos.
+
+Usar «Solo filas con problemas» para verificar TECHO, ubicaciones faltantes,
+medidas como 4,80 o 5,20, CURVO y códigos fuera del catálogo. Corregir
+o quitar; nunca registrar una longitud especial como una tira estándar
+sin verificar. Se reconocen BM, BP, NP, CH, CR (crudo) y BR (brillo).
+Se busca el código SLU completo antes de probar sin ese prefijo.
+
+## Cómo funciona con la plantilla anterior
 
 1. **Administración → Inventario sin chip**:
    - se elige la bodega y, si se quiere, el pasillo para las filas sin

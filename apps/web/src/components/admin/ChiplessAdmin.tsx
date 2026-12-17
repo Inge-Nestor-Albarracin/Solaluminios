@@ -15,7 +15,7 @@ import { Field, Notice } from '../ui'
 // inventory, AFTER what has a chip, and prepared by quantity. «Venta sin
 // inventario» was retired for this (16/12/2026).
 
-type ChiplessField = 'reference' | 'finish' | 'origin' | 'quantity' | 'aisle'
+type ChiplessField = 'reference' | 'finish' | 'origin' | 'quantity' | 'aisle' | 'rack'
 
 interface Issue {
   field: ChiplessField
@@ -33,10 +33,13 @@ interface Option {
 
 interface PreviewRow {
   rowNumber: number
+  sheetName?: string
+  originalCode?: string
   referenceText: string
   colorText: string
   origin: MaterialOrigin | null
   quantity: number | null
+  rackNumber?: number | null
   aisleId: string | null
   reference: Option | null
   finish: Option | null
@@ -47,7 +50,7 @@ interface Preview {
   location: { id: string; name: string; retail: boolean }
   rows: PreviewRow[]
   catalog: { references: Option[]; finishes: Option[] }
-  aisles: { id: string; number: number; label: string }[]
+  aisles: { id: string; number: number; label: string; racks: number[] }[]
   // Profiles already without chip here, by «referenceId|finishId|origin».
   existing: Record<string, number>
   notices: string[]
@@ -55,6 +58,8 @@ interface Preview {
 
 interface Row {
   rowNumber: number
+  sheetName?: string
+  originalCode?: string
   referenceText: string
   colorText: string
   referenceId: string
@@ -63,19 +68,22 @@ interface Row {
   quantity: string
   // '' = the aisle chosen above.
   aisleId: string
+  rack: string
   issues: Issue[]
 }
 
 const optionLabel = (option: Option) => `${option.code}${option.description ? ` · ${option.description}` : ''}`
 
-const FIELD_KEY: Record<ChiplessField, keyof Row> = { reference: 'referenceId', finish: 'finishId', origin: 'origin', quantity: 'quantity', aisle: 'aisleId' }
+const FIELD_KEY: Record<ChiplessField, keyof Row> = { reference: 'referenceId', finish: 'finishId', origin: 'origin', quantity: 'quantity', aisle: 'aisleId', rack: 'rack' }
 
-const withValue = (row: Row, field: ChiplessField, value: string): Row => ({ ...row, [FIELD_KEY[field]]: value, issues: row.issues.filter((issue) => issue.field !== field) })
+const withValue = (row: Row, field: ChiplessField, value: string): Row => ({ ...row, ...(field === 'aisle' ? { rack: '' } : {}), [FIELD_KEY[field]]: value, issues: row.issues.filter((issue) => issue.field !== field) })
 
 export function ChiplessAdmin() {
   const { request } = useSession()
   const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
   const [file, setFile] = useState<File | null>(null)
+  const [page, setPage] = useState(0)
+  const [onlyProblems, setOnlyProblems] = useState(false)
   const [reading, setReading] = useState(false)
   const [readError, setReadError] = useState<string | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -103,12 +111,17 @@ export function ChiplessAdmin() {
     try {
       const { data } = await request<Preview>('/inventory/chipless/preview', { method: 'POST', body: form })
       setPreview(data)
+      setPage(0)
+      setOnlyProblems(false)
       setRows(
         data.rows.map((row) => ({
           rowNumber: row.rowNumber,
+          sheetName: row.sheetName,
+          originalCode: row.originalCode,
+          rack: row.rackNumber?.toString() ?? '',
           referenceText: row.referenceText,
           colorText: row.colorText,
-          referenceId: row.reference?.id ?? '',
+          referenceId: row.issues.some((i) => i.field === 'reference' && i.blocking) ? '' : row.reference?.id ?? '',
           finishId: row.finish?.id ?? '',
           origin: row.origin ?? '',
           quantity: row.quantity === null ? '' : String(row.quantity),
@@ -137,6 +150,8 @@ export function ChiplessAdmin() {
     )
 
   const retail = preview?.location.retail ?? false
+  const report = Boolean(preview?.rows[0]?.sheetName)
+  const racksOf = (row: Row) => preview?.aisles.find((a) => a.id === (row.aisleId || location.aisleId))?.racks ?? []
   const problemsOf = (row: Row) => {
     const problems = row.issues.filter((issue) => issue.blocking).map((issue) => issue.message)
     const pending = (field: ChiplessField) => row.issues.some((issue) => issue.blocking && issue.field === field)
@@ -144,12 +159,16 @@ export function ChiplessAdmin() {
     if (!row.finishId && !pending('finish')) problems.push('Elige el color')
     if (!row.origin && !pending('origin')) problems.push('Elige el origen')
     const quantity = Number(row.quantity)
-    if (!pending('quantity') && (!Number.isInteger(quantity) || quantity < 1)) problems.push('Perfiles: un número entero mayor que 0')
+    if (!pending('quantity') && (!Number.isInteger(quantity) || quantity < 1 || quantity > 1_000_000)) problems.push('Perfiles: un entero de 1 a 1.000.000')
     if (!retail && !row.aisleId && !location.aisleId && !pending('aisle')) problems.push('Elige el pasillo (o el pasillo para filas sin pasillo)')
+    if (report && !retail && !pending('rack') && (!row.rack || !racksOf(row).includes(Number(row.rack)))) problems.push('Elige el burro del pasillo')
     return problems
   }
   const problems = rows.map(problemsOf)
   const withProblems = problems.filter((list) => list.length > 0).length
+  const indexes = rows.map((_, index) => index).filter((index) => !onlyProblems || problems[index].length > 0)
+  const pages = Math.max(1, Math.ceil(indexes.length / 25))
+  const currentPage = Math.min(page, pages - 1)
   const needsNational = rows.some((row) => row.origin === 'NATIONAL')
   const profiles = rows.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
   const missing = [needsNational && !nationalSupplierId && 'el proveedor del material nacional', withProblems > 0 && `corregir o quitar ${withProblems} ${withProblems === 1 ? 'fila' : 'filas'}`].filter(Boolean)
@@ -170,6 +189,7 @@ export function ChiplessAdmin() {
             finishId: row.finishId,
             origin: row.origin,
             quantity: Number(row.quantity),
+            ...(report && !retail ? { rackNumber: Number(row.rack) } : {}),
             ...(retail ? {} : { aisleId: row.aisleId || location.aisleId }),
           })),
         },
@@ -197,8 +217,10 @@ export function ChiplessAdmin() {
         {saved ? <Notice kind="success">{saved}</Notice> : null}
         <ol className="import-steps">
           <li>
-            <strong>Descarga la plantilla</strong> y llénala: REF, COLOR, ORIGEN (China o Nacional), PERFILES y PASILLO (en blanco, el
-            pasillo que elijas abajo).
+            <strong>Usa el Excel de inventario</strong> con REFERENCIA (B) y STOCK (G). En bodega se lee BODEGA PRINCIPAL;
+            en almacén se juntan ALMACEN IMPORTADO y ALMACEN VITRAL. Carga cada destino por separado.
+            El origen es China. Los saldos negativos y en cero no suman. Guarda el Excel con las fórmulas actualizadas.
+            También puedes usar la plantilla anterior con origen por fila.
             <div className="actions">
               <DownloadButton path="/inventory/chipless/template" fallbackName="plantilla-inventario-sin-chip.xlsx" label="Descargar plantilla" busyLabel="Preparando plantilla…" />
             </div>
@@ -248,6 +270,14 @@ export function ChiplessAdmin() {
           </button>
         ) : null}
       </div>
+      <div className="actions">
+        <button type="button" className="text-button" onClick={() => { setPage(0); setOnlyProblems(!onlyProblems) }}>
+          {onlyProblems ? 'Mostrar todas' : 'Solo filas con problemas'}
+        </button>
+        <button type="button" className="text-button" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Anterior</button>
+        <span>Página {currentPage + 1} de {pages}</span>
+        <button type="button" className="text-button" disabled={currentPage + 1 >= pages} onClick={() => setPage(currentPage + 1)}>Siguiente</button>
+      </div>
       <div className="table-wrap">
         <table className="import-table">
           <thead>
@@ -258,14 +288,15 @@ export function ChiplessAdmin() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => {
+            {indexes.slice(currentPage * 25, currentPage * 25 + 25).map((index) => {
+              const row = rows[index]
               const rowProblems = problems[index]
               const warnings = row.issues.filter((issue) => !issue.blocking)
               const fixes = row.issues.filter((issue) => issue.suggestion !== undefined)
               const already = preview.existing[`${row.referenceId}|${row.finishId}|${row.origin}`] ?? 0
               return (
-                <tr key={row.rowNumber} className={rowProblems.length > 0 ? 'import-bad' : undefined}>
-                  <td data-label="Fila">{row.rowNumber}</td>
+                <tr key={`${row.sheetName}:${row.rowNumber}`} className={rowProblems.length > 0 ? 'import-bad' : undefined}>
+                  <td data-label="Fila">{row.sheetName} {row.rowNumber}{row.originalCode && <div>{row.originalCode}</div>}</td>
                   <td data-label="Referencia">
                     <select value={row.referenceId} onChange={(e) => setRow(index, 'reference', e.target.value)} aria-label={`Referencia de la fila ${row.rowNumber}`}>
                       <option value="">«{row.referenceText || 'sin REF'}» — elige…</option>
@@ -279,11 +310,11 @@ export function ChiplessAdmin() {
                     </select>
                   </td>
                   <td data-label="Origen">
-                    <select value={row.origin} onChange={(e) => setRow(index, 'origin', e.target.value)} aria-label={`Origen de la fila ${row.rowNumber}`}>
+                    {report ? ORIGIN_LABEL.CHINA : <select value={row.origin} onChange={(e) => setRow(index, 'origin', e.target.value)} aria-label={`Origen de la fila ${row.rowNumber}`}>
                       <option value="">Elige…</option>
                       <option value="CHINA">{ORIGIN_LABEL.CHINA}</option>
                       <option value="NATIONAL">{ORIGIN_LABEL.NATIONAL}</option>
-                    </select>
+                    </select>}
                   </td>
                   <td className="num" data-label="Perfiles">
                     <input inputMode="numeric" value={row.quantity} onChange={(e) => setRow(index, 'quantity', e.target.value)} aria-label={`Perfiles de la fila ${row.rowNumber}`} />
@@ -294,6 +325,12 @@ export function ChiplessAdmin() {
                         <option value="">{location.aisleId ? `${preview.aisles.find((a) => a.id === location.aisleId)?.label ?? 'El elegido'} (general)` : 'Elige…'}</option>
                         {preview.aisles.map((aisle) => <option key={aisle.id} value={aisle.id}>{aisle.label}</option>)}
                       </select>
+                      {report && (
+                        <select value={row.rack} aria-label={`Burro de la fila ${row.rowNumber}`} onChange={(e) => setRow(index, 'rack', e.target.value)}>
+                          <option value="">Elige burro…</option>
+                          {racksOf(row).map((n) => <option key={n} value={n}>{n === 0 ? 'Por ubicar' : `Burro ${n}`}</option>)}
+                        </select>
+                      )}
                     </td>
                   )}
                   <td className="num" data-label="Ya sin chip aquí">

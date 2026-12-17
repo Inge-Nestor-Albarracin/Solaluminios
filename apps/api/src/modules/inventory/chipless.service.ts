@@ -13,6 +13,8 @@ import type { SaveChiplessDto } from './dto/chipless.dto.js';
 // Profile references (accessories have their own flows).
 const PROFILE_REFERENCE: Prisma.ReferenceWhereInput = { OR: [{ familyId: null }, { family: { kind: { not: 'ACCESSORY' } } }] };
 
+const aliases: Record<string, string> = { CR: 'CRUDO', BR: 'BRILLO', NP: 'NEGRO', CH: 'CHAMPAGNE', BP: 'BLANCO', BM: 'MATE' };
+
 const item = (entry: CatalogOption): CatalogOption => ({ id: entry.id, code: entry.code, description: entry.description });
 const label = (entry: CatalogOption) => `${entry.code}${entry.description ? ` · ${entry.description}` : ''}`;
 
@@ -48,13 +50,13 @@ export class ChiplessService {
     const location = await this.prisma.inventoryLocation.findUnique({ where: { id: inventoryLocationId }, select: { id: true, name: true, type: true, active: true } });
     if (!location) throw new NotFoundException('La bodega no existe');
     if (location.type === 'ACCESSORY_WAREHOUSE') throw new BadRequestException(`${location.name} es una bodega de accesorios`);
-    const parsed = await readChiplessWorkbook(file.buffer);
+    const parsed = await readChiplessWorkbook(file.buffer, location.type === 'RETAIL_STORE');
     if (parsed.rows.length === 0) throw new BadRequestException({ statusCode: 400, message: parsed.errors[0] ?? 'No se pudo leer el Excel', issues: parsed.errors });
 
     const [references, finishes, aisles, existing] = await Promise.all([
       this.prisma.reference.findMany({ select: { id: true, code: true, description: true, active: true, family: { select: { kind: true } } }, orderBy: { code: 'asc' } }),
       this.prisma.finish.findMany({ select: { id: true, code: true, description: true, epcCode: true, active: true }, orderBy: { code: 'asc' } }),
-      this.prisma.aisle.findMany({ where: { inventoryLocationId, active: true }, select: { id: true, number: true }, orderBy: { number: 'asc' } }),
+      this.prisma.aisle.findMany({ where: { inventoryLocationId, active: true }, select: { id: true, number: true, racks: { where: { active: true }, select: { number: true }, orderBy: { number: 'asc' } } }, orderBy: { number: 'asc' } }),
       this.prisma.bundle.findMany({
         where: { inventoryLocationId, chipless: true, quantity: { gt: 0 } },
         select: { referenceId: true, finishId: true, quantity: true, lot: { select: { origin: true } } },
@@ -85,7 +87,10 @@ export class ChiplessService {
           if (!found.active) result.issues.push({ field: 'reference', message: `La referencia ${found.code} está inactiva`, blocking: false });
         } else {
           const group = unknown(unknownReferences, row.referenceText, row.rowNumber, referenceOptions);
-          const best = group.suggestions.find((o) => o.id === group.suggested);
+          // Never bulk-accept a special length or ambiguous reference.
+          const best = row.issues.some((issue) => issue.field === 'reference' && issue.blocking)
+            ? undefined
+            : group.suggestions.find((o) => o.id === group.suggested);
           result.issues.push({
             field: 'reference',
             message: found ? `${found.code} es un accesorio: no va en el inventario de perfiles` : `La referencia «${row.referenceText}» no está en el catálogo`,
@@ -95,11 +100,13 @@ export class ChiplessService {
         }
       }
       if (row.colorText) {
-        const chipCode = colorChipCode(row.colorText);
+        const alias = row.sheetName ? aliases[row.colorText] : undefined;
+        const chipCode = colorChipCode(alias ?? row.colorText);
         const key = colorKey(row.colorText);
         const found =
+          finishes.find((f) => colorKey(f.code) === key) ??
           (chipCode ? finishes.find((f) => f.epcCode === chipCode) : undefined) ??
-          finishes.find((f) => colorKey(f.code) === key || (f.description !== null && colorKey(f.description) === key));
+          finishes.find((f) => colorKey(f.code) === alias || (f.description !== null && [key, alias].includes(colorKey(f.description))));
         if (found) result.finish = item(found);
         else {
           const group = unknown(unknownColors, row.colorText, row.rowNumber, finishOptions);
@@ -114,8 +121,12 @@ export class ChiplessService {
       }
       if (row.aisleNumber !== null) {
         const aisle = aisles.find((a) => a.number === row.aisleNumber);
-        if (aisle) result.aisleId = aisle.id;
-        else result.issues.push({ field: 'aisle', message: `${location.name} no tiene el pasillo ${row.aisleNumber}`, blocking: true });
+        if (aisle) {
+          result.aisleId = aisle.id;
+          if (row.rackNumber != null && !aisle.racks.some((rack) => rack.number === row.rackNumber)) {
+            result.issues.push({ field: 'rack', message: `El burro ${row.rackNumber} no está activo en el pasillo ${aisle.number}`, blocking: true });
+          }
+        } else result.issues.push({ field: 'aisle', message: `${location.name} no tiene el pasillo ${row.aisleNumber}`, blocking: true });
       }
       return result;
     });
@@ -133,7 +144,7 @@ export class ChiplessService {
       unknownReferences: [...unknownReferences.values()],
       unknownColors: [...unknownColors.values()],
       catalog: { references: referenceOptions, finishes: finishOptions },
-      aisles: aisles.map((a) => ({ id: a.id, number: a.number, label: aisleLabel(a.number) })),
+      aisles: aisles.map((a) => ({ id: a.id, number: a.number, label: aisleLabel(a.number), racks: a.racks.map((rack) => rack.number) })),
       existing: already,
       notices: parsed.errors,
     };
@@ -169,7 +180,7 @@ export class ChiplessService {
             if (!reference) throw new NotFoundException(`Renglón ${n}: la referencia no existe`);
             if (reference.family?.kind === 'ACCESSORY') throw new BadRequestException(`Renglón ${n}: la referencia es un accesorio`);
             if (!(await tx.finish.findUnique({ where: { id: row.finishId }, select: { id: true } }))) throw new NotFoundException(`Renglón ${n}: el color no existe`);
-            const rackId = retail ? null : await this.rackOf(tx, row.aisleId, location.id, n);
+            const rackId = retail ? null : await this.rackOf(tx, row.aisleId, location.id, n, row.rackNumber);
             const provenance = await this.lots.resolveEntryProvenance(tx, row.origin as MaterialOrigin, row.origin === 'NATIONAL' ? dto.nationalSupplierId : undefined);
             const lot = await this.lots.findOrCreateEntryLot(tx, { entryKey: `chipless:${dto.operationKey}`, ...provenance, referenceId: row.referenceId, finishId: row.finishId }, user.id);
             const bundle = await tx.bundle.create({
@@ -238,10 +249,15 @@ export class ChiplessService {
     }
   }
 
-  private async rackOf(tx: Tx, aisleId: string | undefined, inventoryLocationId: string, n: number) {
+  private async rackOf(tx: Tx, aisleId: string | undefined, inventoryLocationId: string, n: number, rackNumber?: number) {
     if (!aisleId) throw new BadRequestException(`Renglón ${n}: elige el pasillo`);
     const aisle = await tx.aisle.findUnique({ where: { id: aisleId }, select: { inventoryLocationId: true, active: true } });
     if (!aisle || aisle.inventoryLocationId !== inventoryLocationId || !aisle.active) throw new BadRequestException(`Renglón ${n}: el pasillo no es de esta bodega`);
+    if (rackNumber != null) {
+      const rack = await tx.rack.findUnique({ where: { aisleId_number: { aisleId, number: rackNumber } }, select: { id: true, active: true } });
+      if (!rack?.active) throw new BadRequestException(`Renglón ${n}: el burro no existe o está inactivo en el pasillo elegido`);
+      return rack.id;
+    }
     return aisleRack(tx, aisleId);
   }
 }

@@ -16,7 +16,7 @@ export const CHIPLESS_COLUMNS = [
   { title: 'PASILLO', width: 12, note: 'Número del pasillo. En blanco: el pasillo que elijas al subir el archivo.' },
 ] as const;
 
-export type ChiplessField = 'reference' | 'finish' | 'origin' | 'quantity' | 'aisle';
+export type ChiplessField = 'reference' | 'finish' | 'origin' | 'quantity' | 'aisle' | 'rack';
 
 export interface ChiplessIssue {
   field: ChiplessField;
@@ -28,6 +28,9 @@ export interface ChiplessIssue {
 
 export interface ChiplessRow {
   rowNumber: number;
+  sheetName?: string;
+  originalCode?: string;
+  rackNumber?: number | null;
   referenceText: string;
   colorText: string;
   originText: string;
@@ -109,13 +112,78 @@ export function parseChiplessRows(rows: Cell[][]): { rows: ChiplessRow[]; errors
   return { rows: parsed, errors };
 }
 
-// The first sheet that has the table.
-export async function readChiplessWorkbook(buffer: Buffer): Promise<{ rows: ChiplessRow[]; errors: string[] }> {
+const warehouseName = 'BODEGAPRINCIPAL';
+const retailNames = ['ALMACENIMPORTADO', 'ALMACENVITRAL'];
+const keyOf = (value: string) => titleKey({ value, percent: false });
+
+// The movement tables to the right repeat REFERENCIA. Never read them.
+function inventorySnapshot(sheets: ExcelJS.Worksheet[], retail: boolean) {
+  const rows: ChiplessRow[] = [];
+  const errors: string[] = [];
+  const fail = (message: string) => ({ rows: [], errors: [message] });
+  for (const sheet of sheets) {
+    let header = 0;
+    for (let i = 1; i <= Math.min(30, sheet.rowCount); i++) {
+      const row = sheet.getRow(i);
+      if (keyOf(row.getCell(2).text) === 'REFERENCIA' && keyOf(row.getCell(7).text) === 'STOCK') {
+        header = i;
+        break;
+      }
+    }
+    if (!header) return fail(`En ${sheet.name} se espera REFERENCIA en B y STOCK en G.`);
+    let zero = 0;
+    let negative = 0;
+    const start = rows.length;
+    sheet.eachRow((row, rowNumber) => {
+      if (rowNumber <= header) return;
+      const originalCode = String(cellValue(row.getCell(2).value) ?? '').trim();
+      const description = cellValue(row.getCell(3).value);
+      const stockCell = row.getCell(7);
+      // ExcelJS omits a cached zero from .value but retains it in .result.
+      const value = cellValue(stockCell.result ?? stockCell.value);
+      if (/^TOTAL(?:ES)?(?:\s|$)/i.test(originalCode)) return;
+      if (!description && value === null && !stockCell.formula && !/^(?:P\d+(?:B\d+|TECHO)-|[A-Z0-9]+(?:BM|NP|BP|CR|CH|BR)$)/i.test(originalCode)) return;
+      const stock = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : null;
+      if (stock !== null && stock < 0) { negative++; return; }
+      if (stock === 0) { zero++; return; }
+      if (rows.length > MAX_CHIPLESS_ROWS) return;
+      const issues: ChiplessIssue[] = [];
+      const code = originalCode.toUpperCase().replace(/\s+/g, '');
+      const location = /^P(\d+)(?:B(\d+)|TECHO)-/.exec(code);
+      const material = code.slice(location?.[0].length ?? 0);
+      const parts = /^([A-Z0-9]+?)(BM|BP|NP|CH|CR|BR|MADERA|NOGALOSCURO|ROBLETEXT|CHL)(\d+[.,]\d+|CURVO)?$/.exec(material);
+      if (!parts || parts[3]) issues.push({ field: 'reference', blocking: true, message: 'Código o medida especial: confirma la referencia o quita la fila.' });
+      if (!retail && !location?.[2]) issues.push({ field: 'rack', blocking: true, message: 'Sin burro identificado: elige la ubicación real.' });
+      const valid = stock !== null && Number.isInteger(stock) && stock > 0 && stock <= 1_000_000;
+      if (!valid) issues.push({ field: 'quantity', blocking: true, message: value === null ? 'STOCK sin resultado: recalcula y guarda en Excel.' : `STOCK inválido (${value}): corrige o quita la fila.` });
+      rows.push({
+        sheetName: sheet.name, rowNumber, originalCode, issues,
+        referenceText: parts?.[1] ?? material, colorText: parts?.[2] ?? '',
+        aisleNumber: !retail && location ? Number(location[1]) : null,
+        rackNumber: !retail && location?.[2] ? Number(location[2]) : null,
+        origin: 'CHINA', originText: 'China', quantity: valid ? stock : null,
+      });
+    });
+    if (rows.length > MAX_CHIPLESS_ROWS) return fail(`Más de ${MAX_CHIPLESS_ROWS} filas para este destino. Divide el archivo; no se cargó ninguna fila.`);
+    errors.push(`${sheet.name}: ${rows.length - start} filas para revisar. Se omitieron ${zero} en cero y ${negative} con saldo negativo (se toman como cero).`);
+  }
+  return rows.length ? { rows, errors } : fail('No hay filas con STOCK distinto de cero para este destino.');
+}
+
+// Select by destination for the inventory report; keep the old template.
+export async function readChiplessWorkbook(buffer: Buffer, retail = false): Promise<{ rows: ChiplessRow[]; errors: string[] }> {
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
   } catch {
     return { rows: [], errors: ['El archivo no es un Excel (.xlsx) válido'] };
+  }
+  const reports = workbook.worksheets.filter((sheet) => [warehouseName, ...retailNames].includes(keyOf(sheet.name)));
+  if (reports.length) {
+    const selected = reports.filter((sheet) => retail ? retailNames.includes(keyOf(sheet.name)) : keyOf(sheet.name) === warehouseName);
+    if (!selected.length) return { rows: [], errors: ['No hay hojas de inventario para la ubicación elegida. Revisa si es bodega o almacén.'] };
+    if (new Set(selected.map((sheet) => keyOf(sheet.name))).size !== selected.length) return { rows: [], errors: ['Hay hojas de inventario con nombres repetidos.'] };
+    return inventorySnapshot(selected, retail);
   }
   let first: { rows: ChiplessRow[]; errors: string[] } | null = null;
   for (const sheet of workbook.worksheets) {
