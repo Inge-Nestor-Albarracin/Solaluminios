@@ -65,6 +65,10 @@ export interface PurchaseDetail extends PurchaseRow {
   containerFortnights: string[]
   packingList: { id: string; name: string } | null
   container: ContainerSummary | null
+  // Prices of the stock without chip (docs/precios-sin-chip.md): the cost
+  // Excel without a packing list; same summary, of the lots without chip.
+  chiplessPricing: boolean
+  chipless: ContainerSummary | null
 }
 
 interface Tally {
@@ -253,8 +257,9 @@ export function PurchasesAdmin() {
     documentNumber: string
     documentDate: string
     lines: LineDraft[]
-    // A container purchase keeps its packing list and fortnights when edited.
-    container: { packingListId: string; containerFortnights: string[] } | null
+    // A container purchase keeps its packing list and fortnights when edited;
+    // the prices of the stock without chip keep their mark.
+    container: { packingListId: string; containerFortnights: string[] } | { chiplessPricing: true } | null
   } | null>(null)
   const [busy, setBusy] = useState(false)
   // «Compra desde Excel» open (template, upload, review).
@@ -288,7 +293,11 @@ export function PurchasesAdmin() {
         quantityFromLots: false,
         publicPrice: line.publicPrice ? String(Number(line.publicPrice)) : '',
       })),
-      container: purchase.packingListId ? { packingListId: purchase.packingListId, containerFortnights: purchase.containerFortnights } : null,
+      container: purchase.chiplessPricing
+        ? { chiplessPricing: true }
+        : purchase.packingListId
+          ? { packingListId: purchase.packingListId, containerFortnights: purchase.containerFortnights }
+          : null,
     })
   }
 
@@ -456,6 +465,7 @@ export function PurchasesAdmin() {
             </Notice>
           ) : null}
           {purchase.container ? <ContainerNotice purchase={purchase} summary={purchase.container} /> : null}
+          {purchase.chipless ? <ChiplessNotice purchase={purchase} summary={purchase.chipless} /> : null}
           <div className="table-wrap">
             <table>
               <thead>
@@ -463,9 +473,10 @@ export function PurchasesAdmin() {
                   <th>#</th><th>Material</th><th>Origen</th><th className="num">Perfiles</th><th className="num">{taxIncluded ? 'Valor bruto' : 'Valor bruto sin IVA'}</th>
                   <th className="num">Descuento</th><th className="num">Base después del descuento</th><th className="num">IVA de compra</th>
                   <th className="num">Total con IVA</th><th className="num">Costo por perfil (IVA incluido)</th>
-                  {purchase.container ? (
+                  {purchase.container || purchase.chipless ? (
                     <>
-                      <th className="num">Precio público con IVA</th><th>Precio habilitado</th><th className="num">Paquetes del contenedor</th>
+                      <th className="num">Precio público con IVA</th><th>Precio habilitado</th>
+                      <th className="num">{purchase.chipless ? 'Inventario sin chip' : 'Paquetes del contenedor'}</th>
                     </>
                   ) : (
                     <th>Lotes</th>
@@ -491,8 +502,8 @@ export function PurchasesAdmin() {
                     </td>
                     <td className="num" data-label="Total con IVA">{formatMoney(line.costAmountCop)}</td>
                     <td className="num" data-label="Costo por perfil">{line.unitCostCop ? formatUnitCost(line.unitCostCop) : '—'}</td>
-                    {purchase.container ? (
-                      <ContainerCells purchase={purchase} line={line} summary={purchase.container.lines.find((l) => l.lineId === line.id)} />
+                    {purchase.container || purchase.chipless ? (
+                      <ContainerCells purchase={purchase} line={line} summary={(purchase.container ?? purchase.chipless)?.lines.find((l) => l.lineId === line.id)} />
                     ) : (
                       <td data-label="Lotes">{line.lots.map((lot) => lot.code).join(', ') || '—'}</td>
                     )}
@@ -534,7 +545,7 @@ export function PurchasesAdmin() {
             </div>
           ) : (
             <p className="field-hint">
-              {purchase.container
+              {purchase.container || purchase.chipless
                 ? 'Compra confirmada: sus importes quedan fijos. Sus precios de venta ya se crearon; se revisan o cambian en «Precios de venta».'
                 : 'Compra confirmada: sus importes quedan fijos. Crea sus precios en «Precios de venta».'}
             </p>
@@ -675,6 +686,26 @@ function ContainerNotice({ purchase, summary }: { purchase: PurchaseDetail; summ
         : ` En el lote del contenedor: ${tallyText(inContainer)}.${toTake.bundles > 0 ? ` Sin pasar todavía: ${tallyText(toTake)}.` : ''}`}
       {otherCost.bundles > 0 ? ` No se tocan ${tallyText(otherCost)} cuyo costo ya confirmó otra compra.` : ''}
       {otherProvenance.bundles > 0 ? ` No se tocan ${tallyText(otherProvenance)} de otro proveedor u origen.` : ''}
+    </Notice>
+  )
+}
+
+// Prices of the stock without chip: what confirming costs.
+function ChiplessNotice({ purchase, summary }: { purchase: PurchaseDetail; summary: ContainerSummary }) {
+  const sum = (pick: (line: ContainerSummary['lines'][number]) => Tally) =>
+    summary.lines.reduce((total, line) => ({ bundles: total.bundles + pick(line).bundles, profiles: total.profiles + pick(line).profiles }), { bundles: 0, profiles: 0 })
+  const withCost = sum((line) => line.inContainer)
+  const toTake = sum((line) => line.toTake)
+  const otherCost = sum((line) => line.otherCost)
+  const otherProvenance = sum((line) => line.otherProvenance)
+  return (
+    <Notice kind="info">
+      Precios del inventario sin chip (sin packing list). No suma inventario: los perfiles del Excel solo quedan como documento.
+      {purchase.status === 'DRAFT'
+        ? ` Al confirmar: ${tallyText(toTake)} sin chip (China) reciben su costo, y el que se cargue después lo toma solo. Se crean los precios de venta: se habilita el más caro.`
+        : ` Con el costo de esta compra: ${tallyText(withCost)} sin chip.${toTake.bundles > 0 ? ` Sin costo todavía: ${tallyText(toTake)}.` : ''}`}
+      {otherCost.bundles > 0 ? ` No se tocan ${tallyText(otherCost)} cuyo costo ya confirmó otra compra.` : ''}
+      {otherProvenance.bundles > 0 ? ` No se tocan ${tallyText(otherProvenance)} de otro proveedor.` : ''}
     </Notice>
   )
 }

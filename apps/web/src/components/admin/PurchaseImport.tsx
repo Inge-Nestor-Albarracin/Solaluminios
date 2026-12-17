@@ -216,13 +216,17 @@ export function PurchaseImport({
   // the packing list's own fortnight).
   const [packingListId, setPackingListId] = useState('')
   const [chosenFortnights, setChosenFortnights] = useState<string[] | null>(null)
+  // The cost Excel may price the stock without chip instead of a container
+  // (docs/precios-sin-chip.md): no packing list nor fortnights.
+  const [forChipless, setForChipless] = useState(false)
 
   useUnsavedWork(preview ? 'Compra desde Excel sin guardar' : null)
 
   const supplier = suppliers.find((s) => s.id === header.supplierId)
   const container = preview?.container === true
-  const packingLists = useLoad<PackingListOption[]>(container ? '/packing-lists' : null)
-  const packingDetail = useLoad<PackingListDetail>(container && packingListId ? `/packing-lists/${encodeURIComponent(packingListId)}` : null)
+  const chipless = container && forChipless
+  const packingLists = useLoad<PackingListOption[]>(container && !chipless ? '/packing-lists' : null)
+  const packingDetail = useLoad<PackingListDetail>(container && !chipless && packingListId ? `/packing-lists/${encodeURIComponent(packingListId)}` : null)
   const detail = packingDetail.data?.id === packingListId ? packingDetail.data : null
   const fortnights = chosenFortnights ?? (detail ? [detail.chipDate] : [])
   const fortnightOptions = detail
@@ -308,8 +312,8 @@ export function PurchaseImport({
     !header.supplierId && 'el proveedor',
     !header.documentNumber.trim() && 'el número de documento',
     !header.documentDate && 'la fecha',
-    container && !packingListId && 'el packing list del contenedor',
-    container && packingListId && fortnights.length === 0 && 'las quincenas de los chips',
+    container && !chipless && !packingListId && 'el packing list del contenedor',
+    container && !chipless && packingListId && fortnights.length === 0 && 'las quincenas de los chips',
   ].filter(Boolean)
 
   // Container: which price stays enabled (the most expensive one).
@@ -332,7 +336,7 @@ export function PurchaseImport({
           supplierId: header.supplierId,
           documentNumber: header.documentNumber.trim(),
           documentDate: header.documentDate,
-          ...(container ? { packingListId, containerFortnights: fortnights } : {}),
+          ...(chipless ? { chiplessPricing: true } : container ? { packingListId, containerFortnights: fortnights } : {}),
           lines: rows.map((row) => {
             const origin = row.origin || defaults.origin
             const china = chinaTaxIncluded(origin)
@@ -403,8 +407,26 @@ export function PurchaseImport({
 
   return (
     <section className="card">
-      <h2 className="subtitle">{container ? 'Compra de contenedor' : 'Compra desde Excel'} · {file?.name}</h2>
+      <h2 className="subtitle">{chipless ? 'Precios del inventario sin chip' : container ? 'Compra de contenedor' : 'Compra desde Excel'} · {file?.name}</h2>
       {container ? (
+        <fieldset className="import-fortnights">
+          <legend>¿Para qué es este Excel de costos?</legend>
+          <label className="check">
+            <input type="radio" name="cost-target" checked={!forChipless} onChange={() => setForChipless(false)} /> Compra de un contenedor (con su packing list)
+          </label>
+          <label className="check">
+            <input type="radio" name="cost-target" checked={forChipless} onChange={() => setForChipless(true)} /> Precios y costo del inventario sin chip (temporal)
+          </label>
+        </fieldset>
+      ) : null}
+      {chipless ? (
+        <p className="field-hint">
+          Se toma el PRECIO CHINA X TIRA como costo con IVA incluido y el SOLUALUMINIOS PUBLICO (con IVA, redondeado al peso) como
+          precio de venta. Al confirmar, el inventario sin chip (China) de cada referencia y color que aún no tiene costo recibe ese
+          costo, y el precio se habilita si es más caro que el habilitado (nunca baja solo). No suma inventario: los perfiles del
+          Excel solo quedan como documento. El inventario sin chip que se cargue después toma solo este costo.
+        </p>
+      ) : container ? (
         <p className="field-hint">
           Excel de costos del contenedor: se toma el PRECIO CHINA X TIRA como costo con IVA incluido y el SOLUALUMINIOS PUBLICO
           (con IVA, redondeado al peso) como precio de venta. Al confirmar la compra, los paquetes con chip del packing list en
@@ -424,7 +446,7 @@ export function PurchaseImport({
         </Field>
         <Field label="Número de documento"><input value={header.documentNumber} onChange={(e) => setHeader({ ...header, documentNumber: e.target.value })} /></Field>
         <Field label="Fecha"><input type="date" value={header.documentDate} onChange={(e) => setHeader({ ...header, documentDate: e.target.value })} /></Field>
-        {container ? (
+        {chipless ? null : container ? (
           <Field label="Packing list del contenedor">
             <select
               value={packingListId}
@@ -457,7 +479,7 @@ export function PurchaseImport({
           </>
         )}
       </div>
-      {container && detail ? (
+      {container && !chipless && detail ? (
         <fieldset className="import-fortnights">
           <legend>Quincenas de los chips de este contenedor</legend>
           <p className="field-hint">
@@ -473,7 +495,7 @@ export function PurchaseImport({
           ))}
         </fieldset>
       ) : null}
-      {container && packingDetail.error ? <Notice kind="error">{packingDetail.error}</Notice> : null}
+      {container && !chipless && packingDetail.error ? <Notice kind="error">{packingDetail.error}</Notice> : null}
 
       {unknownReferences.length > 0 || unknownColors.length > 0 || suggestions > 0 ? (
         <section className="import-fixes" aria-label="Correcciones sugeridas">

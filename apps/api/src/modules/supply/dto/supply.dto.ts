@@ -450,6 +450,12 @@ export class SavePurchaseDto {
   @Matches(/^0(0[1-9]|1[0-2])[12]\d{2}$/, { each: true, message: 'containerFortnights: cada quincena va como en el chip, p. ej. 011126' })
   containerFortnights?: string[];
 
+  // Prices of the stock without chip (docs/precios-sin-chip.md): the
+  // container cost Excel without a packing list.
+  @IsOptional()
+  @IsBoolean()
+  chiplessPricing?: boolean;
+
   // Up to 300 lines: a purchase loaded from Excel (purchase-import.ts,
   // MAX_IMPORT_ROWS) may hold a whole container.
   @IsArray()

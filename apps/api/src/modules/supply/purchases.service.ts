@@ -18,6 +18,7 @@ import {
   priceWithoutTax,
   type ContainerCandidate,
 } from './container-purchase.js';
+import { assignChiplessCost, chiplessLotsFor } from './chipless-pricing.js';
 import { computePurchase } from './costing.js';
 import type { LinkLotsDto, PurchaseLineDto, PurchaseQueryDto, SavePurchaseDto } from './dto/supply.dto.js';
 import { purchaseRows } from './purchase-rows.js';
@@ -88,7 +89,7 @@ export class PurchasesService {
   async get(id: string) {
     const purchase = await this.prisma.purchase.findUnique({ where: { id }, include: purchaseInclude });
     if (!purchase) throw new NotFoundException('La compra no existe');
-    return { ...purchase, issues: this.issuesOf(purchase), container: await this.containerSummary(purchase) };
+    return { ...purchase, issues: this.issuesOf(purchase), container: await this.containerSummary(purchase), chipless: await this.chiplessSummary(purchase) };
   }
 
   // Container purchase (docs/compra-contenedor.md): for each line, its
@@ -125,29 +126,67 @@ export class PurchasesService {
     };
   }
 
+  // Prices of the stock without chip (docs/precios-sin-chip.md): per line,
+  // the lots without chip that already have its cost, the ones confirming
+  // would cost and the ones left out; and the enabled sale price today.
+  private async chiplessSummary(purchase: Prisma.PurchaseGetPayload<{ include: typeof purchaseInclude }>) {
+    if (!purchase.chiplessPricing) return null;
+    const enabled = await this.prisma.salePrice.findMany({
+      where: { enabled: true, origin: 'CHINA', OR: purchase.lines.map((l) => ({ referenceId: l.referenceId, finishId: l.finishId })) },
+      select: { referenceId: true, finishId: true, unitPrice: true, purchaseLineId: true },
+    });
+    const lines = [];
+    for (const line of purchase.lines) {
+      const { summary } = await chiplessLotsFor(this.prisma, purchase.supplierId, line);
+      const price = enabled.find((p) => p.referenceId === line.referenceId && p.finishId === line.finishId) ?? null;
+      lines.push({ lineId: line.id, ...summary, enabledPrice: price ? { unitPrice: price.unitPrice, fromThisLine: price.purchaseLineId === line.id } : null });
+    }
+    return { fortnights: [] as { code: string; label: string }[], lines };
+  }
+
   // A container purchase: its packing list, chip fortnights and public
   // prices; every line Chinese, priced above its cost and a material once.
+  // The prices of the stock without chip follow the same rules without a
+  // packing list.
   private async containerData(tx: Tx, id: string | null, dto: SavePurchaseDto, rows: { unitCostCop: Prisma.Decimal | null }[]) {
     const fortnights = dto.containerFortnights ?? [];
+    if (dto.chiplessPricing) {
+      if (dto.packingListId || fortnights.length > 0) throw new BadRequestException('Los precios del inventario sin chip no llevan packing list ni quincenas');
+      this.checkPricedLines(dto, rows, 'el inventario sin chip');
+      return { packingListId: null, containerFortnights: [] as string[], chiplessPricing: true };
+    }
     if (!dto.packingListId) {
       if (fortnights.length > 0) throw new BadRequestException('Las quincenas de los chips solo aplican a una compra de contenedor');
       const priced = dto.lines.findIndex((line: PurchaseLineDto) => line.publicPrice !== undefined);
       if (priced >= 0) throw new BadRequestException(`Renglón ${priced + 1}: el precio público solo aplica a una compra de contenedor`);
-      return { packingListId: null, containerFortnights: [] as string[] };
+      return { packingListId: null, containerFortnights: [] as string[], chiplessPricing: false };
     }
     const list = await tx.packingList.findUnique({ where: { id: dto.packingListId }, select: { id: true, name: true, purchase: { select: { id: true } } } });
     if (!list) throw new NotFoundException('El packing list no existe');
     if (list.purchase && list.purchase.id !== id) throw new ConflictException(`El packing list «${list.name}» ya tiene su compra de contenedor`);
     if (fortnights.length === 0) throw new BadRequestException('Elige las quincenas de los chips del contenedor');
+    this.checkPricedLines(dto, rows, 'una compra de contenedor');
+    return { packingListId: list.id, containerFortnights: [...fortnights].sort(), chiplessPricing: false };
+  }
+
+  // Lines with a public price: China, no lots chosen by hand, one line per
+  // material and a price above its cost.
+  private checkPricedLines(dto: SavePurchaseDto, rows: { unitCostCop: Prisma.Decimal | null }[], what: string) {
     const seen = new Map<string, number>();
     dto.lines.forEach((line: PurchaseLineDto, index: number) => {
       const n = index + 1;
-      if (line.origin !== 'CHINA') throw new BadRequestException(`Renglón ${n}: una compra de contenedor es de origen China`);
+      if (line.origin !== 'CHINA') throw new BadRequestException(`Renglón ${n}: ${what} es de origen China`);
       if (!line.publicPrice) throw new BadRequestException(`Renglón ${n}: falta el precio público con IVA`);
-      if (line.lotIds?.length) throw new BadRequestException(`Renglón ${n}: en una compra de contenedor los paquetes se asignan por el packing list, no eligiendo lotes`);
+      if (line.lotIds?.length) {
+        throw new BadRequestException(
+          dto.chiplessPricing
+            ? `Renglón ${n}: los lotes sin chip se asignan solos al confirmar, no eligiéndolos`
+            : `Renglón ${n}: en una compra de contenedor los paquetes se asignan por el packing list, no eligiendo lotes`,
+        );
+      }
       const key = `${line.referenceId}|${line.finishId}`;
       const first = seen.get(key);
-      if (first !== undefined) throw new BadRequestException(`Renglón ${n}: repite la referencia y el color del renglón ${first}; en un contenedor van en un solo renglón`);
+      if (first !== undefined) throw new BadRequestException(`Renglón ${n}: repite la referencia y el color del renglón ${first}; van en un solo renglón`);
       seen.set(key, n);
       const cost = rows[index].unitCostCop;
       const price = priceWithoutTax(dec(line.publicPrice));
@@ -155,7 +194,6 @@ export class PurchasesService {
         throw new BadRequestException(`Renglón ${n}: el precio público sin IVA (${price.toFixed(2)}) no supera el costo por perfil (${cost.toFixed(2)})`);
       }
     });
-    return { packingListId: list.id, containerFortnights: [...fortnights].sort() };
   }
 
   create(dto: SavePurchaseDto, user: SafeUser) {
@@ -302,6 +340,15 @@ export class PurchasesService {
           const take = candidates.filter((c) => c.status === 'TAKE' && c.referenceId === line.referenceId && c.finishId === line.finishId);
           await moveToContainer(tx, container, line, take, user.id, 'CONTAINER_COST_ASSIGNED', now);
           await createContainerSalePrice(tx, line, user.id, now);
+        }
+      }
+      if (purchase.chiplessPricing) {
+        // Prices of the stock without chip: the sale price (most expensive
+        // stays enabled) and the cost of the China lots without chip.
+        for (const line of purchase.lines) {
+          await createContainerSalePrice(tx, line, user.id, now);
+          const { take } = await chiplessLotsFor(tx, purchase.supplierId, line);
+          await assignChiplessCost(tx, take, { ...line, purchaseId: purchase.id }, user.id, 'CHIPLESS_PRICING', now);
         }
       }
       for (const line of purchase.lines) {

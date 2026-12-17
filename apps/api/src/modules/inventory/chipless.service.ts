@@ -5,6 +5,7 @@ import { audit, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '.
 import type { SafeUser } from '../auth/auth.types.js';
 import { aisleLabel, aisleRack } from '../locations/aisle-rack.js';
 import { colorChipCode, colorKey, referenceCandidates } from '../packing-lists/packing-list-compare.js';
+import { assignChiplessCostOnLoad } from '../supply/chipless-pricing.js';
 import { LotsService } from '../supply/lots.service.js';
 import { suggest, type CatalogOption } from '../supply/purchase-import.js';
 import { MAX_CHIPLESS_ROWS, buildChiplessTemplate, readChiplessWorkbook, type ChiplessRow } from './chipless.js';
@@ -211,6 +212,9 @@ export class ChiplessService {
             const rackId = retail ? null : await this.rackOf(tx, row.aisleId, location.id, n, row.rackNumber);
             const provenance = await this.lots.resolveEntryProvenance(tx, row.origin as MaterialOrigin, row.origin === 'NATIONAL' ? dto.nationalSupplierId : undefined);
             const lot = await this.lots.findOrCreateEntryLot(tx, { entryKey: `chipless:${dto.operationKey}`, ...provenance, referenceId: row.referenceId, finishId: row.finishId }, user.id);
+            // Prices already loaded for its material give it its cost
+            // (docs/precios-sin-chip.md).
+            await assignChiplessCostOnLoad(tx, lot.id, user.id);
             const bundle = await tx.bundle.create({
               data: {
                 epc: await nextNumber(tx, 'chipless_code_seq', 'SC'),

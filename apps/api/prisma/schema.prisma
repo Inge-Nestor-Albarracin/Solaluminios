@@ -762,6 +762,10 @@ model Purchase {
   // of its bundles. Confirming moves those bundles to the container lots.
   packingListId           String?        @unique
   containerFortnights     String[]       @default([])
+  // Prices of the stock without chip (docs/precios-sin-chip.md): the same
+  // cost Excel without a packing list; confirming costs the China lots
+  // without chip of its references and colours and creates the sale prices.
+  chiplessPricing         Boolean        @default(false)
   createdAt               DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt               DateTime       @updatedAt @db.Timestamptz(3)
 

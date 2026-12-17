@@ -16,8 +16,8 @@ medidas especiales omitidas). No subir docs/serializado/.
 
 1. Verificar el destino local de Prisma sin mostrar secretos. En apps/api
    ejecutar pnpm exec prisma generate, pnpm exec prisma migrate deploy
-   y pnpm exec prisma migrate status. Hay 50 migraciones; la última es
-   20261216230000_mixed_payments. Revisar docs/pagos-mixtos.md y validar los nombres de las cuentas antes de desplegar.
+   y pnpm exec prisma migrate status. Hay 51 migraciones; la última es
+   20261217120000_chipless_pricing. Revisar docs/pagos-mixtos.md y validar los nombres de las cuentas antes de desplegar.
    Usar una base independiente para TEST_DATABASE_URL.
 2. En Android con lector, despachar 3 piezas de 3,50 m: declarar 1 de
    retal, preparar 2 tiras, confirmar y comprobar 3 entregas y 2 salidas

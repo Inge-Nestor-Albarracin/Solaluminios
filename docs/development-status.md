@@ -6452,3 +6452,39 @@ confirmar por sucursal. Las pruebas de sondeo quedaron fuera del repositorio
 y sus datos (códigos PB1- a PB4-) en la base de pruebas.
 
 **Sin migración nueva.**
+
+## Precios y costo del inventario sin chip, módulo temporal (17/12/2026)
+
+Pedido: dar lista de precios al inventario sin chip con el mismo formato del
+Excel de costos del contenedor, en un módulo temporal, con la regla del más
+caro. Decisiones del usuario: precio y costo; todos los renglones del Excel;
+módulo ocultable. Detalle en `docs/precios-sin-chip.md`.
+
+- **Migración `20261217120000_chipless_pricing`**: `purchases."chiplessPricing"`
+  y CHECK que impide packing list en esas compras. Aplicada a la base de
+  desarrollo y a la de pruebas.
+- **API:**
+  - `supply/chipless-pricing.ts` (nuevo);
+  - `purchases.service.ts`: validación compartida con el contenedor,
+    resumen `chipless` y confirmación (precio con
+    `createContainerSalePrice` y costo a los lotes sin chip sin costo);
+  - `chipless.service.ts`: el inventario sin chip cargado después toma el
+    costo de la última línea confirmada.
+- **Web:**
+  - `PurchaseImport.tsx`: selector «¿Para qué es este Excel de costos?»;
+  - `PurchasesAdmin.tsx`: aviso, columna «Inventario sin chip» y edición del
+    borrador.
+- **Pruebas:**
+  - `test/chipless-pricing.e2e-spec.ts` (4) pasa;
+  - suite completa 364/364 (53 archivos);
+  - unitarias API 125/125;
+  - lint del API solo con los 2 avisos previos;
+  - web lint y build correctos.
+- **Navegador** (base de pruebas, administrador temporal borrado después):
+  - con «Costo contenedor #9.xlsx», el selector aparece y, al elegir
+    «Precios y costo del inventario sin chip», cambian el título y el aviso
+    y desaparecen el packing list y las quincenas;
+  - no se guardó desde la pantalla, porque la base de pruebas no tiene el
+    catálogo real; el guardado y la confirmación los cubre la prueba e2e.
+
+**Con migración `20261217120000_chipless_pricing`.**

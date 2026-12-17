@@ -36,8 +36,9 @@ con lectura de chips, devoluciones, facturación, tareas y avisos.
 - Monorepo **pnpm**: `apps/api` (NestJS, TypeScript ESM) y `apps/web`
   (React 19 + Vite, PWA).
 - **PostgreSQL** + **Prisma 7.8** (cliente generado en
-  `apps/api/src/generated/prisma`; adapter-pg). 50 migraciones en esta rama; la última es
-  `20261216230000_mixed_payments` (sin publicar).
+  `apps/api/src/generated/prisma`; adapter-pg). 51 migraciones en esta rama; la última es
+  `20261217120000_chipless_pricing` (precios del inventario sin chip,
+  docs/precios-sin-chip.md).
 - Módulos del API (`apps/api/src/modules`): accessories, auth, catalog,
   dispatch, inventory, locations, material-requests, notifications,
   packing-lists, push, readers, returns, sales, supply, tasks, users.
@@ -121,8 +122,8 @@ Retal reconocen el valor sin reingreso al inventario.
 - Comprobar la revisión instalada y `pnpm exec prisma migrate status`
   en apps/api. No se comprobó producción en esta sesión. Revisar las
   migraciones de sucursal, venta por medida, Retal,
-  `20261216220000_dispatch_offcut_pieces` y `20261216230000_mixed_payments`
-  (ya en main). Respaldar antes
+  `20261216220000_dispatch_offcut_pieces`, `20261216230000_mixed_payments`
+  y `20261217120000_chipless_pricing`. Respaldar antes
   del despliegue y aplicar las pendientes con `pnpm exec prisma migrate deploy`.
 - Borrar `/tmp/clientes.xlsx` del servidor si aún existe
   (`sudo rm /tmp/clientes.xlsx`).
