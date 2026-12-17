@@ -6488,3 +6488,54 @@ módulo ocultable. Detalle en `docs/precios-sin-chip.md`.
     catálogo real; el guardado y la confirmación los cubre la prueba e2e.
 
 **Con migración `20261217120000_chipless_pricing`.**
+
+
+## Accesorios sin chip: costo, precio y existencias desde Excel (17/12/2026)
+
+Pedido: subir accesorios sin chip y sus costos para empezar a venderlos,
+porque las canastas todavía no están. Se hace con una subida masiva por Excel
+con REFERENCIA, PROVEEDOR, VALOR BRUTO y VALOR NETO (precio al público con
+IVA). Detalle en `docs/accesorios-sin-chip.md`.
+
+Decisiones del usuario:
+- se agrega CANTIDAD (existencias sin chip);
+- el mismo precio va en todos los colores, con COLOR opcional para las
+  unidades;
+- la referencia es la descripción;
+- bruto = costo por unidad sin IVA y neto = precio con IVA;
+- un proveedor que no existe se crea como nacional.
+
+- **API** (módulo `accessories`):
+  - `chipless-accessories.ts`, `chipless-accessories.service.ts`,
+    `chipless-accessories.controller.ts` y su DTO;
+  - rutas `/accessories/chipless` (plantilla, vista previa y guardado),
+    solo para el ADMIN con acceso a costos;
+  - el guardado crea en una transacción:
+    - los proveedores nuevos;
+    - una compra confirmada por proveedor (línea por accesorio y color);
+    - los precios, con la regla del más caro;
+    - el inventario sin chip en la bodega de accesorios, con su costo.
+  - `createContainerSalePrice` ahora acepta el origen y la fuente; el
+    contenedor no cambia.
+- **Web:** Administración → «Accesorios sin chip» (sección de costos):
+  `ChiplessAccessoriesAdmin.tsx`.
+- **Pruebas:**
+  - `test/chipless-accessories.e2e-spec.ts` (3): permisos, vista previa,
+    guardado, reintento, más caro, venta, reserva y despacho por cantidad;
+  - suite completa 367/367 (54 archivos);
+  - unitarias API 125/125;
+  - lint del API con los 2 avisos previos;
+  - web lint y build correctos.
+- **Vista previa contra el catálogo real de desarrollo** (solo lectura):
+  - reconoce las descripciones aunque estén en minúsculas;
+  - «FELPA 5» se bloquea y muestra los parecidos;
+  - avisa los proveedores que se crearán.
+- **Navegador** (base de pruebas, administrador temporal borrado):
+  - la pestaña, la subida, la vista previa y el precio sin IVA funcionan;
+  - la fila desconocida se bloquea;
+  - no se guardó desde la pantalla: la base de pruebas tiene más de 2.000
+    colores sobrantes. El guardado lo cubre la prueba e2e.
+- **Datos de prueba:** quedan en la base de pruebas con sufijo, como en
+  `accessories-sales`.
+
+**Sin migración nueva.**

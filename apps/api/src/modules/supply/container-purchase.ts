@@ -1,4 +1,4 @@
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { MaterialOrigin, Prisma } from '../../generated/prisma/client.js';
 import { nextNumber, type Tx } from '../../shared/db.js';
 import { Decimal, HUNDRED, money } from '../../shared/money.js';
 import { parseSerialEpc } from '../inventory/epc-serial.js';
@@ -217,14 +217,18 @@ export async function createContainerSalePrice(
   line: { id: string; lineNo: number; referenceId: string; finishId: string; unitCostCop: Decimal | null; publicPrice: Decimal | null },
   userId: string,
   now = new Date(),
+  // Accessories without chip (docs/accesorios-sin-chip.md) use the same rule
+  // with the origin of their supplier.
+  options: { origin?: MaterialOrigin; source?: string } = {},
 ) {
   if (!line.publicPrice || !line.unitCostCop) return null;
+  const origin = options.origin ?? 'CHINA';
   const unitPrice = priceWithoutTax(line.publicPrice);
   // Same lock as SalePricesService: one enabled price per material.
-  const key = `sale-price:${line.referenceId}:${line.finishId}:CHINA`;
+  const key = `sale-price:${line.referenceId}:${line.finishId}:${origin}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   const enabled = await tx.salePrice.findFirst({
-    where: { referenceId: line.referenceId, finishId: line.finishId, origin: 'CHINA', enabled: true },
+    where: { referenceId: line.referenceId, finishId: line.finishId, origin, enabled: true },
     select: { id: true, unitPrice: true },
   });
   const enable = enablesNewPrice(unitPrice, enabled?.unitPrice ?? null);
@@ -236,7 +240,7 @@ export async function createContainerSalePrice(
       purchaseLineId: line.id,
       referenceId: line.referenceId,
       finishId: line.finishId,
-      origin: 'CHINA',
+      origin,
       unitCost: line.unitCostCop,
       markupPercent: markupOf(unitPrice, line.unitCostCop),
       unitPrice,
@@ -253,7 +257,7 @@ export async function createContainerSalePrice(
       action: enable ? 'CREATED_ENABLED' : 'CREATED',
       userId,
       data: {
-        source: 'CONTAINER_PURCHASE',
+        source: options.source ?? 'CONTAINER_PURCHASE',
         purchaseLineId: line.id,
         publicPrice: line.publicPrice.toFixed(0),
         unitPrice: unitPrice.toFixed(2),

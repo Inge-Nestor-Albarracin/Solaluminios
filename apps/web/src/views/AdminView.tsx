@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { EpcCodesAdmin } from '../components/admin/EpcCodesAdmin'
 import { FamiliesAdmin } from '../components/admin/FamiliesAdmin'
+import { ChiplessAccessoriesAdmin } from '../components/admin/ChiplessAccessoriesAdmin'
 import { ChiplessAdmin } from '../components/admin/ChiplessAdmin'
 import { LotsAdmin } from '../components/admin/LotsAdmin'
 import { SalePricesAdmin } from '../components/admin/SalePricesAdmin'
@@ -12,10 +13,10 @@ import { UsersAdmin } from '../components/admin/UsersAdmin'
 import { PageHeader } from '../components/ui'
 import { hasCostAccess, useSession } from '../session/session-context'
 
-type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'chipless' | 'chips' | 'readers' | 'users'
+type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'chipless' | 'chiplessAccessories' | 'chips' | 'readers' | 'users'
 
 // Purchase values and sale prices with their margins: the owner only.
-const COST_SECTIONS: readonly Section[] = ['lots', 'purchases', 'pricing']
+const COST_SECTIONS: readonly Section[] = ['lots', 'purchases', 'pricing', 'chiplessAccessories']
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'families', label: 'Familias' },
@@ -27,6 +28,8 @@ const SECTIONS: { id: Section; label: string }[] = [
   // «Venta sin inventario» and its list prices were retired (16/12/2026): what
   // has no chip yet is loaded here and sold with inventory.
   { id: 'chipless', label: 'Inventario sin chip' },
+  // Temporary until the baskets exist (docs/accesorios-sin-chip.md).
+  { id: 'chiplessAccessories', label: 'Accesorios sin chip' },
   { id: 'chips', label: 'Códigos de chip' },
   { id: 'readers', label: 'Lectores fijos' },
   { id: 'users', label: 'Usuarios' },
@@ -78,6 +81,7 @@ export function AdminView({ initialSection, purchaseId }: { initialSection?: 'pr
       {section === 'purchases' ? <PurchasesAdmin /> : null}
       {section === 'pricing' ? <SalePricesAdmin initialPurchaseId={purchaseId} /> : null}
       {section === 'chipless' ? <ChiplessAdmin /> : null}
+      {section === 'chiplessAccessories' ? <ChiplessAccessoriesAdmin /> : null}
       {section === 'chips' ? <EpcCodesAdmin /> : null}
       {section === 'readers' ? <ReadersAdmin /> : null}
       {section === 'users' ? <UsersAdmin /> : null}
