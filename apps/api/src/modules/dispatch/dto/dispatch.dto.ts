@@ -40,6 +40,14 @@ export class SetPiecesDto {
   offcut!: number;
 }
 
+// Loose profiles without inventory taken from the store for a line (0 when
+// there were none).
+export class SetUntrackedLooseDto {
+  @IsInt({ message: 'Escribe cuántos sueltos sin inventariar tomaste (0 si no hay)' })
+  @Min(0, { message: 'La cantidad no puede ser negativa' })
+  quantity!: number;
+}
+
 export class CreateDispatchDto {
   @IsUUID('4', { message: 'operationKey debe ser un UUID generado por el cliente' })
   operationKey!: string;

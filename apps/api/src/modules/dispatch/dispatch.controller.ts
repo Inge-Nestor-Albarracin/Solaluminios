@@ -26,6 +26,7 @@ import {
   ScanDto,
   SetPickDto,
   SetPiecesDto,
+  SetUntrackedLooseDto,
 } from './dto/dispatch.dto.js';
 
 function sessionUser(request: AuthenticatedRequest) {
@@ -58,6 +59,14 @@ export class DispatchController {
     return this.dispatches.list(query, sessionUser(request));
   }
 
+  // Loose profiles without inventory delivered (audit; docs/sueltos-sin-inventariar.md).
+  // Before 'dispatches/:id', so it is not taken as an id.
+  @Roles('ADMIN')
+  @Get('dispatches/untracked-loose')
+  untrackedLoose(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.dispatches.untrackedLooseReport({ from: from ? String(from) : undefined, to: to ? String(to) : undefined });
+  }
+
   @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
   @Get('dispatches/:id')
   get(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
@@ -85,6 +94,13 @@ export class DispatchController {
   @HttpCode(HttpStatus.OK)
   setPieces(@Param('id') id: string, @Param('lineId') lineId: string, @Body() dto: SetPiecesDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.setPieces(id, lineId, dto.offcut, sessionUser(request));
+  }
+
+  @Roles('ADMIN', 'WAREHOUSE')
+  @Post('dispatches/:id/lines/:lineId/untracked')
+  @HttpCode(HttpStatus.OK)
+  setUntrackedLoose(@Param('id') id: string, @Param('lineId') lineId: string, @Body() dto: SetUntrackedLooseDto, @Req() request: AuthenticatedRequest) {
+    return this.dispatches.setUntrackedLoose(id, lineId, dto.quantity, sessionUser(request));
   }
 
   // Loose profiles: apply «loose first» again (e.g. after opening a bundle)

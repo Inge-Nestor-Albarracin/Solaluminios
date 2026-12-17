@@ -46,9 +46,13 @@ export interface CaptureContext {
   rssi?: number | null;
 }
 
-// A piece from an offcut counts towards delivery, never towards stock.
-const stockNeeded = (line: { quantity: number; offcutPieces: number | null }) =>
-  line.quantity - (line.offcutPieces ?? 0);
+// Rows listed by the report of loose profiles without inventory.
+const REPORT_LIMIT = 1000;
+
+// A piece from an offcut and a loose profile without inventory count towards
+// delivery, never towards stock.
+const stockNeeded = (line: { quantity: number; offcutPieces: number | null; untrackedLoose: number | null }) =>
+  line.quantity - (line.offcutPieces ?? 0) - (line.untrackedLoose ?? 0);
 
 const finishLabel = (finish: { code: string; description: string | null }) =>
   (finish.description ?? finish.code).toLowerCase();
@@ -476,6 +480,7 @@ export class DispatchService {
       },
     });
     if (!dispatch) throw new NotFoundException('El despacho no existe');
+    const asked = await this.asksUntrackedLoose(this.prisma, dispatch.inventoryLocationId);
     const lines = dispatch.lines
       .sort((a, b) => a.salesOrderLine.lineNo - b.salesOrderLine.lineNo)
       .map((line) => {
@@ -505,6 +510,8 @@ export class DispatchService {
             offcut: line.offcutPieces,
             decided: line.offcutPieces !== null,
           },
+          // Loose profiles without inventory (docs/sueltos-sin-inventariar.md).
+          untracked: { asked, quantity: line.untrackedLoose },
           prepared,
           pending: stockNeeded(line) - prepared,
           dispatched: line.dispatchedQuantity,
@@ -578,7 +585,7 @@ export class DispatchService {
         dispatched: lines.reduce((t, l) => t + l.dispatched, 0),
         openIncidents,
         overdue: dispatch.status === 'OPEN' && dispatch.dueAt.getTime() < Date.now(),
-        readyToConfirm: dispatch.status === 'OPEN' && openIncidents === 0 && lines.every((l) => l.pending === 0 && (!l.pieces || l.pieces.decided)),
+        readyToConfirm: dispatch.status === 'OPEN' && openIncidents === 0 && lines.every((l) => l.pending === 0 && (!l.pieces || l.pieces.decided) && (!l.untracked.asked || l.untracked.quantity !== null)),
       },
     };
   }
@@ -924,9 +931,17 @@ export class DispatchService {
       });
       if (!line) throw new NotFoundException('El renglón no pertenece a este despacho');
       if (line.salesOrderLine.lengthMeters === null) throw new BadRequestException('Solo aplica a piezas de menos de 6 m');
-      if (offcut > line.quantity) throw new BadRequestException(`Solo hay ${line.quantity} piezas en este renglón`);
+      // Loose profiles without inventory already answered also take pieces.
+      const untracked = line.untrackedLoose ?? 0;
+      if (offcut + untracked > line.quantity) {
+        throw new BadRequestException(
+          untracked
+            ? `Solo hay ${line.quantity} piezas y ${untracked} salen de sueltos sin inventariar: el retal puede ser hasta ${line.quantity - untracked}`
+            : `Solo hay ${line.quantity} piezas en este renglón`,
+        );
+      }
       if (offcut === line.offcutPieces) return;
-      const fromStock = line.quantity - offcut;
+      const fromStock = line.quantity - offcut - untracked;
       const excess = line.picks.reduce((sum, pick) => sum + pick.quantity, 0) - fromStock;
       if (excess > 0) throw new ConflictException(`Quita primero ${excess} de los perfiles preparados en «Corregir cantidades»`);
       await tx.dispatchLine.update({ where: { id: lineId }, data: { offcutPieces: offcut } });
@@ -941,6 +956,115 @@ export class DispatchService {
 
   // Applies the loose-first rule to every line of an OPEN dispatch (e.g. after
   // a bundle was opened, or when the dispatch is shown to its executor).
+  // Loose profiles WITHOUT inventory (docs/sueltos-sin-inventariar.md,
+  // user, 17/12/2026): the store's loose profiles from before the system were
+  // never counted. Before taking stock, the warehouse says how many it took
+  // for this line: they are delivered but never add to or subtract from the
+  // inventory, so only the rest is reserved and prepared from stock.
+  async setUntrackedLoose(id: string, lineId: string, quantity: number, user: SafeUser) {
+    await this.inLockedOpenDispatch(id, user, async (tx, dispatch) => {
+      const line = await tx.dispatchLine.findFirst({
+        where: { id: lineId, dispatchId: id },
+        include: { salesOrderLine: { select: { lineNo: true } }, picks: { select: { quantity: true } } },
+      });
+      if (!line) throw new NotFoundException('El renglón no pertenece a este despacho');
+      // An answer given before the question was turned off can still be
+      // corrected (it still counts at the exit).
+      if (line.untrackedLoose === null && !(await this.asksUntrackedLoose(tx, dispatch.inventoryLocationId))) {
+        throw new BadRequestException('Este despacho no pregunta por sueltos sin inventariar');
+      }
+      const room = line.quantity - (line.offcutPieces ?? 0);
+      if (quantity > room) throw new BadRequestException(`El renglón tiene ${room} ${line.offcutPieces ? 'perfiles de tira' : 'perfiles'}: no pueden ser más los sueltos sin inventariar`);
+      if (quantity === line.untrackedLoose) return;
+      const fromStock = room - quantity;
+      const excess = line.picks.reduce((sum, pick) => sum + pick.quantity, 0) - fromStock;
+      if (excess > 0) throw new ConflictException(`Quita primero ${excess} de los perfiles preparados en «Corregir cantidades»`);
+      await tx.dispatchLine.update({ where: { id: lineId }, data: { untrackedLoose: quantity } });
+      await this.rebalance(tx, dispatch, lineId, user.id);
+      await audit(tx, {
+        entity: 'Dispatch', entityId: id, action: 'UNTRACKED_LOOSE', userId: user.id,
+        data: { lineId, lineNo: line.salesOrderLine.lineNo, previous: line.untrackedLoose, untracked: quantity, fromStock },
+      });
+    });
+    return this.get(id, user);
+  }
+
+  // Profile dispatches of a branch with a store ask for them, unless the
+  // administrator turned it off.
+  private async asksUntrackedLoose(client: Tx | PrismaService, inventoryLocationId: string) {
+    const location = await client.inventoryLocation.findUniqueOrThrow({ where: { id: inventoryLocationId }, select: { type: true, branchId: true } });
+    if (location.type === 'ACCESSORY_WAREHOUSE') return false;
+    if (!(await this.settings.asksUntrackedLoose(client))) return false;
+    return (await client.inventoryLocation.count({ where: { branchId: location.branchId, type: 'RETAIL_STORE', active: true } })) > 0;
+  }
+
+  // What left as loose profiles without inventory (confirmed dispatches), for
+  // the administrator to audit.
+  async untrackedLooseReport(query: { from?: string; to?: string }) {
+    const day = (value: string | undefined, end: boolean) => {
+      if (!value) return undefined;
+      const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      // A real calendar day (no 2026-13-01 nor 2026-02-31).
+      const check = parts ? new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]))) : null;
+      if (!parts || !check || Number.isNaN(check.getTime()) || check.toISOString().slice(0, 10) !== value || Number(parts[1]) < 2000) {
+        throw new BadRequestException(`Fecha inválida «${value}»: usa AAAA-MM-DD con un día que exista`);
+      }
+      return new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}-05:00`);
+    };
+    const from = day(query.from, false);
+    const to = day(query.to, true);
+    const where: Prisma.DispatchLineWhereInput = {
+      untrackedLoose: { gt: 0 },
+      dispatch: { status: 'CONFIRMED', confirmedAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } },
+    };
+    const all = await this.prisma.dispatchLine.aggregate({ where, _sum: { untrackedLoose: true }, _count: true });
+    const rows = await this.prisma.dispatchLine.findMany({
+      where,
+      select: {
+        quantity: true,
+        untrackedLoose: true,
+        dispatch: {
+          select: {
+            id: true,
+            number: true,
+            confirmedAt: true,
+            confirmedBy: { select: { name: true } },
+            assignee: { select: { name: true } },
+            inventoryLocation: { select: { branch: { select: { name: true } } } },
+            salesOrder: { select: { id: true, number: true, customerName: true } },
+          },
+        },
+        salesOrderLine: { select: { lineNo: true, referenceCode: true, referenceDescription: true, finishCode: true, finishDescription: true } },
+      },
+      orderBy: [{ dispatch: { confirmedAt: 'desc' } }, { id: 'asc' }],
+      take: REPORT_LIMIT,
+    });
+    return {
+      // Over the whole period, also when only the latest rows are listed.
+      total: all._sum.untrackedLoose ?? 0,
+      lines: all._count,
+      truncated: all._count > rows.length,
+      rows: rows.map((row) => ({
+        dispatchId: row.dispatch.id,
+        dispatchNumber: row.dispatch.number,
+        confirmedAt: row.dispatch.confirmedAt,
+        confirmedBy: row.dispatch.confirmedBy?.name ?? null,
+        assignee: row.dispatch.assignee.name,
+        branch: row.dispatch.inventoryLocation.branch.name,
+        orderId: row.dispatch.salesOrder.id,
+        orderNumber: row.dispatch.salesOrder.number,
+        customerName: row.dispatch.salesOrder.customerName,
+        lineNo: row.salesOrderLine.lineNo,
+        referenceCode: row.salesOrderLine.referenceCode,
+        referenceDescription: row.salesOrderLine.referenceDescription,
+        finishCode: row.salesOrderLine.finishCode,
+        finishDescription: row.salesOrderLine.finishDescription,
+        authorised: row.quantity,
+        untracked: row.untrackedLoose ?? 0,
+      })),
+    };
+  }
+
   async refreshLoose(id: string, user: SafeUser) {
     await this.inLockedOpenDispatch(id, user, async (tx, dispatch) => {
       for (const line of await tx.dispatchLine.findMany({ where: { dispatchId: id }, select: { id: true } })) {
@@ -1037,10 +1161,14 @@ export class DispatchService {
           if (openIncidents > 0) throw new ConflictException(`Hay ${openIncidents} incidencia(s) abierta(s): resuélvelas antes de confirmar la salida`);
 
           const lines = await tx.dispatchLine.findMany({ where: { dispatchId: id }, include: { picks: true, salesOrderLine: { include: { finish: true, supplier: true } } } });
+          const asked = await this.asksUntrackedLoose(tx, dispatch.inventoryLocationId);
           for (const line of lines) {
             const prepared = line.picks.reduce((total, pick) => total + pick.quantity, 0);
             if (line.salesOrderLine.lengthMeters !== null && line.offcutPieces === null) {
               throw new ConflictException(`Renglón ${line.salesOrderLine.lineNo}: indica cuántas piezas salen de tira y de retal`);
+            }
+            if (asked && line.untrackedLoose === null) {
+              throw new ConflictException(`Renglón ${line.salesOrderLine.lineNo}: indica cuántos sueltos sin inventariar tomaste del almacén (0 si no hay)`);
             }
             if (prepared !== stockNeeded(line)) {
               throw new ConflictException(`Renglón ${line.salesOrderLine.lineNo}: preparados ${prepared} de ${stockNeeded(line)} perfiles; completa la preparación antes de confirmar`);
@@ -1172,9 +1300,12 @@ export class DispatchService {
       // «de retal» released theirs, so they are reserved back.
       let shortage = false;
       if (order.status === 'CONFIRMED') {
-        const split = await tx.dispatchLine.findMany({ where: { dispatchId: id, offcutPieces: { gt: 0 } }, orderBy: { id: 'asc' } });
+        const split = await tx.dispatchLine.findMany({
+          where: { dispatchId: id, OR: [{ offcutPieces: { gt: 0 } }, { untrackedLoose: { gt: 0 } }] },
+          orderBy: { id: 'asc' },
+        });
         for (const line of split) {
-          await tx.dispatchLine.update({ where: { id: line.id }, data: { offcutPieces: null } });
+          await tx.dispatchLine.update({ where: { id: line.id }, data: { offcutPieces: null, untrackedLoose: null } });
           try {
             await this.rebalance(tx, dispatch, line.id, user.id);
           } catch (error) {

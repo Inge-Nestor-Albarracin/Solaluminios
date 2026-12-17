@@ -9,11 +9,12 @@ import { PurchasesAdmin } from '../components/admin/PurchasesAdmin'
 import { ReadersAdmin } from '../components/admin/ReadersAdmin'
 import { ReferencesAdmin } from '../components/admin/ReferencesAdmin'
 import { SuppliersAdmin } from '../components/admin/SuppliersAdmin'
+import { UntrackedLooseAdmin } from '../components/admin/UntrackedLooseAdmin'
 import { UsersAdmin } from '../components/admin/UsersAdmin'
 import { PageHeader } from '../components/ui'
 import { hasCostAccess, useSession } from '../session/session-context'
 
-type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'chipless' | 'chiplessAccessories' | 'chips' | 'readers' | 'users'
+type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'chipless' | 'chiplessAccessories' | 'untrackedLoose' | 'chips' | 'readers' | 'users'
 
 // Purchase values and sale prices with their margins: the owner only.
 const COST_SECTIONS: readonly Section[] = ['lots', 'purchases', 'pricing', 'chiplessAccessories']
@@ -30,6 +31,8 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'chipless', label: 'Inventario sin chip' },
   // Temporary until the baskets exist (docs/accesorios-sin-chip.md).
   { id: 'chiplessAccessories', label: 'Accesorios sin chip' },
+  // Store loose profiles from before the system (docs/sueltos-sin-inventariar.md).
+  { id: 'untrackedLoose', label: 'Sueltos sin inventariar' },
   { id: 'chips', label: 'Códigos de chip' },
   { id: 'readers', label: 'Lectores fijos' },
   { id: 'users', label: 'Usuarios' },
@@ -82,6 +85,7 @@ export function AdminView({ initialSection, purchaseId }: { initialSection?: 'pr
       {section === 'pricing' ? <SalePricesAdmin initialPurchaseId={purchaseId} /> : null}
       {section === 'chipless' ? <ChiplessAdmin /> : null}
       {section === 'chiplessAccessories' ? <ChiplessAccessoriesAdmin /> : null}
+      {section === 'untrackedLoose' ? <UntrackedLooseAdmin /> : null}
       {section === 'chips' ? <EpcCodesAdmin /> : null}
       {section === 'readers' ? <ReadersAdmin /> : null}
       {section === 'users' ? <UsersAdmin /> : null}

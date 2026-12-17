@@ -217,7 +217,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
 
   const openIncidents = data.incidents.filter((incident) => incident.status === 'OPEN')
   const work = pendingWork(data)
-  const stockTotal = data.progress.authorised - work.offcuts
+  const stockTotal = data.progress.authorised - work.offcuts - work.untracked
   const remaining = stockTotal - data.progress.prepared
   const editing = data.lines.some((line) => editingPieces[line.id])
   const plural = (count: number, one: string, many: string) => `${count.toLocaleString('es-CO')} ${count === 1 ? one : many}`
@@ -248,8 +248,9 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
             </>
           ) : (
             <>
-              <p className="guide-summary-title">{work.decisions ? 'FALTA DECIDIR' : remaining ? `FALTAN ${plural(remaining, 'PERFIL', 'PERFILES')}` : 'REVISA LAS INCIDENCIAS'}</p>
+              <p className="guide-summary-title">{work.checks ? 'REVISA PRIMERO EL ALMACÉN' : work.decisions ? 'FALTA DECIDIR' : remaining ? `FALTAN ${plural(remaining, 'PERFIL', 'PERFILES')}` : 'REVISA LAS INCIDENCIAS'}</p>
               <ul className="guide-summary-list">
+                {work.checks > 0 ? <li>🔎 Revisar los sueltos sin inventariar del almacén ({plural(work.checks, 'renglón', 'renglones')}) y escribir cuántos tomaste</li> : null}
                 {work.decisions > 0 ? <li>Decidir de dónde salen {plural(work.decisions, 'pieza', 'piezas')}</li> : null}
                 {work.bundles > 0 ? <li>Leer {plural(work.bundles, 'paquete', 'paquetes')} con la pistola</li> : null}
                 {work.openings > 0 ? <li>Abrir {plural(work.openings, 'paquete', 'paquetes')} y sacar lo indicado</li> : null}
@@ -261,8 +262,9 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
             </>
           )}
           <p className="guide-summary-count">
-            {work.decisions ? 'Indica las piezas de retal antes de retirar material.' : stockTotal ? `Preparado ${data.progress.prepared} de ${stockTotal} perfiles` : 'Sin retiro de inventario'}
+            {work.checks ? 'Primero los sueltos sin inventariar; después el sistema dice qué más tomar del inventario.' : work.decisions ? 'Indica las piezas de retal antes de retirar material.' : stockTotal ? `Preparado ${data.progress.prepared} de ${stockTotal} perfiles` : 'Sin retiro de inventario'}
             {work.offcuts > 0 ? ` · ${work.offcuts} de retal` : null}
+            {work.untracked > 0 ? ` · ${work.untracked} sueltos sin inventariar` : null}
           </p>
         </section>
       ) : (

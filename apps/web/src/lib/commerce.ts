@@ -478,6 +478,8 @@ export interface DispatchPick {
 
 export interface DispatchLine {
   pieces?: { lengthMeters: string; total: number; offcut: number | null; decided: boolean }
+  // Loose profiles without inventory taken from the store (null = not answered).
+  untracked: { asked: boolean; quantity: number | null }
   id: string
   lineNo: number
   referenceCode: string

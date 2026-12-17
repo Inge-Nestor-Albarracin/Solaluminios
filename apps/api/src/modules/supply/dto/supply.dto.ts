@@ -115,6 +115,12 @@ export class UpdateSettingsDto {
   @IsString()
   @MaxLength(50)
   dispatchSupervisorId?: string | null;
+
+  // Ask for loose profiles without inventory in dispatches. null is refused
+  // (it would turn the question off for every dispatch by accident).
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean({ message: 'askUntrackedLoose debe ser true o false' })
+  askUntrackedLoose?: boolean;
 }
 
 // Sale price of one line of one purchase: profit on that line's cost.

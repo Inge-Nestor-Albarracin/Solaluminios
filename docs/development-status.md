@@ -6615,3 +6615,87 @@ Decisiones del usuario:
   - el traslado ofrece solo el cerrado, con su aviso.
 
 **Con migración `20261217160000_store_bundles_stay_closed`.**
+
+
+## Sueltos sin inventariar en el despacho (17/12/2026)
+
+Pedido: los perfiles sueltos del almacén de antes del sistema no se pueden
+auditar. Al despachar, el bodeguero revisa primero esos sueltos y escribe
+cuántos tomó; el sistema resta y solo pide del inventario lo que falta.
+Regla del usuario: esos sueltos nunca suman ni descuentan inventario.
+Decisiones (todas las recomendadas):
+- se pregunta en las sucursales con almacén;
+- la respuesta es obligatoria;
+- hay interruptor en Administración;
+- hay reporte de auditoría.
+
+Detalle en `docs/sueltos-sin-inventariar.md`.
+
+- **Migración `20261217180000_dispatch_untracked_loose`:**
+  `dispatch_lines."untrackedLoose"` con su CHECK. Aplicada en la base de
+  desarrollo y en la de pruebas.
+- **API:**
+  - pregunta por renglón, resta y libera reservas;
+  - la confirmación exige la respuesta y la cancelación la borra;
+  - reporte `GET /dispatches/untracked-loose`;
+  - interruptor `dispatch.askUntrackedLoose`;
+  - en las devoluciones, lo devuelto se cuenta primero como sin inventariar
+    y no entra al inventario.
+- **Web:**
+  - la guía del despacho pregunta antes de pedir paquetes;
+  - nueva sección Administración → «Sueltos sin inventariar», con el
+    interruptor y el reporte.
+- **Pruebas:**
+  - `test/untracked-loose.e2e-spec.ts` (4);
+  - `sales-by-branch` ajustada para responder 0;
+  - suite e2e completa: 377 pruebas; fallaron solo las 2 de
+    `sales-by-branch` antes de ajustarla, y después pasa 2/2;
+  - unitarias 129/129;
+  - lint del API con los 2 avisos previos;
+  - web lint y build correctos.
+- **Navegador** (base de pruebas):
+  - el despacho DES-012631 muestra «REVISA PRIMERO EL ALMACÉN»;
+  - con 2 sueltos pide 1 del inventario;
+  - el reporte lista lo entregado y el interruptor cambia en ambos sentidos
+    (quedó encendido).
+  - El administrador temporal no se pudo borrar porque creó órdenes de
+    prueba: quedó desactivado, con una contraseña aleatoria, y se borró su
+    archivo de credenciales.
+
+**Con migración `20261217180000_dispatch_untracked_loose`.**
+
+
+## Pruebas adversarias de los sueltos sin inventariar y correcciones (17/12/2026)
+
+Dos subagentes probaron la función con pruebas fuera del repositorio, que
+quedaron en la carpeta temporal `scratchpad/probes`:
+- **auditor de seguridad:** 4 sondeos;
+- **probador que intentó romper la app:** 25 sondeos, 4 fallaron.
+
+Ninguno logró que los sueltos sumaran o descontaran inventario ni saltarse
+los permisos.
+
+Corregidos los 6 hallazgos:
+- retal + sueltos: error 500 o renglón inconsistente;
+- respuesta oculta y no corregible con el interruptor apagado;
+- `null` apagaba el interruptor;
+- el interruptor no dejaba auditoría;
+- fechas inexistentes en el reporte;
+- total del reporte cortado en 1.000.
+
+Detalle en `docs/sueltos-sin-inventariar.md`.
+
+- **Pruebas:**
+  - `untracked-loose.e2e-spec.ts` pasa de 4 a 6 casos;
+  - un sondeo temporal del interruptor, corrido solo y luego retirado del
+    repositorio, comprobó que la respuesta sigue visible y corregible y que
+    el cambio queda en auditoría; el interruptor quedó encendido;
+  - suite e2e completa 379/379 (56 archivos);
+  - unitarias 129/129;
+  - lint del API con los 2 avisos previos;
+  - web build correcto.
+- **Datos de los sondeos** en la base de pruebas, con prefijos `ZS-`,
+  `ZB-` y `ZBM-`.
+
+**Sin migración nueva** (sigue la `20261217180000_dispatch_untracked_loose`,
+aún sin desplegar).

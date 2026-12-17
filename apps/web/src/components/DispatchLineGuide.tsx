@@ -50,9 +50,26 @@ export function DispatchLineGuide({
   const toTake = line.loose.items.filter((item) => item.toTake > 0)
   const [draft, setDraft] = useState<string | null>(null)
   const pieces = line.pieces
-  const undecided = pieces?.offcut === null && open
-  const fromStock = line.authorised - (pieces?.offcut ?? 0)
+  const piecesUndecided = pieces?.offcut === null && open
+  // First check the store's loose profiles without inventory (17/12/2026).
+  const unchecked = open && line.untracked.asked && line.untracked.quantity === null
+  const undecided = piecesUndecided || unchecked
+  const untracked = line.untracked.quantity ?? 0
+  const room = line.authorised - (pieces?.offcut ?? 0)
+  const fromStock = room - untracked
   const done = !undecided && line.pending === 0
+  const [looseDraft, setLooseDraft] = useState<string | null>(null)
+  const looseValid = looseDraft !== null && /^\d+$/.test(looseDraft) && Number(looseDraft) <= room
+  const editLoose = (value: string | null) => {
+    setLooseDraft(value)
+    onPieceEdit(value !== null)
+    setOpening(null)
+  }
+  const saveLoose = (quantity: number) =>
+    run(async () => {
+      await request(`/dispatches/${enc(dispatch.id)}/lines/${enc(line.id)}/untracked`, { method: 'POST', body: { quantity } })
+      editLoose(null)
+    })
   const percent = fromStock ? Math.round((line.prepared / fromStock) * 100) : 100
   const valid = draft !== null && /^\d+$/.test(draft) && Number(draft) <= line.authorised
   const editSplit = (value: string | null) => {
@@ -115,7 +132,7 @@ export function DispatchLineGuide({
           </p>
         </div>
         <div className={`guide-status${done ? ' ok' : ''}`}>
-          {dispatch.status === 'CANCELLED' ? 'SIN SALIDA' : undecided ? 'FALTA DECIDIR' : done ? '✓ LISTO' : `FALTAN ${line.pending}`}
+          {dispatch.status === 'CANCELLED' ? 'SIN SALIDA' : piecesUndecided ? 'FALTA DECIDIR' : unchecked ? 'REVISA EL ALMACÉN' : done ? '✓ LISTO' : `FALTAN ${line.pending}`}
           {!undecided && fromStock > 0 ? <small>{line.prepared} de {fromStock} perfiles</small> : null}
         </div>
       </header>
@@ -126,8 +143,8 @@ export function DispatchLineGuide({
       {pieces ? (
         <div className="guide-pieces">
           <strong>{plural(pieces.total, 'pieza', 'piezas')} de {Number(pieces.lengthMeters).toFixed(2).replace('.', ',')} m</strong>
-          {pieces.decided ? <span>{fromStock} de tira · {pieces.offcut} de retal</span> : null}
-          {executor && open && (undecided || draft !== null) ? (
+          {pieces.decided ? <span>{room} de tira · {pieces.offcut} de retal</span> : null}
+          {executor && open && (piecesUndecided || draft !== null) ? (
             <>
               <strong>¿De dónde las sacas?</strong>
               <small>De tira: un perfil entero por pieza, de paquete o suelto. De retal: no descuenta inventario.</small>
@@ -151,7 +168,41 @@ export function DispatchLineGuide({
         </div>
       ) : null}
 
-      {open && !done && !undecided && draft === null ? (
+      {/* Also when the question was turned off after answering: the answer still counts. */}
+      {(line.untracked.asked || line.untracked.quantity !== null) && !piecesUndecided && (unchecked || untracked > 0 || looseDraft !== null || open) ? (
+        <div className="guide-pieces">
+          {executor && open && (unchecked || looseDraft !== null) ? (
+            <>
+              <strong>🔎 Revisa primero el almacén</strong>
+              <small>
+                ¿Cuántos perfiles sueltos <strong>sin inventariar</strong> de {line.referenceCode} · {colour} tomaste? Son los sueltos de antes del
+                sistema: se entregan al cliente, pero no suman ni descuentan inventario. Si no hay, escribe 0.
+              </small>
+              <label>Sueltos sin inventariar
+                <input type="text" inputMode="numeric" value={looseDraft ?? ''} placeholder={`0 a ${room}`}
+                  disabled={busy || parentBusy} onChange={(e) => editLoose(e.target.value)} />
+              </label>
+              <span aria-live="polite">{looseValid ? `Del inventario: ${room - Number(looseDraft)}` : `Indica un entero entre 0 y ${room}.`}</span>
+              <div className="actions">
+                <button type="button" className="button" disabled={busy || parentBusy || !looseValid} onClick={() => void saveLoose(Number(looseDraft))}>Guardar</button>
+                {unchecked && looseDraft === null ? (
+                  <button type="button" className="button button-secondary" disabled={busy || parentBusy} onClick={() => void saveLoose(0)}>No hay sueltos (0)</button>
+                ) : null}
+                {!unchecked ? <button type="button" className="text-button" disabled={busy} onClick={() => { editLoose(null); setError(null) }}>Volver</button> : null}
+              </div>
+            </>
+          ) : !unchecked ? (
+            <>
+              <span>Sueltos sin inventariar del almacén: <strong>{untracked}</strong>{untracked > 0 ? ` · del inventario: ${fromStock}` : ''}</span>
+              {open && executor ? <button type="button" className="text-button" disabled={busy || parentBusy} onClick={() => editLoose(String(untracked))}>Cambiar</button> : null}
+            </>
+          ) : (
+            <span>Falta que bodega revise los sueltos sin inventariar del almacén.</span>
+          )}
+        </div>
+      ) : null}
+
+      {open && !done && !undecided && draft === null && looseDraft === null ? (
         <ol className="guide-tasks">
           {toTake.map((item) => (
             <li key={item.bundleId} className={item.chipless ? 'task-chipless' : 'task-loose'}>

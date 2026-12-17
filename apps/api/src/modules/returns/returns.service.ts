@@ -235,6 +235,35 @@ export class ReturnsService {
     return byLine;
   }
 
+  // Loose profiles without inventory each order line delivered and that did
+  // not come back yet: received good profiles that did not go into a bundle
+  // (RETURN) came back as such. Only whole profiles with inventory.
+  private async untrackedLeft(client: Tx | PrismaService, orderLineIds: string[]) {
+    const [delivered, received, back] = await Promise.all([
+      client.dispatchLine.groupBy({
+        by: ['salesOrderLineId'],
+        where: { salesOrderLineId: { in: orderLineIds }, untrackedLoose: { gt: 0 }, dispatch: { status: 'CONFIRMED' } },
+        _sum: { untrackedLoose: true },
+      }),
+      client.salesReturnLine.groupBy({
+        by: ['salesOrderLineId'],
+        where: { salesOrderLineId: { in: orderLineIds }, salesReturn: { status: 'RECEIVED' } },
+        _sum: { goodQuantity: true },
+      }),
+      client.inventoryMovement.findMany({
+        where: { type: 'RETURN', salesReturnLine: { salesOrderLineId: { in: orderLineIds } } },
+        select: { quantity: true, salesReturnLine: { select: { salesOrderLineId: true } } },
+      }),
+    ]);
+    const left = new Map<string, number>();
+    for (const row of delivered) {
+      const good = received.find((r) => r.salesOrderLineId === row.salesOrderLineId)?._sum.goodQuantity ?? 0;
+      const restocked = back.filter((m) => m.salesReturnLine!.salesOrderLineId === row.salesOrderLineId).reduce((sum, m) => sum + m.quantity, 0);
+      left.set(row.salesOrderLineId, Math.max(0, (row._sum.untrackedLoose ?? 0) - (good - restocked)));
+    }
+    return left;
+  }
+
   async list(query: ReturnQueryDto, user: SafeUser) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
@@ -705,6 +734,7 @@ export class ReturnsService {
       // Where each line goes back to.
       const orderLineIds = lines.map((l) => l.salesOrderLineId);
       const sources = await this.sources(tx, orderLineIds, item.inventoryLocationId);
+      const untrackedLeft = await this.untrackedLeft(tx, orderLineIds);
       const location = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: item.inventoryLocationId } });
       const plan: { lineId: string; bundleId: string; quantity: number; closed: boolean }[] = [];
       const sealed = new Map<string, number>();
@@ -738,11 +768,16 @@ export class ReturnsService {
         // A cut piece cannot restore a full profile, even if cut from stock.
         // Keep its financial share and reception counts, never a RETURN.
         if (loose === 0 || !line.salesOrderLine.stockTracked || line.salesOrderLine.lengthMeters !== null) continue;
+        // What left as loose profiles without inventory comes back first as
+        // such: received and credited, never into the inventory
+        // (docs/sueltos-sin-inventariar.md).
+        const toStock = loose - Math.min(loose, untrackedLeft.get(line.salesOrderLineId) ?? 0);
+        if (toStock === 0) continue;
         const candidates = [...(sources.get(line.salesOrderLineId)?.values() ?? [])].filter((s) => s.here);
-        const allocation = allocateReturn(candidates, loose);
+        const allocation = allocateReturn(candidates, toStock);
         if (!allocation) {
           throw new ConflictException(
-            `Renglón ${line.salesOrderLine.lineNo}: no se encontró en ${location.name} de qué paquetes salieron ${profiles(loose)}. Pide ayuda al administrador`,
+            `Renglón ${line.salesOrderLine.lineNo}: no se encontró en ${location.name} de qué paquetes salieron ${profiles(toStock)}. Pide ayuda al administrador`,
           );
         }
         for (const a of allocation) plan.push({ lineId: line.id, bundleId: a.bundleId, quantity: a.quantity, closed: false });

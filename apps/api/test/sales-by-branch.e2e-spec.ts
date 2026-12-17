@@ -223,6 +223,8 @@ describe('Sales by branch (e2e)', () => {
         [loose.epc, 'Almacén'],
       ].sort(byFirst),
     );
+    // A branch with a store asks first for loose profiles without inventory (none here).
+    await http().post(`/dispatches/${dispatch.id}/lines/${line.id}/untracked`).set(as('WAREHOUSE')).send({ quantity: 0 }).expect(200);
     await http().post(`/dispatches/${dispatch.id}/confirm`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(200);
     const exits = await prisma.inventoryMovement.findMany({ where: { dispatchId: dispatch.id }, select: { bundleId: true, sourceLocationId: true, quantity: true } });
     expect(exits.map((m) => [m.bundleId, m.sourceLocationId, m.quantity]).sort(byFirst)).toEqual(
@@ -274,6 +276,8 @@ describe('Sales by branch (e2e)', () => {
     [line] = ((await http().get(`/dispatches/${dispatch.id}`).set(as('WAREHOUSE_STORE')).expect(200)).body as { lines: Line[] }).lines;
     expect(line.pending).toBe(5);
     await http().post(`/dispatches/${dispatch.id}/loose/prepare`).set(as('WAREHOUSE_STORE')).send({ lines: [{ dispatchLineId: line.id, quantity: 5 }] }).expect(200);
+    // A branch with a store asks first for loose profiles without inventory (none here).
+    await http().post(`/dispatches/${dispatch.id}/lines/${line.id}/untracked`).set(as('WAREHOUSE_STORE')).send({ quantity: 0 }).expect(200);
     await http().post(`/dispatches/${dispatch.id}/confirm`).set(as('WAREHOUSE_STORE')).send({ operationKey: randomUUID() }).expect(200);
     const exits = await prisma.inventoryMovement.findMany({ where: { dispatchId: dispatch.id }, select: { bundleId: true, sourceLocationId: true, quantity: true } });
     expect(exits.map((m) => [m.bundleId, m.sourceLocationId, m.quantity]).sort(byFirst)).toEqual(

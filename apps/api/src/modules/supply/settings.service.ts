@@ -1,12 +1,15 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import type { Tx } from '../../shared/db.js';
+import { audit, type Tx } from '../../shared/db.js';
 
 // Administrative configuration (no secrets). Real supplier names are entered
 // by administration; nothing is invented here.
 export const SETTING_KEYS = {
   chinaSupplierId: 'china.supplierId',
   dispatchSupervisorId: 'dispatch.supervisorUserId',
+  // 'off' stops asking for loose profiles without inventory in dispatches
+  // (docs/sueltos-sin-inventariar.md); absent = on.
+  askUntrackedLoose: 'dispatch.askUntrackedLoose',
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
@@ -30,6 +33,11 @@ export class SettingsService {
     return { id: supplier.id, code: supplier.code, name: supplier.name };
   }
 
+  // Dispatches ask for loose profiles without inventory unless turned off.
+  async asksUntrackedLoose(client: Tx | PrismaService = this.prisma) {
+    return (await this.get(SETTING_KEYS.askUntrackedLoose, client)) !== 'off';
+  }
+
   async view() {
     const chinaSupplierId = await this.get(SETTING_KEYS.chinaSupplierId);
     const dispatchSupervisorId = await this.get(SETTING_KEYS.dispatchSupervisorId);
@@ -41,10 +49,10 @@ export class SettingsService {
         ? this.prisma.user.findUnique({ where: { id: dispatchSupervisorId }, select: { id: true, name: true, role: true, active: true } })
         : null,
     ]);
-    return { chinaSupplier: supplier, dispatchSupervisor: supervisor };
+    return { chinaSupplier: supplier, dispatchSupervisor: supervisor, askUntrackedLoose: await this.asksUntrackedLoose() };
   }
 
-  async update(input: { chinaSupplierId?: string | null; dispatchSupervisorId?: string | null }, userId: string) {
+  async update(input: { chinaSupplierId?: string | null; dispatchSupervisorId?: string | null; askUntrackedLoose?: boolean }, userId: string) {
     await this.prisma.$transaction(async (tx) => {
       if (input.chinaSupplierId !== undefined) {
         if (input.chinaSupplierId) {
@@ -72,6 +80,14 @@ export class SettingsService {
           }
         }
         await this.write(tx, SETTING_KEYS.dispatchSupervisorId, input.dispatchSupervisorId, userId);
+      }
+      if (input.askUntrackedLoose !== undefined) {
+        const previous = await this.asksUntrackedLoose(tx);
+        await this.write(tx, SETTING_KEYS.askUntrackedLoose, input.askUntrackedLoose ? 'on' : 'off', userId);
+        // Who turned the question on or off, and when (audit).
+        if (previous !== input.askUntrackedLoose) {
+          await audit(tx, { entity: 'Setting', entityId: SETTING_KEYS.askUntrackedLoose, action: input.askUntrackedLoose ? 'TURNED_ON' : 'TURNED_OFF', userId, data: { previous, value: input.askUntrackedLoose } });
+        }
       }
     });
     return this.view();

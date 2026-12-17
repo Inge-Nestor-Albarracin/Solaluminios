@@ -14,6 +14,9 @@ export function placeText(location: string, aisle: number | null, rack: number |
 // Totals of what is left in the whole dispatch, for the status at the top.
 export function pendingWork(dispatch: DispatchDetail) {
   let decisions = 0
+  // Lines still waiting for «¿cuántos sueltos sin inventariar tomaste?».
+  let checks = 0
+  let untracked = 0
   let offcuts = 0
   let bundles = 0
   let openings = 0
@@ -25,7 +28,12 @@ export function pendingWork(dispatch: DispatchDetail) {
       decisions += line.pieces.total
       continue
     }
+    if (line.untracked.asked && line.untracked.quantity === null) {
+      checks += 1
+      continue
+    }
     offcuts += line.pieces?.offcut ?? 0
+    untracked += line.untracked.quantity ?? 0
     bundles += line.suggested.filter((s) => !s.needsOpening).length
     openings += line.suggested.filter((s) => s.needsOpening).length
     for (const item of line.loose.items) {
@@ -34,11 +42,11 @@ export function pendingWork(dispatch: DispatchDetail) {
     }
     unassigned += shortage(line)
   }
-  return { decisions, offcuts, bundles, openings, chipless, loose, unassigned }
+  return { decisions, checks, offcuts, untracked, bundles, openings, chipless, loose, unassigned }
 }
 
 // Profiles of the line with nothing reserved to cover them in this warehouse.
 export function shortage(line: DispatchLine) {
   const covered = line.prepared + line.loose.toTake + line.suggested.reduce((sum, s) => sum + s.quantity, 0)
-  return Math.max(0, line.authorised - (line.pieces?.offcut ?? 0) - covered)
+  return Math.max(0, line.authorised - (line.pieces?.offcut ?? 0) - (line.untracked.quantity ?? 0) - covered)
 }

@@ -1466,6 +1466,10 @@ model DispatchLine {
   quantity           Int
   // Short pieces sourced outside stock. Null = undecided or not applicable.
   offcutPieces       Int?
+  // Loose profiles WITHOUT inventory taken from the store (from before the
+  // system; docs/sueltos-sin-inventariar.md): delivered, never moved in
+  // stock. Null = not answered (or not asked).
+  untrackedLoose     Int?
   // Confirmed delivery; set only by the dispatch confirmation.
   dispatchedQuantity Int    @default(0)
 
