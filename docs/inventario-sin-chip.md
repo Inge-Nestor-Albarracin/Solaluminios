@@ -40,18 +40,30 @@ Origen China para las tres hojas. Se usa REFERENCIA (B) y STOCK (G)
 guardado por Excel; recalcular y guardar antes de subir. No sumar entradas
 ni restar salidas otra vez. Cada negativo cuenta como cero, sin compensar
 otros saldos. Ceros y negativos se omiten. La carga suma, no sincroniza
-ni borra existencias anteriores. Máximo 500 filas por destino; si supera
-el límite, dividir sin repetir filas. La revisión no guarda datos.
+ni borra existencias anteriores. Máximo 500 filas por carga, contadas
+después de omitir ceros, negativos, especiales y lo que no está en el
+catálogo; si supera el límite, dividir sin repetir filas. La revisión no
+guarda datos.
 
 Reglas del usuario (17/12/2026):
 
-- **Solo se cargan referencias y colores que ya existen en el catálogo.**
-  Las filas de referencias o colores desconocidos (por ejemplo 2996, 2875,
-  MADERA, NOGAL OSCURO, ROBLE TEXT, CHL o los CURVO) se omiten y se listan
-  en un aviso; no se ofrecen para corregir.
-- **TECHO es el burro 10** de su pasillo: P3TECHO-… = pasillo 3, burro 10.
+- **Solo se cargan referencias y colores que ya existen en el catálogo y
+  están activos.** Las filas de referencias o colores desconocidos o
+  inactivos (por ejemplo 2996, 2875, MADERA, NOGAL OSCURO, ROBLE TEXT o CHL)
+  se omiten y se listan en un aviso; no se ofrecen para corregir. Los
+  códigos del catálogo con espacios («3604 LENNER») se reconocen escritos
+  sin espacio en el Excel. Guardar una referencia o un color inactivo da 400.
+- **TECHO es el burro 10** de su pasillo y solo existe en el tercer nivel,
+  pasillos 9 a 12: P11TECHO-… = pasillo 11, burro 10. Un TECHO en otro
+  pasillo queda bloqueado para escoger su ubicación en pantalla.
 - **Las medidas especiales (4,80, 5,20…) y CURVO no importan aún**: se
-  omiten y se cuentan en el aviso de cada hoja.
+  omiten y se cuentan en el aviso de cada hoja. CURVO se reconoce antes o
+  después del color (704CURVONP o 704NPCURVO).
+- Si la bodega ya tiene inventario sin chip, la revisión avisa que guardar
+  otra vez el mismo archivo lo suma de nuevo (solo aviso, decisión del
+  usuario del 17/12/2026).
+- El archivo del 07/08/2026 es solo el formato de referencia; el inventario
+  real todavía no se ha subido.
 - Una fila sin pasillo ni burro en el código (por ejemplo «T237BP» en
   BODEGA PRINCIPAL) queda para escoger su ubicación en pantalla.
 
@@ -133,6 +145,9 @@ perfiles).
 - Un paquete sin chip no dice de qué contenedor vino: no toma el costo de la
   compra del contenedor y queda con costo pendiente.
 - La carga suma: subir dos veces el mismo archivo duplica el inventario sin
-  chip (la revisión lo avisa).
+  chip (la revisión lo avisa; no se bloquea).
+- El origen China lo fija la lectura del Excel operativo y la pantalla; el
+  API acepta el origen que se le envía (la plantilla genérica permite
+  Nacional).
 - La pantalla de carga está en Administración; un usuario de bodega puede usar
   el API, pero todavía no tiene la pantalla.

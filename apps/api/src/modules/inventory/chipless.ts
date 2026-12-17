@@ -114,6 +114,11 @@ export function parseChiplessRows(rows: Cell[][]): { rows: ChiplessRow[]; errors
 
 const warehouseName = 'BODEGAPRINCIPAL';
 const TECHO_RACK = 10;
+// TECHO exists only in the third level: aisles 9 to 12 (user, 17/12/2026).
+const TECHO_AISLES = [9, 10, 11, 12];
+// Rows read from the operative workbook before dropping those not in the
+// catalog; what is saved is still capped at MAX_CHIPLESS_ROWS (service).
+const MAX_WORKBOOK_ROWS = 3000;
 const retailNames = ['ALMACENIMPORTADO', 'ALMACENVITRAL'];
 const keyOf = (value: string) => titleKey({ value, percent: false });
 
@@ -150,16 +155,22 @@ function inventorySnapshot(sheets: ExcelJS.Worksheet[], retail: boolean) {
       const stock = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : null;
       if (stock !== null && stock < 0) { negative++; return; }
       if (stock === 0) { zero++; return; }
-      if (rows.length > MAX_CHIPLESS_ROWS) return;
+      if (rows.length > MAX_WORKBOOK_ROWS) return;
       const issues: ChiplessIssue[] = [];
       const code = originalCode.toUpperCase().replace(/\s+/g, '');
       const location = /^P(\d+)(?:B(\d+)|TECHO)-/.exec(code);
       const material = code.slice(location?.[0].length ?? 0);
       const parts = /^([A-Z0-9]+?)(BM|BP|NP|CH|CR|BR|MADERA|NOGALOSCURO|ROBLETEXT|CHL)(\d+[.,]\d+|CURVO)?$/.exec(material);
-      if (parts?.[3]) { special++; return; }
-      // TECHO is rack 10 of its aisle (user, 17/12/2026): P3TECHO = aisle 3, rack 10.
-      const rackNumber = !retail && location ? (location[2] ? Number(location[2]) : TECHO_RACK) : null;
-      if (!retail && rackNumber === null) issues.push({ field: 'rack', blocking: true, message: 'Sin burro identificado: elige la ubicación real.' });
+      // CURVO anywhere in the code (704CURVONP or 704NPCURVO) is a curve.
+      if (parts?.[3] || material.includes('CURVO')) { special++; return; }
+      // TECHO is rack 10 of its aisle, only in aisles 9 to 12 (user,
+      // 17/12/2026): P11TECHO = aisle 11, rack 10.
+      const techo = !!location && !location[2];
+      const techoAllowed = techo && TECHO_AISLES.includes(Number(location[1]));
+      const rackNumber = !retail && location ? (location[2] ? Number(location[2]) : techoAllowed ? TECHO_RACK : null) : null;
+      if (!retail && rackNumber === null) {
+        issues.push({ field: 'rack', blocking: true, message: techo ? 'TECHO solo existe en los pasillos 9 a 12: elige la ubicación real.' : 'Sin burro identificado: elige la ubicación real.' });
+      }
       const valid = stock !== null && Number.isInteger(stock) && stock > 0 && stock <= 1_000_000;
       if (!valid) issues.push({ field: 'quantity', blocking: true, message: value === null ? 'STOCK sin resultado: recalcula y guarda en Excel.' : `STOCK inválido (${value}): corrige o quita la fila.` });
       rows.push({
@@ -170,7 +181,7 @@ function inventorySnapshot(sheets: ExcelJS.Worksheet[], retail: boolean) {
         origin: 'CHINA', originText: 'China', quantity: valid ? stock : null,
       });
     });
-    if (rows.length > MAX_CHIPLESS_ROWS) return fail(`Más de ${MAX_CHIPLESS_ROWS} filas para este destino. Divide el archivo; no se cargó ninguna fila.`);
+    if (rows.length > MAX_WORKBOOK_ROWS) return fail(`Más de ${MAX_WORKBOOK_ROWS} filas para este destino. Divide el archivo; no se cargó ninguna fila.`);
     errors.push(
       `${sheet.name}: ${rows.length - start} filas para revisar. Se omitieron ${zero} en cero, ${negative} con saldo negativo (se toman como cero) y ${special} de medidas especiales o curvas.`,
     );

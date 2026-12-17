@@ -7,7 +7,7 @@ import { aisleLabel, aisleRack } from '../locations/aisle-rack.js';
 import { colorChipCode, colorKey, referenceCandidates } from '../packing-lists/packing-list-compare.js';
 import { LotsService } from '../supply/lots.service.js';
 import { suggest, type CatalogOption } from '../supply/purchase-import.js';
-import { buildChiplessTemplate, readChiplessWorkbook, type ChiplessRow } from './chipless.js';
+import { MAX_CHIPLESS_ROWS, buildChiplessTemplate, readChiplessWorkbook, type ChiplessRow } from './chipless.js';
 import type { SaveChiplessDto } from './dto/chipless.dto.js';
 
 // Profile references (accessories have their own flows).
@@ -62,7 +62,8 @@ export class ChiplessService {
         select: { referenceId: true, finishId: true, quantity: true, lot: { select: { origin: true } } },
       }),
     ]);
-    const referenceByCode = new Map(references.map((r) => [r.code.toUpperCase(), r]));
+    // The workbook writes codes without spaces (3604LENNER for «3604 LENNER»).
+    const referenceByCode = new Map(references.flatMap((r) => [[r.code.toUpperCase().replace(/\s+/g, ''), r] as const, [r.code.toUpperCase(), r] as const]));
     const referenceOptions = references.filter((r) => r.active && r.family?.kind !== 'ACCESSORY').map(item);
     const finishOptions = finishes.filter((f) => f.active).map(item);
     const unknownReferences = new Map<string, { text: string; rows: number[]; suggestions: CatalogOption[]; suggested: string | null }>();
@@ -84,7 +85,7 @@ export class ChiplessService {
         const found = referenceCandidates(row.referenceText).map((code) => referenceByCode.get(code)).find(Boolean);
         if (found && found.family?.kind !== 'ACCESSORY') {
           result.reference = item(found);
-          if (!found.active) result.issues.push({ field: 'reference', message: `La referencia ${found.code} está inactiva`, blocking: false });
+          if (!found.active) result.issues.push({ field: 'reference', message: `La referencia ${found.code} está inactiva: actívala en el catálogo o quita la fila`, blocking: true });
         } else {
           const group = unknown(unknownReferences, row.referenceText, row.rowNumber, referenceOptions);
           // Never bulk-accept a special length or ambiguous reference.
@@ -107,8 +108,10 @@ export class ChiplessService {
           finishes.find((f) => colorKey(f.code) === key) ??
           (chipCode ? finishes.find((f) => f.epcCode === chipCode) : undefined) ??
           finishes.find((f) => colorKey(f.code) === alias || (f.description !== null && [key, alias].includes(colorKey(f.description))));
-        if (found) result.finish = item(found);
-        else {
+        if (found) {
+          result.finish = item(found);
+          if (!found.active) result.issues.push({ field: 'finish', message: `El color ${found.code} está inactivo: actívalo en el catálogo o quita la fila`, blocking: true });
+        } else {
           const group = unknown(unknownColors, row.colorText, row.rowNumber, finishOptions);
           const best = group.suggestions.find((o) => o.id === group.suggested);
           result.issues.push({
@@ -137,19 +140,28 @@ export class ChiplessService {
     // colours already in the catalog are taken (user, 17/12/2026); the rest is
     // skipped and listed, never offered for correction.
     const report = parsed.rows.some((row) => row.sheetName);
-    const skipped = report ? rows.filter((row) => !row.reference || !row.finish) : [];
-    const kept = report ? rows.filter((row) => row.reference && row.finish) : rows;
+    const inactive = (row: (typeof rows)[number]) => row.issues.some((issue) => issue.blocking && /inactiv/.test(issue.message));
+    const usable = (row: (typeof rows)[number]) => !!row.reference && !!row.finish && !inactive(row);
+    const skipped = report ? rows.filter((row) => !usable(row)) : [];
+    const kept = report ? rows.filter(usable) : rows;
+    if (kept.length > MAX_CHIPLESS_ROWS) {
+      throw new BadRequestException(`Quedan ${kept.length} filas para cargar y el máximo es ${MAX_CHIPLESS_ROWS} por vez. Divide el archivo; no se cargó ninguna fila.`);
+    }
     const notices = [...parsed.errors];
     if (skipped.length > 0) {
       const codes = [...new Set(skipped.map((row) => row.originalCode ?? row.referenceText))];
       notices.push(
-        `Se omitieron ${skipped.length} filas de referencias o colores que no están en el catálogo: ${codes.slice(0, 20).join(', ')}${codes.length > 20 ? ` y ${codes.length - 20} más` : ''}.`,
+        `Se omitieron ${skipped.length} filas de referencias o colores que no están en el catálogo o están inactivos: ${codes.slice(0, 20).join(', ')}${codes.length > 20 ? ` y ${codes.length - 20} más` : ''}.`,
       );
     }
     const already: Record<string, number> = {};
     for (const bundle of existing) {
       const key = `${bundle.referenceId}|${bundle.finishId}|${bundle.lot?.origin ?? ''}`;
       already[key] = (already[key] ?? 0) + bundle.quantity;
+    }
+    const loaded = existing.reduce((sum, bundle) => sum + bundle.quantity, 0);
+    if (loaded > 0) {
+      notices.push(`${location.name} ya tiene ${loaded} perfiles sin chip cargados. Si este archivo ya se subió, guardarlo otra vez los suma de nuevo.`);
     }
     return {
       location: { id: location.id, name: location.name, retail: location.type === 'RETAIL_STORE' },
@@ -191,8 +203,11 @@ export class ChiplessService {
             const n = index + 1;
             const reference = await tx.reference.findUnique({ where: { id: row.referenceId }, select: { active: true, family: { select: { kind: true } } } });
             if (!reference) throw new NotFoundException(`Renglón ${n}: la referencia no existe`);
+            if (!reference.active) throw new BadRequestException(`Renglón ${n}: la referencia está inactiva`);
             if (reference.family?.kind === 'ACCESSORY') throw new BadRequestException(`Renglón ${n}: la referencia es un accesorio`);
-            if (!(await tx.finish.findUnique({ where: { id: row.finishId }, select: { id: true } }))) throw new NotFoundException(`Renglón ${n}: el color no existe`);
+            const finish = await tx.finish.findUnique({ where: { id: row.finishId }, select: { active: true } });
+            if (!finish) throw new NotFoundException(`Renglón ${n}: el color no existe`);
+            if (!finish.active) throw new BadRequestException(`Renglón ${n}: el color está inactivo`);
             const rackId = retail ? null : await this.rackOf(tx, row.aisleId, location.id, n, row.rackNumber);
             const provenance = await this.lots.resolveEntryProvenance(tx, row.origin as MaterialOrigin, row.origin === 'NATIONAL' ? dto.nationalSupplierId : undefined);
             const lot = await this.lots.findOrCreateEntryLot(tx, { entryKey: `chipless:${dto.operationKey}`, ...provenance, referenceId: row.referenceId, finishId: row.finishId }, user.id);

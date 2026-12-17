@@ -114,7 +114,9 @@ export function contadoSplit(
 // about to be used (a trigger checks it too).
 export async function customerCredit(client: Pick<Tx, 'salesReturn' | 'salesOrderPayment'>, customerId: string): Promise<Decimal> {
   const credited = await client.salesReturn.aggregate({ where: { customerId, status: 'RECEIVED', settlement: 'CREDIT' }, _sum: { settledAmount: true } });
-  const used = await client.salesOrderPayment.aggregate({ where: { medium: 'CREDIT_BALANCE', salesOrder: { customerId } }, _sum: { amount: true } });
+  // Credit used by an order that was later cancelled goes back to the
+  // customer (a cancelled order delivered nothing; see cancelOrder).
+  const used = await client.salesOrderPayment.aggregate({ where: { medium: 'CREDIT_BALANCE', salesOrder: { customerId, status: { not: 'CANCELLED' } } }, _sum: { amount: true } });
   return dec(credited._sum.settledAmount).minus(dec(used._sum.amount));
 }
 

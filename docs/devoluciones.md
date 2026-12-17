@@ -152,9 +152,12 @@ más prudente, fácil de cambiar después:
   distintas, se pide una devolución por cada una.
 - **Órdenes canceladas:** no reciben devoluciones.
 - **Accesorios:** no aplica, porque no se venden todavía.
-- **Saldo a favor:** no vence ni se puede reintegrar después. Un pago con
-  saldo a favor hecho en una orden que luego se cancela queda en esa orden,
-  igual que el efectivo (hueco que ya existía).
+- **Saldo a favor:** no vence ni se puede reintegrar después. Si una orden
+  pagada con saldo a favor se cancela, ese saldo vuelve al cliente (desde el
+  17/12/2026). El efectivo de una orden cancelada sigue quedando en la orden.
+- **Cancelar con material entregado:** una orden no se cancela mientras el
+  cliente tenga material que bodega ya despachó; primero se recibe la
+  devolución (17/12/2026).
 - **Material dañado:** no tiene un destino propio (merma). Solo queda
   registrado en la devolución.
 - **Cambio directo:** no hay un cambio en un solo paso (opción 4 del plan).

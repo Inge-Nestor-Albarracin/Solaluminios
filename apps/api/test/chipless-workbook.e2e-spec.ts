@@ -12,8 +12,8 @@ import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 // ALMACEN IMPORTADO and ALMACEN VITRAL; only REFERENCIA (B) and the cached
 // STOCK (G) of the inventory table count, never the movement table on the
 // right. P3B2-173BM = aisle 3, rack 2, reference 173, colour BM; TECHO is
-// rack 10. Zeros, negatives, special lengths (4,80, CURVO…) and references
-// or colours not in the catalog are skipped (user, 17/12/2026); everything
+// rack 10, only in aisles 9 to 12. Zeros, negatives, special lengths (4,80, CURVO…) and references
+// or colours not in the catalog (or inactive) are skipped (user, 17/12/2026); everything
 // is China; saving adds stock without chip.
 describe('Stock without chip from the operative workbook (e2e)', () => {
   const S = uniqueSuffix();
@@ -22,7 +22,7 @@ describe('Stock without chip from the operative workbook (e2e)', () => {
   let prisma: PrismaService;
   const H: Record<string, Record<string, string>> = {};
   const U: Record<string, string> = {};
-  const ids = { branch: '', bodega: '', almacen: '', aisle: '', rack1: '', rack2: '', rack10: '', ref: '', finish: '', cn: '' };
+  const ids = { branch: '', bodega: '', almacen: '', aisle: '', rack1: '', rack2: '', rack10: '', aisle11: '', rack11x10: '', inactive: '', ref: '', finish: '', cn: '' };
   let createdFinish = false;
   let previousChina: string | null = null;
   let ip = 0;
@@ -91,6 +91,9 @@ describe('Stock without chip from the operative workbook (e2e)', () => {
     ids.rack1 = (await prisma.rack.create({ data: { aisleId: ids.aisle, number: 1 } })).id;
     ids.rack2 = (await prisma.rack.create({ data: { aisleId: ids.aisle, number: 2 } })).id;
     ids.rack10 = (await prisma.rack.create({ data: { aisleId: ids.aisle, number: 10 } })).id;
+    ids.aisle11 = (await prisma.aisle.create({ data: { inventoryLocationId: ids.bodega, number: 11 } })).id;
+    ids.rack11x10 = (await prisma.rack.create({ data: { aisleId: ids.aisle11, number: 10 } })).id;
+    ids.inactive = (await prisma.reference.create({ data: { code: `WI${S}`, description: 'Referencia inactiva', active: false } })).id;
     await prisma.user.update({ where: { id: U.WAREHOUSE }, data: { defaultInventoryLocationId: ids.bodega } });
     ids.ref = (await prisma.reference.create({ data: { code: REF, description: 'Sillar de prueba' } })).id;
     const existing = await prisma.finish.findUnique({ where: { code: 'BM' } });
@@ -120,10 +123,10 @@ describe('Stock without chip from the operative workbook (e2e)', () => {
         () => prisma.supplier.deleteMany({ where: { id: ids.cn } }),
         () => prisma.auditEvent.deleteMany({ where: { userId: { in: users } } }),
         () => prisma.user.deleteMany({ where: { id: { in: users } } }),
-        () => prisma.reference.deleteMany({ where: { id: ids.ref } }),
+        () => prisma.reference.deleteMany({ where: { id: { in: [ids.ref, ids.inactive] } } }),
         () => (createdFinish ? prisma.finish.deleteMany({ where: { id: ids.finish } }) : Promise.resolve()),
-        () => prisma.rack.deleteMany({ where: { id: { in: [ids.rack1, ids.rack2, ids.rack10] } } }),
-        () => prisma.aisle.deleteMany({ where: { id: ids.aisle } }),
+        () => prisma.rack.deleteMany({ where: { id: { in: [ids.rack1, ids.rack2, ids.rack10, ids.rack11x10] } } }),
+        () => prisma.aisle.deleteMany({ where: { id: { in: [ids.aisle, ids.aisle11] } } }),
         () => prisma.inventoryLocation.deleteMany({ where: { id: { in: [ids.bodega, ids.almacen] } } }),
         () => prisma.branch.deleteMany({ where: { id: ids.branch } }),
       ];
@@ -137,11 +140,14 @@ describe('Stock without chip from the operative workbook (e2e)', () => {
       'BODEGA PRINCIPAL': [
         [`P3B2-${REF}BM`, 10, { stock: 12 }],
         [`P3B1-${REF}BM`, 5, { stock: 0 }],
-        [`P3TECHO-${REF}BM`, 4, { stock: 4 }],
+        [`P11TECHO-${REF}BM`, 4, { stock: 4 }],
         [`P3B1-${REF}BM`, 1, { stock: -2 }],
         [`P3B1-${REF}BM4,80`, 6, { stock: 6 }],
         [`P3B9-${REF}BM`, 5, { stock: 5 }],
         [`P3B1-ZZ${S}BM`, 8, { stock: 8 }],
+        [`P3TECHO-${REF}BM`, 2, { stock: 2 }],
+        [`P3B1-${REF}CURVOBM`, 6, { stock: 6 }],
+        [`P3B1-WI${S}BM`, 3, { stock: 3 }],
       ],
       'ALMACEN IMPORTADO': [[`${REF}BM`, 7, { stock: 7 }]],
       'ALMACEN VITRAL': [
@@ -150,14 +156,14 @@ describe('Stock without chip from the operative workbook (e2e)', () => {
       ],
     });
 
-  it('a warehouse reads only BODEGA PRINCIPAL: location from the code, TECHO = rack 10, the rest skipped', async () => {
+  it('a warehouse reads only BODEGA PRINCIPAL: location from the code, TECHO = rack 10 in aisles 9-12, the rest skipped', async () => {
     const body = (await preview(ids.bodega, await file()).expect(200)).body as { rows: PreviewRow[]; notices: string[] };
     expect(body.notices).toEqual([
-      expect.stringMatching(/BODEGA PRINCIPAL: 4 filas para revisar\. Se omitieron 1 en cero, 1 con saldo negativo \(se toman como cero\) y 1 de medidas especiales o curvas/),
-      `Se omitieron 1 filas de referencias o colores que no están en el catálogo: P3B1-ZZ${S}BM.`,
+      expect.stringMatching(/BODEGA PRINCIPAL: 6 filas para revisar\. Se omitieron 1 en cero, 1 con saldo negativo \(se toman como cero\) y 2 de medidas especiales o curvas/),
+      `Se omitieron 2 filas de referencias o colores que no están en el catálogo o están inactivos: P3B1-ZZ${S}BM, P3B1-WI${S}BM.`,
     ]);
     const byRow = new Map(body.rows.map((row) => [row.rowNumber, row]));
-    expect([...byRow.keys()]).toEqual([4, 6, 9]);
+    expect([...byRow.keys()]).toEqual([4, 6, 9, 11]);
     expect(byRow.get(4)).toMatchObject({
       sheetName: 'BODEGA PRINCIPAL',
       originalCode: `P3B2-${REF}BM`,
@@ -169,8 +175,9 @@ describe('Stock without chip from the operative workbook (e2e)', () => {
       rackNumber: 2,
       issues: [],
     });
-    // TECHO: rack 10 of aisle 3.
-    expect(byRow.get(6)).toMatchObject({ aisleId: ids.aisle, rackNumber: 10, quantity: 4, issues: [] });
+    // TECHO: rack 10 of aisle 11; aisle 3 has no TECHO.
+    expect(byRow.get(6)).toMatchObject({ aisleId: ids.aisle11, rackNumber: 10, quantity: 4, issues: [] });
+    expect(byRow.get(11)!.issues).toEqual([expect.objectContaining({ field: 'rack', blocking: true, message: 'TECHO solo existe en los pasillos 9 a 12: elige la ubicación real.' })]);
     expect(byRow.get(9)!.issues).toEqual([expect.objectContaining({ field: 'rack', blocking: true, message: 'El burro 9 no está activo en el pasillo 3' })]);
   });
 
@@ -198,7 +205,21 @@ describe('Stock without chip from the operative workbook (e2e)', () => {
         rows: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'CHINA', quantity: 5, aisleId: ids.aisle, rackNumber: 9 }],
       })
       .expect(400);
+    // An inactive reference is refused when saving.
+    const inactive = await http()
+      .post('/inventory/chipless')
+      .set(as('WAREHOUSE'))
+      .send({
+        operationKey: randomUUID(),
+        inventoryLocationId: ids.bodega,
+        rows: [{ referenceId: ids.inactive, finishId: ids.finish, origin: 'CHINA', quantity: 3, aisleId: ids.aisle, rackNumber: 1 }],
+      })
+      .expect(400);
+    expect(inactive.body.message).toBe('Renglón 1: la referencia está inactiva');
     expect(await ledgerProblems(prisma, [created.id])).toEqual([]);
+    // Previewing again warns that saving would add the stock again.
+    const again = (await preview(ids.bodega, await file()).expect(200)).body as { notices: string[] };
+    expect(again.notices).toContain('Bodega principal ya tiene 12 perfiles sin chip cargados. Si este archivo ya se subió, guardarlo otra vez los suma de nuevo.');
   });
 
   it('a store reads ALMACEN IMPORTADO and ALMACEN VITRAL together, without aisles; saved loose', async () => {

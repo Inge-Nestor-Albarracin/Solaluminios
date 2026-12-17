@@ -375,11 +375,14 @@ describe('Quotes, orders and reservations under concurrency (e2e)', () => {
       const exits = await prisma.inventoryMovement.count({ where: { dispatchId: dispatch.id, type: 'EXIT' } });
       const left = (await prisma.bundle.findUniqueOrThrow({ where: { id: bundle.id } })).quantity;
       const orderStatus = (await prisma.salesOrder.findUniqueOrThrow({ where: { id: o.id } })).status;
-      // Exit first (dispatch confirmed, 5 left, order then cancelled with its
-      // delivered half) or cancellation first (no exit, dispatch cancelled).
+      // Exit first (dispatch confirmed, 5 left; the order is not cancelled
+      // while the customer has the delivered half, so it keeps the other 5
+      // reserved) or cancellation first (no exit, dispatch cancelled).
       const outcome = `${exited.status}/${cancelled.status}:${final.status}:${exits}x:${left}:${final.picks.length}p:${orderStatus}:${await active({ bundleId: bundle.id })}r`;
-      expect(['200/200:CONFIRMED:1x:5:1p:CANCELLED:0r', '409/200:CANCELLED:0x:10:0p:CANCELLED:0r']).toContain(outcome);
+      expect(['200/409:CONFIRMED:1x:5:1p:CONFIRMED:5r', '409/200:CANCELLED:0x:10:0p:CANCELLED:0r']).toContain(outcome);
       outcomes.add(outcome);
+      // Test cleanup only: free what the open order kept before retiring.
+      await prisma.stockReservation.updateMany({ where: { bundleId: bundle.id, status: 'ACTIVE' }, data: { status: 'RELEASED', closedAt: new Date() } });
       await retire(bundle.id);
     }
     console.info('partial dispatch confirm vs order cancel outcomes:', [...outcomes].join(', '));

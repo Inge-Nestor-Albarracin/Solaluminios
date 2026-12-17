@@ -52,6 +52,7 @@ import {
   MIN_PIECE_LENGTH_M,
   NO_SERVICES,
   PROFILE_LENGTH_M,
+  MAX_QUOTE_AMOUNT,
   SALE_TYPE_NAME,
   SALE_VAT_PERCENT,
   SELLER_GLOBAL_DISCOUNT_LIMIT,
@@ -326,10 +327,10 @@ function pieceLength(
   context: { lineNo: number; accessory: boolean; reference: { code: string; soldByLength: boolean }; saleType: SaleType },
 ): Decimal | null {
   const prefix = `Renglón ${context.lineNo}`;
-  if (context.saleType === 'OFFCUT' && (value === undefined || new Decimal(value).greaterThanOrEqualTo(PROFILE_LENGTH_M))) {
+  if (context.saleType === 'OFFCUT' && (value == null || new Decimal(value).greaterThanOrEqualTo(PROFILE_LENGTH_M))) {
     throw new BadRequestException(`${prefix}: en Retal escribe la medida del pedazo, menos de 6 m`);
   }
-  if (value === undefined) return null;
+  if (value == null) return null;
   const length = new Decimal(value);
   if (length.decimalPlaces() > 2) throw new BadRequestException(`${prefix}: escribe la medida en metros con máximo 2 decimales (centímetros), p. ej. 3,5`);
   if (length.greaterThan(PROFILE_LENGTH_M)) throw new BadRequestException(`${prefix}: la medida máxima es 6 m (un perfil completo)`);
@@ -889,6 +890,11 @@ export class SalesService {
     }
     // The global discount needs every line: it is split over them by base.
     const base = bases.reduce((total, line) => total.plus(line.lineSubtotal).minus(line.discountAmount), ZERO);
+    // Money columns are Decimal(18,2): an absurd amount is a typing mistake
+    // and gets a clear 400 instead of a database overflow.
+    const tooBig = bases.findIndex((line) => line.lineSubtotal.greaterThan(MAX_QUOTE_AMOUNT));
+    if (tooBig >= 0) throw new BadRequestException(`Renglón ${tooBig + 1}: el valor es demasiado grande; revisa la cantidad y el precio`);
+    if (base.greaterThan(MAX_QUOTE_AMOUNT)) throw new BadRequestException('El valor de la cotización es demasiado grande; revisa las cantidades y los precios');
     const globalApproval = await this.authoriseGlobal(tx, globalDiscountPercent, base, approval, user);
     const amounts = withGlobalDiscount(bases, globalDiscountPercent);
     for (const [index, row] of rows.entries()) await tx.quoteLine.create({ data: { ...row, ...amounts[index] } });
@@ -2043,6 +2049,7 @@ export class SalesService {
             if (!mainId) throw new BadRequestException('Elige la sucursal de la que salen los perfiles');
             const location = await tx.inventoryLocation.findUnique({ where: { id: mainId }, include: { branch: true } });
             if (!location?.active || !location.branch.active) throw new BadRequestException('La ubicación no existe o está inactiva');
+            if (dto.branchId && location.branchId !== dto.branchId) throw new BadRequestException(`La ubicación ${location.name} no es de la sucursal elegida`);
             if (location.type === 'ACCESSORY_WAREHOUSE') throw new BadRequestException('Los perfiles no salen de la bodega de accesorios: elige su ubicación');
             profileLocation = location.id;
             profileLocations = await profileScope(tx, location.id);
@@ -2127,25 +2134,37 @@ export class SalesService {
     return this.getOrder(id, user);
   }
 
-  // Releases pending reservations and open dispatches; confirmed exits stay.
+  // Releases pending reservations and open dispatches. Not while the
+  // customer keeps delivered material (it must be returned first).
   async cancelOrder(id: string, reason: string, user: SafeUser) {
     await this.prisma.$transaction(async (tx) => {
       const order = await this.lockOrder(tx, id, user);
       if (order.status === 'CANCELLED') return;
       if (order.status === 'COMPLETED') throw new ConflictException('La orden ya fue entregada por completo');
-      // Material without inventory that bodega already delivered: a
-      // cancelled order receives no returns, so the order is not cancelled
-      // while the customer has it (first its return is received).
-      const delivered = await tx.salesOrderLine.findMany({
-        where: { salesOrderId: id, stockTracked: false, deliveredAt: { not: null } },
-        select: { lineNo: true, quantity: true, returnLines: { where: { salesReturn: { status: 'RECEIVED' } }, select: { goodQuantity: true, damagedQuantity: true } } },
+      // Material bodega already delivered (confirmed dispatches, or lines
+      // without inventory marked delivered): a cancelled order receives no
+      // returns, so the order is not cancelled while the customer has it
+      // (first its return is received).
+      const lines = await tx.salesOrderLine.findMany({
+        where: { salesOrderId: id },
+        select: {
+          lineNo: true, quantity: true, stockTracked: true, deliveredAt: true,
+          dispatchLines: { where: { dispatch: { status: 'CONFIRMED' } }, select: { dispatchedQuantity: true } },
+          returnLines: { where: { salesReturn: { status: 'RECEIVED' } }, select: { goodQuantity: true, damagedQuantity: true } },
+        },
         orderBy: { lineNo: 'asc' },
       });
-      const kept = delivered.filter((line) => line.returnLines.reduce((sum, r) => sum + (r.goodQuantity ?? 0) + (r.damagedQuantity ?? 0), 0) < line.quantity);
+      const kept = lines.filter((line) => {
+        const delivered = line.stockTracked
+          ? line.dispatchLines.reduce((sum, d) => sum + d.dispatchedQuantity, 0)
+          : line.deliveredAt ? line.quantity : 0;
+        const returned = line.returnLines.reduce((sum, r) => sum + (r.goodQuantity ?? 0) + (r.damagedQuantity ?? 0), 0);
+        return delivered > returned;
+      });
       if (kept.length > 0) {
         const which = kept.length === 1 ? `el renglón ${kept[0].lineNo}` : `los renglones ${kept.map((line) => line.lineNo).join(', ')}`;
         throw new ConflictException(
-          `Bodega ya entregó ${which}, vendido sin inventario: la orden no se cancela mientras el cliente tenga ese material. Si lo devuelve, registra primero la devolución`,
+          `Bodega ya entregó ${which}: la orden no se cancela mientras el cliente tenga ese material. Si lo devuelve, registra primero la devolución`,
         );
       }
       const open = await tx.dispatch.findMany({ where: { salesOrderId: id, status: 'OPEN' }, select: { id: true } });

@@ -6391,3 +6391,64 @@ Actualizar por cada tarea terminada:
 
 No marcar una función completada porque exista su tabla. No marcar pruebas
 como ejecutadas si solo fueron preparadas para ejecución por el usuario.
+
+## Pruebas adversarias y correcciones de ventas e inventario sin chip (17/12/2026)
+
+Tres subagentes probaron el sistema: uno intentó romper ventas y despacho
+(39 pruebas de sondeo contra la base de pruebas), otro auditó la subida del
+inventario sin chip con el Excel real y otro corrió y auditó todas las
+pruebas (354/354 e2e, 125/125 unitarias antes de las correcciones).
+
+Correcciones de ventas (`sales.service.ts`, `pricing.ts`, `order-payments.ts`):
+- **Cancelar con material entregado:** una orden ya no se cancela mientras el
+  cliente tenga material de despachos confirmados (antes solo se revisaban
+  los renglones sin inventario). Primero se recibe la devolución. Antes:
+  despachar una parte y cancelar dejaba el material fuera sin devolución
+  posible.
+- `lengthMeters: null` daba 500: ahora es perfil entero (Retal pide medida).
+- Montos absurdos (p. ej. 1.000.000 × 999.999.999.999) daban 500 por
+  desbordamiento: tope de 1 billón por renglón y por cotización antes de
+  IVA (`MAX_QUOTE_AMOUNT`), 400 con mensaje.
+- Confirmar con `branchId` de una sucursal e `inventoryLocationId` de otra:
+  ahora 400.
+- El saldo a favor usado en una orden que se cancela vuelve al cliente
+  (`customerCredit` excluye las órdenes canceladas).
+
+Correcciones del inventario sin chip (`chipless.ts`, `chipless.service.ts`):
+- TECHO = burro 10 solo en los pasillos 9 a 12 (usuario); en otro pasillo
+  queda bloqueado para escoger la ubicación.
+- CURVO antes del color (704CURVONP) se omite como curva; antes se omitía
+  por casualidad como «no está en el catálogo».
+- Códigos del catálogo con espacios se reconocen sin espacio.
+- Referencias y colores inactivos: omitidos en el Excel operativo,
+  bloqueantes en la plantilla y rechazados al guardar.
+- El límite de 500 filas se cuenta después de omitir lo que no se carga.
+- Aviso si la bodega ya tiene inventario sin chip (subir dos veces suma;
+  usuario: solo avisar).
+
+Pruebas nuevas: `test/sales-hardening.e2e-spec.ts` (6: IVA fijo rechazado y
+aplicado sin el campo, medida null, monto absurdo, sucursal contradictoria,
+cancelación con material entregado y luego devuelto, saldo a favor tras
+cancelar) y `chipless-workbook.e2e-spec.ts` ampliado (TECHO en pasillo 11 y
+bloqueado en el 3, CURVO antes del color, referencia inactiva omitida y
+rechazada al guardar, aviso de inventario ya cargado).
+`sales-orders-concurrency.e2e-spec.ts`: la carrera «confirmar despacho
+parcial contra cancelar la orden» ahora espera que, si la salida gana, la
+cancelación dé 409 y la orden siga confirmada con la otra mitad reservada.
+
+Resultados: e2e 360/360 (52 archivos); unitarias API 125/125; tsc solo el
+error previo de `load-spec`; lint solo los 2 avisos previos de
+order-payments. En una primera corrida `material-requests` dio un 503
+intermitente bajo carga; pasó solo y en la corrida completa siguiente.
+
+Excel real (07/08/2026, solo formato) contra el catálogo de desarrollo, solo
+lectura: Bodega 470 de 471 filas (26.508 perfiles; T237BP sin ubicación),
+7 especiales o curvas omitidas; Almacén 199 de 199 (3.967 perfiles).
+
+Pendientes conocidos: el efectivo de una orden cancelada sigue en la orden;
+el API acepta origen Nacional si se le envía; faltan pruebas de componentes
+web (inicio con Ventas primero, IVA de solo lectura) y de concurrencia al
+confirmar por sucursal. Las pruebas de sondeo quedaron fuera del repositorio
+y sus datos (códigos PB1- a PB4-) en la base de pruebas.
+
+**Sin migración nueva.**
