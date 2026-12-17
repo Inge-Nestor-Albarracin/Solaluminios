@@ -148,8 +148,10 @@ describe('Sales by branch (e2e)', () => {
 
   it('confirming by branch reserves in its warehouse and store, never in another branch; one dispatch prepares both', async () => {
     const closed = await register(10, { inventoryLocationId: ids.bodega, rackId: ids.rack });
-    // A store sells loose: its bundle is opened on registration.
+    // Loose profiles in the store: its bundle was opened (since 17/12/2026 a
+    // bundle arrives closed at a store and is opened only when needed).
     const loose = await register(12, { inventoryLocationId: ids.almacen });
+    await http().post(`/inventory/bundles/${loose.id}/open`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(201);
     const far = await register(30, { inventoryLocationId: ids.far, rackId: ids.farRack });
 
     // A branch without warehouses or stores cannot dispatch profiles.
@@ -239,6 +241,7 @@ describe('Sales by branch (e2e)', () => {
     const national = await register(10, { inventoryLocationId: ids.bodega, rackId: ids.rack }, 'NATIONAL');
     const china = await register(10, { inventoryLocationId: ids.bodega2, rackId: ids.rack2 }, 'CHINA');
     const chinaLoose = await register(5, { inventoryLocationId: ids.almacen }, 'CHINA');
+    await http().post(`/inventory/bundles/${chinaLoose.id}/open`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(201);
     const order = await quoteAndConvert(15);
     await http().post(`/sales-orders/${order.id}/confirm`).set(as('SALES')).send({ branchId: ids.branch }).expect(200);
     const active = async (bundleId: string) =>

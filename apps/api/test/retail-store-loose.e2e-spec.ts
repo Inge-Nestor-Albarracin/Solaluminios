@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -6,10 +7,13 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { ledgerProblems } from './support/concurrency.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Retail stores (almacenes) have no aisles or racks and sell loose: every
-// bundle placed in one (registered, received or transferred) is opened in
-// the same operation. Warehouses (bodegas) keep aisle and rack. Several
-// bundles can be transferred at once, all or none.
+// Retail stores (almacenes) have no aisles or racks. Since 17/12/2026 a
+// bundle placed in one (registered, received or transferred) stays CLOSED
+// (the store keeps whole bundles for lack of space); it is opened only when
+// part of it is sold. Warehouses (bodegas) keep aisle and rack. Several
+// bundles can be transferred at once, all or none; from the bulk reading an
+// opened bundle is read-only. The migration closes the bundles that were
+// opened only by arriving at a store and never sold.
 describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
   const S = uniqueSuffix();
   let app: INestApplication<App>;
@@ -98,19 +102,15 @@ describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
     expect(await prisma.bundle.count({ where: { referenceId: ids.ref } })).toBe(0);
   });
 
-  it('a bundle registered in a retail store is loose from the start (registration + opening)', async () => {
+  it('a bundle registered in a retail store stays closed (no opening)', async () => {
     const res = await register(12, { inventoryLocationId: ids.store, rackId: '' }).expect(201);
-    expect(res.body).toMatchObject({ quantity: 12, rackId: null, openedBy: { id: U.WAREHOUSE } });
-    expect(res.body.openedAt).not.toBeNull();
-    const history = await movements(res.body.id);
-    expect(history.map((m) => m.type)).toEqual(['INITIAL_STOCK', 'OPENING']);
-    expect(history[1]).toMatchObject({ quantity: 12, quantityBefore: 12, quantityAfter: 12, sourceLocationId: ids.store, sourceRackId: null });
-    expect(history[1].reason).toMatch(/Abierto al registrarse: Almacén 7 de agosto es un almacén/);
-    expect(await storeTotals()).toEqual({ profiles: 12, bundles: 0, looseProfiles: 12 });
+    expect(res.body).toMatchObject({ quantity: 12, rackId: null, openedAt: null });
+    expect((await movements(res.body.id)).map((m) => m.type)).toEqual(['INITIAL_STOCK']);
+    expect(await storeTotals()).toEqual({ profiles: 12, bundles: 1, looseProfiles: 0 });
     expect(await ledgerProblems(prisma, [res.body.id])).toEqual([]);
   });
 
-  it('several bundles go to the store at once: all opened on arrival, their loose profiles add up; a retry changes nothing', async () => {
+  it('several bundles go to the store at once and keep their state; a retry changes nothing', async () => {
     const closed = [await inWarehouse(20), await inWarehouse(20), await inWarehouse(20)];
     // One already opened in the warehouse: it moves, it is not opened again.
     const loose = await inWarehouse(10);
@@ -120,15 +120,13 @@ describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
     const body = { operationKey: key, bundleIds: list, inventoryLocationId: ids.store, reason: 'Remisión 116 → 7 de agosto' };
 
     const res = await transferMany(body).expect(201);
-    expect(res.body).toMatchObject({ replayed: false, count: 4, profiles: 70, opened: 3 });
+    expect(res.body).toMatchObject({ replayed: false, count: 4, profiles: 70 });
     expect(res.body.bundles.map((b: { id: string }) => b.id)).toEqual(list);
-    for (const id of list) {
-      const moved = await bundle(id);
-      expect(moved).toMatchObject({ inventoryLocationId: ids.store, rackId: null });
-      expect(moved.openedAt).not.toBeNull();
-    }
+    for (const id of list) expect(await bundle(id)).toMatchObject({ inventoryLocationId: ids.store, rackId: null });
+    for (const b of closed) expect((await bundle(b.id)).openedAt).toBeNull();
+    expect((await bundle(loose.id)).openedAt).not.toBeNull();
     const first = await movements(closed[0].id);
-    expect(first.map((m) => m.type)).toEqual(['INITIAL_STOCK', 'TRANSFER', 'OPENING']);
+    expect(first.map((m) => m.type)).toEqual(['INITIAL_STOCK', 'TRANSFER']);
     expect(first[1]).toMatchObject({
       sourceLocationId: ids.warehouse,
       sourceRackId: ids.rack,
@@ -137,15 +135,14 @@ describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
       reason: 'Remisión 116 → 7 de agosto',
       performedById: U.WAREHOUSE,
     });
-    expect(first[2].reason).toMatch(/Abierto al llegar por traslado: Almacén 7 de agosto es un almacén/);
     expect((await movements(loose.id)).filter((m) => m.type === 'OPENING')).toHaveLength(1);
-    // 12 registered there + 3×20 + 10: all loose, summed by reference and colour.
-    expect(await storeTotals()).toEqual({ profiles: 82, bundles: 0, looseProfiles: 82 });
+    // 12 registered there (closed) + 3×20 closed + 10 loose.
+    expect(await storeTotals()).toEqual({ profiles: 82, bundles: 4, looseProfiles: 10 });
 
     // Same key and data: the saved result, nothing new. Other data: refused.
     const again = await transferMany(body).expect(200);
-    expect(again.body).toMatchObject({ replayed: true, count: 4, opened: 3 });
-    expect(await prisma.inventoryMovement.count({ where: { bundleId: { in: list } } })).toBe(4 + 4 + 3 + 1);
+    expect(again.body).toMatchObject({ replayed: true, count: 4 });
+    expect(await prisma.inventoryMovement.count({ where: { bundleId: { in: list } } })).toBe(4 + 4 + 1);
     await transferMany({ ...body, reason: 'Otra' }).expect(409);
     expect(await ledgerProblems(prisma, list)).toEqual([]);
   });
@@ -171,14 +168,14 @@ describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
     expect(await bundle(good.id)).toMatchObject({ inventoryLocationId: ids.warehouse, openedAt: null });
   });
 
-  it('a single transfer to the store also opens; back to a warehouse it needs a rack and stays loose', async () => {
+  it('a single transfer to the store keeps it closed; back to a warehouse it needs a rack', async () => {
     const one = await inWarehouse(8);
     const key = randomUUID();
     const res = await http().post(`/inventory/bundles/${one.id}/transfer`).set(as('WAREHOUSE')).send({ operationKey: key, inventoryLocationId: ids.store }).expect(201);
     expect(res.body.movement).toMatchObject({ type: 'TRANSFER', destinationLocationId: ids.store, destinationRackId: null });
-    expect(res.body.bundle.openedAt).not.toBeNull();
-    expect((await movements(one.id)).map((m) => m.type)).toEqual(['INITIAL_STOCK', 'TRANSFER', 'OPENING']);
-    // Retry: replayed, no second opening.
+    expect(res.body.bundle.openedAt).toBeNull();
+    expect((await movements(one.id)).map((m) => m.type)).toEqual(['INITIAL_STOCK', 'TRANSFER']);
+    // Retry: replayed, nothing new.
     expect((await http().post(`/inventory/bundles/${one.id}/transfer`).set(as('WAREHOUSE')).send({ operationKey: key, inventoryLocationId: ids.store }).expect(200)).body.replayed).toBe(true);
     await http().post(`/inventory/bundles/${one.id}/transfer`).set(as('WAREHOUSE')).send({ operationKey: randomUUID(), inventoryLocationId: ids.store }).expect(400);
 
@@ -188,10 +185,51 @@ describe('Retail stores: loose profiles and multiple transfers (e2e)', () => {
       .set(as('WAREHOUSE'))
       .send({ operationKey: randomUUID(), inventoryLocationId: ids.warehouse, rackId: ids.rack })
       .expect(201);
-    const back = await bundle(one.id);
-    expect(back).toMatchObject({ inventoryLocationId: ids.warehouse, rackId: ids.rack });
-    expect(back.openedAt).not.toBeNull();
-    expect(await prisma.inventoryMovement.count({ where: { bundleId: one.id, type: 'OPENING' } })).toBe(1);
+    expect(await bundle(one.id)).toMatchObject({ inventoryLocationId: ids.warehouse, rackId: ids.rack, openedAt: null });
+    expect(await prisma.inventoryMovement.count({ where: { bundleId: one.id, type: 'OPENING' } })).toBe(0);
     expect(await ledgerProblems(prisma, [one.id])).toEqual([]);
+  });
+
+  it('from the bulk reading an opened bundle is read-only: nothing moves; from its page it moves', async () => {
+    const closed = await inWarehouse(5);
+    const opened = await inWarehouse(5);
+    await http().post(`/inventory/bundles/${opened.id}/open`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(201);
+    const res = await transferMany({ operationKey: randomUUID(), bundleIds: [closed.id, opened.id], inventoryLocationId: ids.store, fromReading: true }).expect(409);
+    expect((res.body.problems as { epc: string; message: string }[]).map((p) => p.epc)).toEqual([opened.epc]);
+    expect(res.body.problems[0].message).toMatch(/solo consulta/);
+    expect(await bundle(closed.id)).toMatchObject({ inventoryLocationId: ids.warehouse });
+    await transferMany({ operationKey: randomUUID(), bundleIds: [opened.id], inventoryLocationId: ids.store }).expect(201);
+    expect(await bundle(opened.id)).toMatchObject({ inventoryLocationId: ids.store });
+  });
+
+  it('the migration closes the bundles opened only by arriving at a store and never sold', async () => {
+    const reason = 'Abierto al llegar por traslado: Almacén 7 de agosto es un almacén y allí los perfiles quedan sueltos';
+    // As the old rule left them: transferred to the store and opened there.
+    const oldStyle = async (sold: boolean) => {
+      const b = await inWarehouse(10);
+      const transfer = await http().post(`/inventory/bundles/${b.id}/transfer`).set(as('WAREHOUSE')).send({ operationKey: randomUUID(), inventoryLocationId: ids.store }).expect(201);
+      const at = new Date(transfer.body.movement.occurredAt);
+      await prisma.bundle.update({ where: { id: b.id }, data: { openedAt: at, openedById: U.WAREHOUSE } });
+      await prisma.inventoryMovement.create({
+        data: { bundleId: b.id, type: 'OPENING', quantity: 10, quantityBefore: 10, quantityAfter: 10, sourceLocationId: ids.store, occurredAt: at, performedById: U.WAREHOUSE, reason, operationKey: `old-open:${b.id}` },
+      });
+      if (sold) await http().post(`/inventory/bundles/${b.id}/exit`).set(as('WAREHOUSE')).send({ operationKey: randomUUID(), quantity: 2 }).expect(201);
+      return b.id;
+    };
+    const unsold = await oldStyle(false);
+    const sold = await oldStyle(true);
+    const sql = readFileSync(new URL('../prisma/migrations/20261217160000_store_bundles_stay_closed/migration.sql', import.meta.url), 'utf8');
+    await prisma.$executeRawUnsafe(sql);
+    expect(await bundle(unsold)).toMatchObject({ openedAt: null, openedById: null, quantity: 10, inventoryLocationId: ids.store });
+    expect((await bundle(sold)).openedAt).not.toBeNull();
+    const audit = await prisma.auditEvent.findUniqueOrThrow({ where: { id: `store-close-${unsold}` } });
+    expect(audit).toMatchObject({ entity: 'Bundle', entityId: unsold, action: 'STORE_OPENING_REVERTED' });
+    expect(await prisma.auditEvent.count({ where: { entityId: sold, action: 'STORE_OPENING_REVERTED' } })).toBe(0);
+    // The trigger is on again: an opening is still final.
+    await expect(prisma.bundle.update({ where: { id: sold }, data: { openedAt: null, openedById: null } })).rejects.toThrow();
+    // Closed again, it can be opened when part of it is sold.
+    await http().post(`/inventory/bundles/${unsold}/open`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(201);
+    expect(await ledgerProblems(prisma, [unsold, sold])).toEqual([]);
+    await prisma.auditEvent.deleteMany({ where: { id: `store-close-${unsold}` } });
   });
 });

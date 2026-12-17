@@ -453,7 +453,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
               <div className="confirm" role="alertdialog" aria-label="Confirmar salida">
                 <div>
                   ¿Salieron físicamente los <strong>{data.totals.bundles}</strong> {data.totals.bundles === 1 ? 'paquete' : 'paquetes'} ({data.totals.prepared.toLocaleString('es-CO')} perfiles) hacia{' '}
-                  <strong>{data.destination.name}</strong>? Se trasladan completos y allá quedan abiertos, como perfiles sueltos disponibles para la venta.
+                  <strong>{data.destination.name}</strong>? Se trasladan completos, como están (los cerrados siguen cerrados), y quedan disponibles para la venta allá.
                 </div>
                 <div className="actions">
                   <button type="button" className="button button-danger" disabled={busy} onClick={() => void ship()}>

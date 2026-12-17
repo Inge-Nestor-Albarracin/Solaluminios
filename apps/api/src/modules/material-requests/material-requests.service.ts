@@ -36,8 +36,8 @@ import type {
 //   entirely, so no sale can take it meanwhile. Prepared may exceed asked
 //   (whole bundles).
 // - Shipping (physical exit, idempotent with its key): every prepared bundle
-//   is transferred to the store and opened there (its profiles become
-//   loose); its reservation is consumed. The stock is available at the store
+//   is transferred to the store as it is (a closed bundle stays closed,
+//   17/12/2026); its reservation is consumed. The stock is available at the store
 //   from that moment. A reception task goes to the store's staff (in turn).
 // - Receiving: the store marks it received (who, when and an optional note).
 @Injectable()
@@ -497,8 +497,8 @@ export class MaterialRequestsService {
 
   // --- Shipment (physical exit) ------------------------------------------------
 
-  // Every prepared bundle is transferred, whole, to the store and opened
-  // there; its reservation is consumed. Once per request: a repeated
+  // Every prepared bundle is transferred, whole, to the store (closed ones
+  // stay closed); its reservation is consumed. Once per request: a repeated
   // confirmation with the same key changes nothing; another key is refused.
   async ship(id: string, dto: ShipDto, user: SafeUser) {
     try {
@@ -531,16 +531,11 @@ export class MaterialRequestsService {
             where: { bundleId: bundle.id, materialRequestLineId: pick.requestLineId, status: 'ACTIVE' },
             data: { status: 'CONSUMED', closedAt: now },
           });
-          const { opening, ...transfer } = await moveBundle(tx, bundle, place, reason, user.id, now);
+          const transfer = await moveBundle(tx, bundle, place, reason);
           const key = `material-request:${dto.operationKey}:${bundle.id}`;
           await tx.inventoryMovement.create({
             data: { ...transfer, bundleId: bundle.id, occurredAt: now, performedById: user.id, operationKey: key, materialRequestId: id },
           });
-          if (opening) {
-            await tx.inventoryMovement.create({
-              data: { ...opening, bundleId: bundle.id, occurredAt: now, performedById: user.id, operationKey: `${key}:open`, materialRequestId: id },
-            });
-          }
         }
         await tx.materialRequest.update({
           where: { id },

@@ -26,7 +26,6 @@ import {
   bundleDetailInclude,
   bundleListInclude,
   requirePlace,
-  storeOpeningReason,
   type Tx,
 } from './inventory.shared.js';
 
@@ -276,8 +275,6 @@ export class InventoryService {
         ...arrival,
         notes: dto.notes || null,
         lotId,
-        // A retail store sells loose: the bundle is opened on arrival.
-        ...(place.loose ? { openedAt: registeredAt, openedById: user.id } : {}),
       },
       select: { id: true },
     });
@@ -296,22 +293,6 @@ export class InventoryService {
         operationKey,
       },
     });
-    if (place.loose) {
-      await tx.inventoryMovement.create({
-        data: {
-          bundleId: bundle.id,
-          type: 'OPENING',
-          quantity: dto.quantity,
-          quantityBefore: dto.quantity,
-          quantityAfter: dto.quantity,
-          sourceLocationId: dto.inventoryLocationId,
-          occurredAt: registeredAt,
-          performedById: user.id,
-          reason: storeOpeningReason(place.location.name, 'registro'),
-          operationKey: `${operationKey}:open`,
-        },
-      });
-    }
     // Material loaded without chip that now has one: its profiles leave the
     // stock without chip (docs/inventario-sin-chip.md).
     if (dto.fromChipless) {

@@ -279,6 +279,9 @@ export function BulkReadView({
     }
     return [...map.values()].sort((a, b) => b.bundles - a.bundles)
   }, [found])
+  // Opened bundles (part of them sold) are read-only here (17/12/2026).
+  const closed = list.filter((chip) => chip.state === 'found' && !chip.bundle?.openedAt)
+  const openedCount = list.filter((chip) => chip.state === 'found' && chip.bundle?.openedAt).length
 
   const connected = reader.status === 'connected'
   const reading = reader.reading || reader.trigger
@@ -517,7 +520,14 @@ export function BulkReadView({
                 ) : null}{' '}
                 Si no necesitas ninguno, la lectura no cambia nada.
               </p>
-              {found.length > 0 ? <BulkTransferPanel bundles={found.map((chip) => chip.bundle!)} onMoved={moved} /> : null}
+              {/* An opened bundle (part of it sold) is read-only here (17/12/2026). */}
+              {closed.length > 0 ? <BulkTransferPanel bundles={closed.map((chip) => chip.bundle!)} onMoved={moved} fromReading /> : null}
+              {openedCount > 0 ? (
+                <p className="field-hint">
+                  {openedCount === 1 ? '1 paquete abierto no se traslada' : `${openedCount} paquetes abiertos no se trasladan`} desde la lectura: ya se vendió una parte y
+                  su chip es solo consulta. Si hay que mover sus sueltos, hazlo desde el detalle del paquete.
+                </p>
+              ) : null}
               {/* Registered by mistake (chips from a pocket): the administrator annuls them. */}
               {found.length > 0 && canAdjust(user?.role) ? <AnnulPanel bundles={found.map((chip) => chip.bundle!)} onAnnulled={annulled} /> : null}
               {/* Serialized chips not registered yet: register them in one aisle. */}
@@ -581,8 +591,9 @@ export function BulkReadView({
                         {chip.bundle.reference.description ? ` · ${chip.bundle.reference.description}` : ''}
                       </span>
                       <small>
-                        {finishLabel(chip.bundle.finish)} · {bundlePlace(chip.bundle)}
-                        {chip.bundle.openedAt ? ' · abierto (sueltos)' : ''}
+                        {finishLabel(chip.bundle.finish)}
+                        {/* Opened: its chip no longer says where the loose profiles are. */}
+                        {chip.bundle.openedAt ? <> · <span className="badge badge-warning">Abierto · solo consulta</span></> : <> · {bundlePlace(chip.bundle)}</>}
                       </small>
                     </>
                   ) : (

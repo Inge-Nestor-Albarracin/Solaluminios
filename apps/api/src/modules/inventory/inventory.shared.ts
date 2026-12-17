@@ -83,12 +83,13 @@ export const movementInclude = {
 } satisfies Prisma.InventoryMovementInclude;
 
 // Where a bundle is placed. Warehouses (bodegas) organise bundles by aisle
-// and rack. Retail stores (almacenes) have neither: what arrives there is
-// sold loose, so every bundle placed in one is opened (loose = true).
+// and rack. Retail stores (almacenes) have neither (store = true). A bundle
+// that arrives at a store stays CLOSED (user, 17/12/2026: whole bundles are
+// kept there for lack of space); it is opened only when part of it is sold.
 export interface Place {
   location: { id: string; code: string; name: string; type: 'WAREHOUSE' | 'RETAIL_STORE' | 'ACCESSORY_WAREHOUSE' };
   rackId: string | null;
-  loose: boolean;
+  store: boolean;
 }
 
 // Location and branch must exist and be active. A warehouse requires an
@@ -120,19 +121,13 @@ export async function requirePlace(
         `${location.name} es un almacén: no maneja pasillos. Envía solo la ubicación.`,
       );
     }
-    return { location: place, rackId: null, loose: true };
+    return { location: place, rackId: null, store: true };
   }
   if (!rackId) {
     throw new BadRequestException(`Elige el pasillo de la bodega ${location.name}`);
   }
   await requireActiveRackInLocation(tx, rackId, inventoryLocationId);
-  return { location: place, rackId, loose: false };
-}
-
-// Reason of the automatic opening of a bundle placed in a retail store.
-export function storeOpeningReason(storeName: string, how: 'registro' | 'recepción' | 'traslado'): string {
-  const when = { registro: 'al registrarse', recepción: 'al recibirse', traslado: 'al llegar por traslado' }[how];
-  return `Abierto ${when}: ${storeName} es un almacén y allí los perfiles quedan sueltos`;
+  return { location: place, rackId, store: false };
 }
 
 // The rack and its aisle must exist and be active, and the rack must belong
@@ -177,27 +172,20 @@ export type BundleMovementData = Pick<
 >;
 
 // Moves a locked, validated bundle (whole) to a place and describes its
-// TRANSFER movement and, when it arrives closed at a retail store, the
-// OPENING that follows (its profiles become loose there). Shared by the
-// manual transfers and the shipment of material requests.
+// TRANSFER movement. It keeps its state: a closed bundle arrives closed, also
+// at a retail store. Shared by the manual transfers and the shipment of
+// material requests.
 export async function moveBundle(
   tx: Tx,
   bundle: Bundle,
   place: Place,
   reason: string | null,
-  userId: string,
-  now: Date,
-): Promise<BundleMovementData & { opening?: BundleMovementData }> {
-  const opens = place.loose && !bundle.openedAt;
+): Promise<BundleMovementData> {
   await tx.bundle.update({
     where: { id: bundle.id },
-    data: {
-      inventoryLocationId: place.location.id,
-      rackId: place.rackId,
-      ...(opens ? { openedAt: now, openedById: userId } : {}),
-    },
+    data: { inventoryLocationId: place.location.id, rackId: place.rackId },
   });
-  const transfer: BundleMovementData = {
+  return {
     type: 'TRANSFER',
     quantity: bundle.quantity,
     quantityBefore: bundle.quantity,
@@ -208,14 +196,4 @@ export async function moveBundle(
     destinationRackId: place.rackId,
     reason,
   };
-  if (!opens) return transfer;
-  const opening: BundleMovementData = {
-    type: 'OPENING',
-    quantity: bundle.quantity,
-    quantityBefore: bundle.quantity,
-    quantityAfter: bundle.quantity,
-    sourceLocationId: place.location.id,
-    reason: storeOpeningReason(place.location.name, 'traslado'),
-  };
-  return { ...transfer, opening };
 }

@@ -136,7 +136,7 @@ export function LocationSelectors({
           </select>
           {locations.error ? <span className="field-error">{locations.error}</span> : null}
           {store && mode === 'form' && LEVELS.indexOf(depth) >= LEVELS.indexOf('aisle') ? (
-            <span className="field-hint">Almacén: sin pasillos. Los paquetes quedan abiertos y sus perfiles, sueltos.</span>
+            <span className="field-hint">Almacén: sin pasillos. Los paquetes llegan cerrados; se abren solo cuando se vende una parte.</span>
           ) : null}
         </Field>
       ) : null}

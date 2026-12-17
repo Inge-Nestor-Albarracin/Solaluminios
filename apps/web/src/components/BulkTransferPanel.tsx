@@ -15,7 +15,6 @@ interface TransferResult {
   replayed: boolean
   count: number
   profiles: number
-  opened: number
   bundles: Bundle[]
 }
 
@@ -27,8 +26,8 @@ interface Problem {
 const KEY_REUSED = /clave de operación ya se usó/i
 
 // «Trasladar los paquetes leídos»: every registered bundle of the bulk read
-// goes to one destination in ONE operation, all or none. Arriving at a retail
-// store (almacén) each closed bundle is opened: its profiles become loose.
+// goes to one destination in ONE operation, all or none. A bundle keeps its
+// state: a closed one arrives closed also at a retail store (17/12/2026).
 // Empty bundles and bundles already at the destination are left out.
 // A warehouse destination needs its aisle AND rack (burro): inventory counts
 // go by rack (14/12/2026), so moving to another rack of the same aisle is a
@@ -36,14 +35,17 @@ const KEY_REUSED = /clave de operación ya se usó/i
 // One key per intended transfer; kept while the outcome is unknown, so a
 // retry never moves anything twice.
 // `embedded`: inside the «Traslado» tab of a bundle (always open, no card).
+// `fromReading`: the bulk reading; the API refuses opened bundles there.
 export function BulkTransferPanel({
   bundles,
   onMoved,
   embedded = false,
+  fromReading = false,
 }: {
   bundles: Bundle[]
   onMoved: (moved: Bundle[]) => void
   embedded?: boolean
+  fromReading?: boolean
 }) {
   const { request } = useSession()
   const [open, setOpen] = useState(embedded)
@@ -68,7 +70,6 @@ export function BulkTransferPanel({
   const already = ready ? bundles.filter((bundle) => bundle.quantity > 0 && atDestination(bundle)) : []
   const selected = bundles.filter((bundle) => bundle.quantity > 0 && !(ready && atDestination(bundle)))
   const profiles = selected.reduce((total, bundle) => total + bundle.quantity, 0)
-  const toOpen = store ? selected.filter((bundle) => !bundle.openedAt).length : 0
   const tooMany = selected.length > MAX_TRANSFER
   const valid = ready && selected.length > 0 && !tooMany
 
@@ -96,7 +97,7 @@ export function BulkTransferPanel({
     try {
       const { data } = await request<TransferResult>('/inventory/bundles/transfer', {
         method: 'POST',
-        body: { operationKey: key.current, bundleIds: selected.map((bundle) => bundle.id), ...placePayload(location), ...(store ? {} : { rackId: location.rackId }), reason: reason.trim() || undefined },
+        body: { operationKey: key.current, bundleIds: selected.map((bundle) => bundle.id), ...placePayload(location), ...(store ? {} : { rackId: location.rackId }), reason: reason.trim() || undefined, ...(fromReading ? { fromReading: true } : {}) },
       })
       key.current = null
       uncertain.current = false
@@ -104,8 +105,7 @@ export function BulkTransferPanel({
       setDone(
         data.replayed
           ? 'Este traslado ya estaba registrado; no se movió nada otra vez.'
-          : `Trasladados ${data.count} ${data.count === 1 ? 'paquete' : 'paquetes'} (${data.profiles.toLocaleString('es-CO')} perfiles) a ${description}.` +
-              (data.opened > 0 ? ` ${data.opened} ${data.opened === 1 ? 'quedó abierto' : 'quedaron abiertos'}: sus perfiles son sueltos del almacén.` : ''),
+          : `Trasladados ${data.count} ${data.count === 1 ? 'paquete' : 'paquetes'} (${data.profiles.toLocaleString('es-CO')} perfiles) a ${description}.`,
       )
       setConfirming(false)
       setReason('')
@@ -182,14 +182,6 @@ export function BulkTransferPanel({
             <Notice kind="warning">Máximo {MAX_TRANSFER} paquetes por traslado. Quita algunos de la lista o hazlo en dos traslados.</Notice>
           </div>
         ) : null}
-        {store && toOpen > 0 ? (
-          <div className="field-wide">
-            <Notice kind="info">
-              Es un almacén: al llegar, {toOpen === 1 ? 'el paquete cerrado queda abierto' : `los ${toOpen} paquetes cerrados quedan abiertos`} y sus
-              perfiles pasan a sueltos. Las salidas de allí serán siempre por sueltos.
-            </Notice>
-          </div>
-        ) : null}
 
         {error ? (
           <div className="field-wide">
@@ -215,7 +207,6 @@ export function BulkTransferPanel({
               <div>
                 Se trasladarán <strong>{selected.length}</strong> {selected.length === 1 ? 'paquete completo' : 'paquetes completos'} ({profiles.toLocaleString('es-CO')}{' '}
                 perfiles) a <strong>{description}</strong>.
-                {toOpen > 0 ? <> {toOpen === 1 ? 'Quedará abierto 1 paquete' : `Quedarán abiertos ${toOpen} paquetes`} como sueltos.</> : null}
               </div>
               <div className="actions">
                 <button type="submit" className="button button-danger" disabled={pending}>

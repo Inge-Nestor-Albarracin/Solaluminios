@@ -224,7 +224,7 @@ describe('Material requests (e2e)', () => {
     s.bundle2 = second.id;
   });
 
-  it('the shipment transfers and opens each bundle at the store once; a repeated confirmation changes nothing', async () => {
+  it('the shipment transfers each bundle to the store once, closed as it was; a repeated confirmation changes nothing', async () => {
     const key = randomUUID();
     const [one, two] = await Promise.all([
       http().post(`/material-requests/${s.a}/ship`).set(as('W2')).send({ operationKey: key }),
@@ -237,10 +237,10 @@ describe('Material requests (e2e)', () => {
     expect((await http().post(`/material-requests/${s.a}/ship`).set(as('W2')).send({ operationKey: randomUUID() }).expect(409)).body.message).toMatch(/ya fue despachada/);
     for (const id of [s.bundle1, s.bundle2]) {
       const bundle = await prisma.bundle.findUniqueOrThrow({ where: { id } });
-      expect(bundle).toMatchObject({ inventoryLocationId: ids.store, rackId: null, quantity: 20 });
-      expect(bundle.openedAt).not.toBeNull();
+      // A closed bundle arrives closed (17/12/2026).
+      expect(bundle).toMatchObject({ inventoryLocationId: ids.store, rackId: null, quantity: 20, openedAt: null });
       const moves = await prisma.inventoryMovement.findMany({ where: { bundleId: id, materialRequestId: s.a } });
-      expect(moves.map((m) => m.type).sort()).toEqual(['OPENING', 'TRANSFER']);
+      expect(moves.map((m) => m.type)).toEqual(['TRANSFER']);
       // Available at the store from the shipment (no reservation left).
       expect(await active({ bundleId: id })).toBe(0);
     }

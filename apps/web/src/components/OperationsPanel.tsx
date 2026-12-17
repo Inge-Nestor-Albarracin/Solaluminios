@@ -219,7 +219,7 @@ function ExitForm({ bundle, onDone, onRefresh }: { bundle: BundleDetail; onDone:
 // «Traslado» of the bundle on screen. Other bundles can be added by their
 // chip (reader in keyboard mode, or typed) to move a few together; one alone
 // also works. Same rules as the multiple transfer of Lectura masiva: all or
-// none, whole bundles, opened on arrival at a retail store.
+// none, whole bundles that keep their state (closed ones stay closed).
 function TransferForm({ bundle, onRefresh }: { bundle: BundleDetail; onRefresh: () => void }) {
   const { request } = useSession()
   const [others, setOthers] = useState<Bundle[]>([])

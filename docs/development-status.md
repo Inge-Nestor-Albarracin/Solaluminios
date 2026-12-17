@@ -6572,3 +6572,46 @@ estaba.
 
 **Sin migración nueva.**
 
+
+## Almacén con paquetes cerrados y chip abierto solo de consulta (17/12/2026)
+
+Pedido: el almacén guarda paquetes completos por falta de espacio. Lo que se
+registra o traslada allí y no se vendió no debe quedar abierto, también con
+efecto hacia atrás. En la lectura masiva, un chip ya vendido (paquete abierto)
+es solo de consulta: no se traslada, se marca abierto y no muestra ubicación.
+Detalle en `docs/almacen-paquetes-cerrados.md`.
+
+Decisiones del usuario:
+- se cierran todos los paquetes abiertos solo por el almacén y sin ventas;
+- el cierre se aplica automáticamente al desplegar;
+- un paquete abierto se traslada solo desde su detalle;
+- el cierre queda solo en auditoría.
+
+- **Migración `20261217160000_store_bundles_stay_closed`:**
+  - un bloque `DO` atómico: auditoría `STORE_OPENING_REVERTED` + cierre +
+    trigger `bundles_opened_is_final` apagado y vuelto a encender;
+  - aplicada en la base de desarrollo: cerró 3 paquetes de 30 en el Almacén
+    Solualuminios;
+  - el primer intento con tabla temporal falló en la base de pruebas sin
+    cambiar datos, porque Prisma ejecuta cada sentencia por separado; se marcó
+    como revertido solo allí y se reescribió con `DO`.
+- **API:**
+  - registro, recepción, traslados y despacho de solicitudes ya no abren al
+    llegar a un almacén;
+  - `fromReading` en el traslado múltiple rechaza los paquetes abiertos.
+- **Web:** lectura masiva con «Abierto · solo consulta», sin ubicación y fuera
+  del traslado; se corrigieron los textos de almacén.
+- **Pruebas:**
+  - suite e2e 373/373 (55 archivos), con `retail-store-loose` reescrita y la
+    migración probada sobre datos con el estado anterior;
+  - unitarias 129/129;
+  - lint del API con los 2 avisos previos;
+  - web lint y build correctos.
+  - `material-requests` dio un 503 intermitente ya conocido bajo carga;
+    sola pasa 7/7.
+- **Navegador** (base de pruebas, administrador temporal borrado):
+  - en la lectura masiva, el chip abierto muestra «Abierto · solo consulta» sin
+    ubicación;
+  - el traslado ofrece solo el cerrado, con su aviso.
+
+**Con migración `20261217160000_store_bundles_stay_closed`.**

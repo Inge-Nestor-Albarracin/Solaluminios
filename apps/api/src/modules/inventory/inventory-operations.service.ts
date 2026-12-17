@@ -54,7 +54,7 @@ interface Operation {
   matches: (movement: InventoryMovement) => boolean;
   // Runs with the bundle row locked; updates the bundle and describes the
   // movement to record (and the opening that follows it, if any).
-  apply: (tx: Tx, bundle: Bundle) => Promise<MovementData & { opening?: MovementData }>;
+  apply: (tx: Tx, bundle: Bundle) => Promise<MovementData>;
 }
 
 // Key prefix of the movements of one multiple transfer.
@@ -141,8 +141,8 @@ export class InventoryOperationsService {
     });
   }
 
-  // Moves the whole bundle; quantity is unchanged. Arriving at a retail store
-  // (almacén) it is opened in the same operation: its profiles are loose.
+  // Moves the whole bundle; quantity and state are unchanged (a closed bundle
+  // arrives closed also at a retail store, 17/12/2026).
   transfer(bundleId: string, dto: BundleTransferDto, user: SafeUser) {
     const reason = dto.reason || null;
     return this.execute(bundleId, user, {
@@ -156,15 +156,14 @@ export class InventoryOperationsService {
         const place = await requirePlace(tx, dto.inventoryLocationId, dto.rackId);
         const problem = notMovable(bundle, await reservedQuantity(tx, bundle.id), place);
         if (problem) throw problem;
-        return this.moveTo(tx, bundle, place, reason, user, new Date());
+        return moveBundle(tx, bundle, place, reason);
       },
     });
   }
 
   // Several whole bundles to one destination in ONE transaction: all of them
   // move or none does, and every problem is reported at once. Each bundle
-  // gets its own TRANSFER movement (and OPENING when the destination is a
-  // retail store) with the key `bundle-transfer:<key>:<bundleId>`. A retry
+  // gets its own TRANSFER movement with the key `bundle-transfer:<key>:<bundleId>`. A retry
   // with the same key returns the saved result.
   async transferMany(dto: BundleTransferBatchDto, user: SafeUser) {
     const reason = dto.reason || null;
@@ -196,7 +195,7 @@ export class InventoryOperationsService {
           const byId = new Map(bundles.map((bundle) => [bundle.id, bundle]));
           const ordered = dto.bundleIds.map((id) => byId.get(id)!);
           const problems = ordered
-            .map((bundle) => ({ bundle, error: notMovable(bundle, held.get(bundle.id) ?? 0, place) }))
+            .map((bundle) => ({ bundle, error: dto.fromReading && bundle.openedAt ? openedByReading() : notMovable(bundle, held.get(bundle.id) ?? 0, place) }))
             .filter((row): row is { bundle: Bundle; error: Error } => row.error !== null)
             .map(({ bundle, error }) => ({ bundleId: bundle.id, epc: bundle.epc, message: error.message }));
           if (problems.length > 0) {
@@ -209,21 +208,14 @@ export class InventoryOperationsService {
           }
 
           const now = new Date();
-          let opened = 0;
           for (const bundle of ordered) {
             const key = batchTransferPrefix(dto.operationKey) + bundle.id;
-            const { opening, ...movement } = await this.moveTo(tx, bundle, place, reason, user, now);
+            const movement = await moveBundle(tx, bundle, place, reason);
             await tx.inventoryMovement.create({
               data: { ...movement, bundleId: bundle.id, occurredAt: now, performedById: user.id, operationKey: key },
             });
-            if (opening) {
-              opened += 1;
-              await tx.inventoryMovement.create({
-                data: { ...opening, bundleId: bundle.id, occurredAt: now, performedById: user.id, operationKey: `${key}:open` },
-              });
-            }
           }
-          return { replayed: false, ...(await this.transferResult(tx, dto.bundleIds, opened)) };
+          return { replayed: false, ...(await this.transferResult(tx, dto.bundleIds)) };
         },
         { maxWait: 10000, timeout: 60000 },
       );
@@ -263,33 +255,18 @@ export class InventoryOperationsService {
           m.reason === reason,
       );
     if (!same) throw new ConflictException('La clave de operación ya se usó con otros datos');
-    const opened = saved.filter((m) => m.type === 'OPENING').length;
-    return { replayed: true, ...(await this.transferResult(client, dto.bundleIds, opened)) };
+    return { replayed: true, ...(await this.transferResult(client, dto.bundleIds)) };
   }
 
-  private async transferResult(client: Tx, ids: string[], opened: number) {
+  private async transferResult(client: Tx, ids: string[]) {
     const bundles = await client.bundle.findMany({ where: { id: { in: ids } }, include: bundleListInclude });
     const order = new Map(ids.map((id, index) => [id, index]));
     bundles.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
     return {
       count: bundles.length,
       profiles: bundles.reduce((total, bundle) => total + bundle.quantity, 0),
-      opened,
       bundles,
     };
-  }
-
-  // Moves a locked, validated bundle and describes its TRANSFER movement and,
-  // when it arrives closed at a retail store, the OPENING that follows.
-  private moveTo(
-    tx: Tx,
-    bundle: Bundle,
-    place: Place,
-    reason: string | null,
-    user: SafeUser,
-    now: Date,
-  ): Promise<MovementData & { opening?: MovementData }> {
-    return moveBundle(tx, bundle, place, reason, user.id, now);
   }
 
   adjust(bundleId: string, dto: BundleAdjustmentDto, user: SafeUser) {
@@ -363,7 +340,7 @@ export class InventoryOperationsService {
             where: { id: bundleId },
           });
           if (bundle.basket && !operation.allowBasket) throw basketNotHere();
-          const { opening, ...data } = await operation.apply(tx, bundle);
+          const data = await operation.apply(tx, bundle);
           const occurredAt = new Date();
           const movement = await tx.inventoryMovement.create({
             data: {
@@ -375,11 +352,6 @@ export class InventoryOperationsService {
             },
             include: movementInclude,
           });
-          if (opening) {
-            await tx.inventoryMovement.create({
-              data: { ...opening, bundleId, occurredAt, performedById: user.id, operationKey: `${operation.operationKey}:open` },
-            });
-          }
           const updated = await tx.bundle.findUniqueOrThrow({
             where: { id: bundleId },
             include: bundleDetailInclude,
@@ -474,6 +446,10 @@ function basketNotHere() {
   );
 }
 
+function openedByReading() {
+  return new ConflictException('Está abierto (ya se vendió una parte): en la lectura es solo consulta. Si hay que mover sus sueltos, trasládalo desde su detalle');
+}
+
 function notMovable(bundle: Bundle, reserved: number, place: Place): Error | null {
   if (bundle.basket) return basketNotHere();
   if (bundle.quantity === 0) {
@@ -486,7 +462,7 @@ function notMovable(bundle: Bundle, reserved: number, place: Place): Error | nul
   }
   if (bundle.inventoryLocationId === place.location.id && bundle.rackId === place.rackId) {
     return new BadRequestException(
-      place.loose ? `El paquete ya está en el almacén ${place.location.name}` : 'El paquete ya está en ese pasillo y burro de esa ubicación',
+      place.store ? `El paquete ya está en el almacén ${place.location.name}` : 'El paquete ya está en ese pasillo y burro de esa ubicación',
     );
   }
   return null;

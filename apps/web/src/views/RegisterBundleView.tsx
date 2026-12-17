@@ -479,7 +479,7 @@ export function RegisterBundleView({
             <ArrivalFields value={arrival} onChange={setArrival} disabled={busy} />
           </Section>
 
-          <Section number="04" title="Ubicación" description="Sucursal, bodega y pasillo donde queda el paquete. En un almacén no hay pasillos: el paquete queda abierto y sus perfiles, sueltos.">
+          <Section number="04" title="Ubicación" description="Sucursal, bodega y pasillo donde queda el paquete. En un almacén no hay pasillos: el paquete queda cerrado hasta que se venda una parte.">
             <LocationSelectors
               mode="form"
               value={location}

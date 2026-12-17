@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -100,6 +101,13 @@ export class BundleTransferBatchDto extends BundleTransferDto {
   @IsNotEmpty({ each: true })
   @MaxLength(50, { each: true })
   bundleIds!: string[];
+
+  // Sent by the bulk reading: an opened bundle (part of it already sold) is
+  // read-only there and is refused (user, 17/12/2026); it is moved from its
+  // own page.
+  @IsOptional()
+  @IsBoolean()
+  fromReading?: boolean;
 }
 
 export const ADJUSTMENT_TYPES = ['ADJUSTMENT_IN', 'ADJUSTMENT_OUT'] as const;

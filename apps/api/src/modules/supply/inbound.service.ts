@@ -19,7 +19,7 @@ import {
 import type { SafeUser } from '../auth/auth.types.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
-import { bundleListInclude, requirePlace, storeOpeningReason } from '../inventory/inventory.shared.js';
+import { bundleListInclude, requirePlace } from '../inventory/inventory.shared.js';
 import type { CreateShipmentDto, PreRegisterDto, PreRegistrationQueryDto, ReceiveDto } from './dto/supply.dto.js';
 import { assignContainerOnRegistration } from './container-purchase.js';
 import { LotsService } from './lots.service.js';
@@ -290,8 +290,6 @@ export class InboundService {
               inventoryLocationId: dto.inventoryLocationId,
               rackId: place.rackId,
               lotId: pre.lotId,
-              // A retail store sells loose: the bundle is opened on arrival.
-              ...(place.loose ? { openedAt: now, openedById: user.id } : {}),
               arrivalDatePrecision: 'EXACT',
               arrivalDate: new Date(`${businessToday(now)}T00:00:00.000Z`),
             },
@@ -315,22 +313,6 @@ export class InboundService {
           });
           // A chip of a container whose purchase is confirmed takes its cost.
           await assignContainerOnRegistration(tx, bundle.id, user.id);
-          if (place.loose) {
-            await tx.inventoryMovement.create({
-              data: {
-                bundleId: bundle.id,
-                type: 'OPENING',
-                quantity: dto.quantity,
-                quantityBefore: dto.quantity,
-                quantityAfter: dto.quantity,
-                sourceLocationId: dto.inventoryLocationId,
-                occurredAt: now,
-                performedById: user.id,
-                reason: storeOpeningReason(place.location.name, 'recepción'),
-                operationKey: `${movementKey}:open`,
-              },
-            });
-          }
           await tx.inboundPreRegistration.update({
             where: { id: pre.id },
             data: {
