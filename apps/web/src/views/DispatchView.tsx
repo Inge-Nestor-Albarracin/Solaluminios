@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, describeError } from '../api/client'
 import { FixedReaderPanel } from '../components/FixedReaderPanel'
+import { ReadRange } from '../components/ReadRange'
 import { IconScan } from '../components/icons'
 import { DispatchLineGuide } from '../components/DispatchLineGuide'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
@@ -326,6 +327,18 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
               <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> Sonido en incidencias
             </label>
           </div>
+          {reader.status === 'connected' ? (
+            <ReadRange
+              power={reader.power}
+              locked={reader.reading || reader.trigger}
+              onChange={(value) => void reader.setPower(value)}
+              onRetry={() => void reader.reloadPower()}
+            />
+          ) : reader.status !== 'unsupported' ? (
+            <p className="field-hint dispatch-range-tip">
+              Al conectar la pistola eliges la <strong>distancia de lectura</strong>: corta para leer solo el paquete que vas a sacar, sin los vecinos.
+            </p>
+          ) : null}
           {reader.error ? <Notice kind="error">{reader.error}</Notice> : null}
           <form onSubmit={submitManual}>
             <Field label="Chip (modo teclado o manual)">

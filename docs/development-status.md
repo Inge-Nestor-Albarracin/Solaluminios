@@ -6761,3 +6761,39 @@ base. Sin migración.
 - Unitarias 129/129.
 - Lint del API con los 2 avisos previos; lint y build web correctos.
 - `nest build` correcto.
+
+## Distancia de lectura de la pistola en el despacho (18/12/2026)
+
+**Pedido.** En el despacho, la pistola lee con potencia alta. El usuario
+pidió el mismo control de distancia que ya tienen la lectura masiva y
+«Buscar chip».
+
+**Por qué importa.** Con potencia alta se leen paquetes vecinos:
+- un vecino de la misma referencia y color, en el alcance del despacho,
+  queda preparado automáticamente;
+- un vecino de otra referencia genera incidencias y notificaciones.
+
+**Cambio (solo web).**
+- `DispatchView` muestra `ReadRange`: Corta, Media, Larga y ajuste fino en dBm.
+  - Usa el mismo `useChafonReader`, que ya leía la potencia al conectar y
+    la escribe en la pistola.
+  - Se bloquea mientras la pistola lee o tiene el gatillo presionado.
+  - Sin pistola conectada se ve un aviso.
+- CSS `.dispatch-reader .read-range` y `.dispatch-range-tip`: separación con
+  el campo «Chip».
+- Sin cambios en el API ni en las reglas de preparar, reservar o confirmar.
+  Sin migración.
+- En modo teclado la app no puede cambiar la potencia; eso no cambió.
+
+**Pruebas.**
+- **Revisión visual en la base de pruebas** (API en :3101, web en :5174),
+  despacho DES-001049, con un administrador QA temporal:
+  - una pistola H103 simulada solo en local, con un cambio temporal que se
+    retiró antes del commit;
+  - en computador y en celular de 375 px se vieron Corta, Media y Larga, el
+    ajuste fino y el aviso sin conexión.
+- **Limpieza:** se eliminó el administrador QA (`qascp-admin-732f19`), que no
+  había creado nada, y se borró su archivo de credenciales.
+- Lint y build web correctos.
+- **Pendiente:** probar con la pistola real por Bluetooth, en producción
+  (HTTPS).

@@ -3035,6 +3035,12 @@ tr.subrow td:first-child {
   border-top: 1px solid var(--line);
 }
 
+/* In the dispatch the chip field follows right after. */
+.dispatch-reader .read-range,
+.dispatch-range-tip {
+  margin-bottom: 16px;
+}
+
 .read-range-title {
   float: left; /* keeps the legend inside the fieldset grid */
   width: 100%;

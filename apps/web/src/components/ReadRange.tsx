@@ -11,7 +11,7 @@ function rangePresets(min: number, max: number) {
   ]
 }
 
-// Read range of the handheld (shared by «Lectura masiva» and «Buscar chip») (its RF power). Changed with the reader idle;
+// Read range of the handheld (shared by «Lectura masiva», «Buscar chip» and the dispatch) (its RF power). Changed with the reader idle;
 // the value is written to the reader, keeping its other settings.
 export function ReadRange({
   power,
