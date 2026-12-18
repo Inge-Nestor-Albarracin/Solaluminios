@@ -315,6 +315,9 @@ model User {
   materialRequestsReceived  MaterialRequest[]        @relation("MaterialRequestReceiver")
   materialRequestsCancelled MaterialRequest[]        @relation("MaterialRequestCanceller")
   materialRequestPicks      MaterialRequestPick[]
+  incompleteReported        IncompleteBundleReport[] @relation("IncompleteReportedBy")
+  incompleteReviewed        IncompleteBundleReport[] @relation("IncompleteReviewedBy")
+  materialLinesRemoved      MaterialRequestLine[]    @relation("MaterialLineRemovedBy")
   accessoryVouchers         AccessoryVoucher[]
   returnsRequested          SalesReturn[]            @relation("ReturnRequester")
   returnsToApprove          SalesReturn[]            @relation("ReturnApprover")
@@ -377,6 +380,7 @@ model Bundle {
   reservations      StockReservation[]
   picks             DispatchPick[]
   materialPicks     MaterialRequestPick[]
+  incompleteReports IncompleteBundleReport[]
 
   @@index([referenceId, finishId, inventoryLocationId])
   @@index([lotId])
@@ -476,6 +480,10 @@ enum TaskKind {
   // costAccess) sets the sale prices. Completed when every line has a price
   // from that purchase, or by hand to keep the current prices.
   SALE_PRICE_PENDING
+  // A bundle of a material request that the warehouse found incomplete
+  // (18/12/2026): the reviewer validates it and adjusts the stock by hand.
+  // Completed by marking it reviewed.
+  INCOMPLETE_BUNDLE
 }
 
 model Task {
@@ -513,6 +521,7 @@ model Task {
   accessoryVoucher AccessoryVoucher?    @relation(fields: [accessoryVoucherId], references: [id], onDelete: Restrict)
   salesReturn     SalesReturn?          @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
   purchase        Purchase?             @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  incompleteReport IncompleteBundleReport?
 
   // One preparation task and one reception task per request.
   @@unique([materialRequestId, kind])
@@ -1746,6 +1755,7 @@ model MaterialRequest {
   lines       MaterialRequestLine[]
   picks       MaterialRequestPick[]
   tasks       Task[]
+  incomplete  IncompleteBundleReport[]
   movements   InventoryMovement[]
 
   @@index([status, createdAt])
@@ -1772,13 +1782,19 @@ model MaterialRequestLine {
   finishCode           String
   finishDescription    String?
   supplierName         String?
+  // Taken out by the warehouse because it had no closed bundles (18/12/2026).
+  removedAt            DateTime?      @db.Timestamptz(3)
+  removedById          String?
+  removedNote          String?
 
   request      MaterialRequest       @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  removedBy    User?                 @relation("MaterialLineRemovedBy", fields: [removedById], references: [id], onDelete: Restrict)
   reference    Reference             @relation(fields: [referenceId], references: [id], onDelete: Restrict)
   finish       Finish                @relation(fields: [finishId], references: [id], onDelete: Restrict)
   supplier     Supplier?             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   picks        MaterialRequestPick[]
   reservations StockReservation[]
+  incomplete   IncompleteBundleReport[]
 
   @@unique([requestId, lineNo])
   @@map("material_request_lines")
@@ -1804,6 +1820,39 @@ model MaterialRequestPick {
   @@index([bundleId])
   @@index([requestLineId])
   @@map("material_request_picks")
+}
+
+// A bundle assigned to a material request that the warehouse found
+// incomplete (user, 18/12/2026): it leaves the request (its reservation is
+// released), the line stays short and the reviewer of the setting gets a
+// task. Until reviewed, the bundle is not assigned to other requests. The
+// stock is adjusted by hand elsewhere: this record changes no quantity.
+model IncompleteBundleReport {
+  id                    String    @id @default(cuid())
+  materialRequestId     String
+  materialRequestLineId String
+  bundleId              String
+  // What the system had and what the worker counted (fewer).
+  systemQuantity        Int
+  countedQuantity       Int
+  note                  String?
+  reportedById          String
+  taskId                String?   @unique
+  reviewedAt            DateTime? @db.Timestamptz(3)
+  reviewedById          String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+
+  materialRequest     MaterialRequest     @relation(fields: [materialRequestId], references: [id], onDelete: Restrict)
+  materialRequestLine MaterialRequestLine @relation(fields: [materialRequestLineId], references: [id], onDelete: Restrict)
+  bundle              Bundle              @relation(fields: [bundleId], references: [id], onDelete: Restrict)
+  reportedBy          User                @relation("IncompleteReportedBy", fields: [reportedById], references: [id], onDelete: Restrict)
+  reviewedBy          User?               @relation("IncompleteReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  task                Task?               @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@index([bundleId, reviewedAt])
+  @@index([materialRequestId])
+  @@index([materialRequestLineId])
+  @@map("incomplete_bundle_reports")
 }
 
 // Accessory voucher (docs/accesorios-fase-1.md): an entry of purchased units

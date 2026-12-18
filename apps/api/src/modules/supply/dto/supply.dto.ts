@@ -116,6 +116,13 @@ export class UpdateSettingsDto {
   @MaxLength(50)
   dispatchSupervisorId?: string | null;
 
+  // Who reviews bundles found incomplete in material requests.
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(50)
+  incompleteReviewerId?: string | null;
+
   // Ask for loose profiles without inventory in dispatches. null is refused
   // (it would turn the question off for every dispatch by accident).
   @ValidateIf((_, value) => value !== undefined)

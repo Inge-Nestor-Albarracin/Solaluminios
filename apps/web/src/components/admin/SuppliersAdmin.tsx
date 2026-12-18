@@ -10,6 +10,7 @@ import { Field, Loading, Notice } from '../ui'
 interface Settings {
   chinaSupplier: { id: string; code: string; name: string; active: boolean } | null
   dispatchSupervisor: { id: string; name: string } | null
+  incompleteReviewer: { id: string; name: string } | null
 }
 
 interface Shipment {
@@ -79,6 +80,7 @@ export function SuppliersAdmin() {
 
   const chinaCandidates = (suppliers.data ?? []).filter((s) => s.active && s.origins.includes('CHINA'))
   const supervisors = (users.data ?? []).filter((u) => u.active && (u.role === 'ADMIN' || u.role === 'WAREHOUSE'))
+  const reviewers = (users.data ?? []).filter((u) => u.active && (u.role === 'ADMIN' || u.role === 'WAREHOUSE' || u.role === 'SALES'))
 
   return (
     <div className="admin-section">
@@ -101,6 +103,14 @@ export function SuppliersAdmin() {
             <select value={settings.data?.dispatchSupervisor?.id ?? ''} disabled={mutation.pending} onChange={(e) => void saveSetting({ dispatchSupervisorId: e.target.value || null })}>
               <option value="">Sin supervisor</option>
               {supervisors.map((u) => (
+                <option key={u.id} value={u.id}>{u.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Revisa paquetes incompletos" hint="Recibe una tarea cada vez que bodega quita de una solicitud un paquete incompleto, para validarlo y ajustar el inventario a mano. Sin nadie, la recibe quien creó la solicitud.">
+            <select value={settings.data?.incompleteReviewer?.id ?? ''} disabled={mutation.pending} onChange={(e) => void saveSetting({ incompleteReviewerId: e.target.value || null })}>
+              <option value="">Sin configurar</option>
+              {reviewers.map((u) => (
                 <option key={u.id} value={u.id}>{u.name}</option>
               ))}
             </select>

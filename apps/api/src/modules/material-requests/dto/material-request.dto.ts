@@ -159,6 +159,30 @@ export class PickDto {
   lineId?: string;
 }
 
+// A bundle assigned to the request that the worker found incomplete: how
+// many profiles it really has (fewer than the system says) and a note.
+export class ReportIncompleteDto {
+  @IsInt({ message: 'Escribe cuántos perfiles tiene realmente el paquete (número entero)' })
+  @Min(0, { message: 'La cantidad contada no puede ser negativa' })
+  @Max(1000000)
+  countedQuantity!: number;
+
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(300, { message: 'La nota admite máximo 300 caracteres' })
+  note?: string;
+}
+
+// A line without closed bundles taken out of the request (optional note).
+export class RemoveLineDto {
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(300, { message: 'La nota admite máximo 300 caracteres' })
+  note?: string;
+}
+
 export class ShipDto {
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   @IsUUID('all', { message: 'operationKey debe ser un UUID generado por el cliente' })

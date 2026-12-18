@@ -10,6 +10,9 @@ export const SETTING_KEYS = {
   // 'off' stops asking for loose profiles without inventory in dispatches
   // (docs/sueltos-sin-inventariar.md); absent = on.
   askUntrackedLoose: 'dispatch.askUntrackedLoose',
+  // Who reviews the bundles a material request found incomplete
+  // (docs/solicitudes-a-bodega.md).
+  incompleteReviewerId: 'materialRequest.incompleteReviewerId',
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
@@ -41,18 +44,25 @@ export class SettingsService {
   async view() {
     const chinaSupplierId = await this.get(SETTING_KEYS.chinaSupplierId);
     const dispatchSupervisorId = await this.get(SETTING_KEYS.dispatchSupervisorId);
-    const [supplier, supervisor] = await Promise.all([
+    const incompleteReviewerId = await this.get(SETTING_KEYS.incompleteReviewerId);
+    const [supplier, supervisor, reviewer] = await Promise.all([
       chinaSupplierId
         ? this.prisma.supplier.findUnique({ where: { id: chinaSupplierId }, select: { id: true, code: true, name: true, active: true } })
         : null,
       dispatchSupervisorId
         ? this.prisma.user.findUnique({ where: { id: dispatchSupervisorId }, select: { id: true, name: true, role: true, active: true } })
         : null,
+      incompleteReviewerId
+        ? this.prisma.user.findUnique({ where: { id: incompleteReviewerId }, select: { id: true, name: true, role: true, active: true } })
+        : null,
     ]);
-    return { chinaSupplier: supplier, dispatchSupervisor: supervisor, askUntrackedLoose: await this.asksUntrackedLoose() };
+    return { chinaSupplier: supplier, dispatchSupervisor: supervisor, incompleteReviewer: reviewer, askUntrackedLoose: await this.asksUntrackedLoose() };
   }
 
-  async update(input: { chinaSupplierId?: string | null; dispatchSupervisorId?: string | null; askUntrackedLoose?: boolean }, userId: string) {
+  async update(
+    input: { chinaSupplierId?: string | null; dispatchSupervisorId?: string | null; incompleteReviewerId?: string | null; askUntrackedLoose?: boolean },
+    userId: string,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       if (input.chinaSupplierId !== undefined) {
         if (input.chinaSupplierId) {
@@ -80,6 +90,16 @@ export class SettingsService {
           }
         }
         await this.write(tx, SETTING_KEYS.dispatchSupervisorId, input.dispatchSupervisorId, userId);
+      }
+      if (input.incompleteReviewerId !== undefined) {
+        if (input.incompleteReviewerId) {
+          const user = await tx.user.findUnique({ where: { id: input.incompleteReviewerId } });
+          if (!user) throw new NotFoundException('El usuario no existe');
+          if (!user.active || !['ADMIN', 'WAREHOUSE', 'SALES'].includes(user.role)) {
+            throw new BadRequestException('Quien revisa los paquetes incompletos debe ser un usuario activo de administración, bodega o ventas');
+          }
+        }
+        await this.write(tx, SETTING_KEYS.incompleteReviewerId, input.incompleteReviewerId, userId);
       }
       if (input.askUntrackedLoose !== undefined) {
         const previous = await this.asksUntrackedLoose(tx);

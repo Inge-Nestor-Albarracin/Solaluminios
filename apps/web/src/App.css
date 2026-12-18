@@ -4834,6 +4834,34 @@ button.doc-row:focus-visible {
 }
 
 /* Material requests: one card per line with its assigned bundles. */
+.request-incomplete {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+}
+
+.request-line-remove {
+  margin-top: 12px;
+  align-items: center;
+}
+
+.guide-line.guide-removed {
+  opacity: 0.75;
+}
+
+.request-removed {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0 0 0 18px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
 .guide-tasks > li.task-done {
   border-color: var(--success-border);
   background: var(--success-bg);

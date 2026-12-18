@@ -9,6 +9,8 @@ import {
   MaterialRequestQueryDto,
   PickDto,
   ReceiveDto,
+  RemoveLineDto,
+  ReportIncompleteDto,
   ShipDto,
   WorkersQueryDto,
 } from './dto/material-request.dto.js';
@@ -66,6 +68,24 @@ export class MaterialRequestsController {
   @HttpCode(HttpStatus.OK)
   pick(@Param('id') id: string, @Body() dto: PickDto, @Req() request: AuthenticatedRequest) {
     return this.requests.pick(id, dto, sessionUser(request));
+  }
+
+  // An assigned bundle found incomplete: it leaves the request and the
+  // reviewer of the setting gets a task (docs/solicitudes-a-bodega.md).
+  @Roles('ADMIN', 'WAREHOUSE')
+  @Post(':id/bundles/:bundleId/incomplete')
+  @HttpCode(HttpStatus.OK)
+  reportIncomplete(@Param('id') id: string, @Param('bundleId') bundleId: string, @Body() dto: ReportIncompleteDto, @Req() request: AuthenticatedRequest) {
+    return this.requests.reportIncomplete(id, bundleId, dto, sessionUser(request));
+  }
+
+  // A line without closed bundles leaves the request; the reviewer gets a
+  // task; with every line out the request is cancelled.
+  @Roles('ADMIN', 'WAREHOUSE')
+  @Post(':id/lines/:lineId/remove')
+  @HttpCode(HttpStatus.OK)
+  removeLine(@Param('id') id: string, @Param('lineId') lineId: string, @Body() dto: RemoveLineDto, @Req() request: AuthenticatedRequest) {
+    return this.requests.removeLine(id, lineId, dto, sessionUser(request));
   }
 
   @Roles('ADMIN', 'WAREHOUSE')

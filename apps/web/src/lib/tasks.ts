@@ -37,6 +37,8 @@ export interface Task {
     | 'CREDIT_NOTE'
     | 'UNTRACKED_DELIVERY'
     | 'SALE_PRICE_PENDING'
+    // A bundle of a material request found incomplete: marked reviewed.
+    | 'INCOMPLETE_BUNDLE'
   // Sales return tasks (authorise / receive / credit note): link only.
   salesReturn?: { id: string; number: string; status: string } | null
   // Accessory purchase to price (to the owner): closes by itself when every

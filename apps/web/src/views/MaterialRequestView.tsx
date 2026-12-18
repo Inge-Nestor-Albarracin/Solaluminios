@@ -338,6 +338,28 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
     }
   }
 
+  // A line without bundles leaves the request (with every line out, the
+  // request is cancelled).
+  const removeLine = async (lineId: string, note: string) => {
+    if (inFlight.current) return { ok: false, text: 'Espera a que termine la operación anterior.' }
+    inFlight.current = true
+    setBusy(true)
+    try {
+      const { data: result } = await request<{ message: string; request: MaterialRequest }>(
+        `/material-requests/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}/remove`,
+        { method: 'POST', body: note ? { note } : {} },
+      )
+      setData(result.request)
+      setMessage(result.request.status === 'CANCELLED' ? { kind: 'info', text: result.message } : null)
+      return { ok: true, text: result.message }
+    } catch (err) {
+      return { ok: false, text: describeError(err) }
+    } finally {
+      inFlight.current = false
+      setBusy(false)
+    }
+  }
+
   const unread = (bundleId: string) => {
     const pick = data.picks.find((item) => item.bundle.id === bundleId)
     if (pick) void act(`/picks/${encodeURIComponent(pick.id)}/remove`, {}, () => `Lectura quitada: el paquete ${pick.bundle.epc} sigue asignado.`)
@@ -429,6 +451,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
               busy={busy}
               onRead={(epc) => readLine(line.id, epc)}
               onUnread={unread}
+              onRemoveLine={(note) => removeLine(line.id, note)}
             />
           ))}
         {data.can.ship ? (

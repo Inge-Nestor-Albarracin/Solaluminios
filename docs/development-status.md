@@ -6885,3 +6885,148 @@ nueva no es retroactiva: esos 49 se trasladan a mano.
 **Pendiente.**
 - Validación del usuario en su local.
 - No se ha hecho push.
+
+## Solicitudes a bodega: paquete incompleto con aviso al revisor (18/12/2026)
+
+**Pedido.** Un paquete asignado puede estar incompleto, porque se vendió una
+parte antes del sistema. Quien prepara debe poder quitarlo de la solicitud, y
+se debe generar una alerta a Gabriela Osorio para que lo valide y lo agregue
+a mano. Ese ajuste es solo informativo: la solicitud no lo hace.
+
+**Decisiones del usuario.**
+- Destinatario: «Ajuste en Administración».
+- Datos: «Cuántos tiene + nota».
+- Renglón: «Dejar el renglón corto».
+- Bloqueo: «No, hasta que lo valide».
+
+**Cambio.** Ver «Paquete incompleto» en `docs/solicitudes-a-bodega.md`.
+- **Migración `20261218190000_incomplete_bundle_reports`** (aplicada en
+  desarrollo y en la base de pruebas):
+  - valor `INCOMPLETE_BUNDLE` en `TaskKind`;
+  - tabla `incomplete_bundle_reports`, con CHECK 0 ≤ contados < sistema.
+- **`POST /material-requests/:id/bundles/:bundleId/incomplete`** (ADMIN o
+  WAREHOUSE, solo quien prepara):
+  - quita la lectura y libera la reserva;
+  - el renglón queda corto y la asignación ya no lo rellena;
+  - crea el reporte, la tarea, el aviso `material-request-incomplete` y la
+    auditoría `BUNDLE_INCOMPLETE`;
+  - no cambia cantidades.
+- **Ajuste `materialRequest.incompleteReviewerId`** en Administración →
+  Proveedores, campo «Revisa paquetes incompletos»:
+  - acepta administración, bodega o ventas;
+  - sin configurar, el aviso va a quien creó la solicitud.
+- **Bloqueo:** un paquete con un reporte sin revisar no se asigna a
+  solicitudes. «Marcar como revisado» en Tareas cierra la tarea y marca el
+  reporte como revisado.
+- **Web:**
+  - `RequestLineCard`: «Paquete incompleto», formulario de cantidad y nota,
+    lista «Quitado por incompleto»;
+  - `TaskCard`: «Marcar como revisado»;
+  - `SuppliersAdmin`, `sw.ts` y `App.css`.
+
+**Pruebas.**
+- `material-requests` 9/9, con un caso nuevo para el paquete incompleto.
+- Suite e2e completa 383/383 (57 archivos), antes del ajuste del título de la
+  tarea; después, `material-requests` y `tasks` dieron 18/18.
+- Unitarias 129/129.
+- Lint del API con los 2 avisos previos; lint, tipos y build web correctos.
+- **Revisión visual en la base de pruebas** (solicitud SM-000297, datos
+  `ZMR-`):
+  - formulario y lista en la tarjeta;
+  - la tarea en Tareas, y «Marcar como revisado» dejó el reporte revisado.
+- **Ajuste después de la revisión:** el título de la tarea era muy largo con
+  el chip. Ahora es «Paquete incompleto en SM-…» y el chip va en el detalle.
+- **Limpieza:** se borraron los datos `ZMR-` y el administrador QA
+  `qascp-admin-37fb0d`, con su archivo de credenciales.
+
+**Pendiente.**
+- Validación del usuario en su local.
+- Commit y push.
+- **En producción, después de desplegar:**
+  - correr `prisma migrate deploy`;
+  - elegir a Gabriela Osorio en «Revisa paquetes incompletos».
+
+## Solicitudes a bodega: quitar un renglón sin paquetes (18/12/2026)
+
+**Pedido.** En el local, la SM-000003 (364 · Blanco pintura, 1 tira) mostraba
+«No hay paquetes cerrados en la bodega para 1 tira», y no se podía quitar
+porque «Paquete incompleto» solo aparece sobre un paquete.
+
+**Diagnóstico** (consulta de solo lectura en la base de desarrollo):
+- la SM-000003 no tiene ninguna reserva;
+- no existe ningún paquete de la referencia 364;
+- se creó sin paquetes, algo que la regla nueva no permite. Seguramente se
+  creó con un API que tenía el código anterior. En producción pasará lo mismo
+  con las solicitudes viejas que estén abiertas.
+
+**Decisiones del usuario.** «Quitar el renglón y avisar» y «Se cancela sola».
+
+**Cambio.** Ver «Quitar un renglón sin paquetes» en
+`docs/solicitudes-a-bodega.md`.
+- **Migración `20261218200000_material_request_line_removed`** (aplicada en
+  desarrollo y en la base de pruebas):
+  - columnas `removedAt`, `removedById` y `removedNote` en las líneas;
+  - CHECK de que quién y cuándo van juntos.
+- **`POST /material-requests/:id/lines/:lineId/remove`:**
+  - solo para quien prepara, y solo en renglones sin paquetes asignados ni
+    leídos;
+  - crea una tarea `INCOMPLETE_BUNDLE` «Renglón quitado en SM-…» para quien
+    revisa, el aviso `material-request-line-removed` y la auditoría
+    `LINE_REMOVED`;
+  - con todos los renglones quitados, la solicitud se cancela con «Sin
+    paquetes cerrados para ningún renglón» y se avisa a quien la creó.
+- **Ajustes:**
+  - `assign` ya no rellena un renglón quitado;
+  - la tarjeta muestra «QUITADO» y el botón «Quitar renglón» con su nota;
+  - se quitó «Avisa a quien creó la solicitud» del aviso de renglón sin
+    paquetes.
+- Se refactorizó `reviewerOf`, que ahora comparten el paquete incompleto y el
+  renglón quitado.
+
+**Pruebas.**
+- `material-requests` 10/10, con un caso nuevo.
+- **Suite e2e completa:** 380 bien. `epc-serial` falló al arrancar por un
+  choque de datos en paralelo; corrida sola dio 4/4.
+- Lint del API con los 2 avisos previos; tipos, lint y build web correctos.
+- Build del API correcto.
+
+**Pendiente.**
+- Validación del usuario en su local (SM-000003).
+- Commit y push.
+- Al desplegar se aplican las dos migraciones nuevas.
+
+## Solicitudes a bodega: sin «Paquete incompleto»; quitar renglón solo sin paquetes cerrados (18/12/2026)
+
+**Pedido.** Quitar un renglón debe ser posible solo cuando la tarjeta dice que
+no hay paquetes cerrados. El usuario no quiere «Paquete incompleto» sobre los
+paquetes sugeridos. El aviso a Gabriela Osorio debe decir que el material está
+en paquetes sin chip.
+
+**Cambio.**
+- **Web (`RequestLineCard`):**
+  - se quitó «Paquete incompleto» con su formulario; cada paquete solo
+    ofrece «Quitar lectura»;
+  - «Quitar renglón» aparece solo si el renglón no tiene paquetes y la tarjeta
+    muestra «No hay paquetes cerrados…»;
+  - los textos dicen «paquetes sin chip»;
+  - se quitó el CSS que quedó sin uso.
+- **API (`removeLine`):**
+  - también rechaza el quitado si hay paquetes cerrados disponibles de ese
+    material, con 409 «vuelve a abrir la solicitud para que se asignen»;
+  - la tarea dice «Renglón quitado en SM-…: paquetes sin chip» y el detalle
+    «En <bodega> no hay paquetes cerrados con chip de ese material: está en
+    paquetes sin chip»;
+  - el aviso `material-request-line-removed` dice lo mismo.
+- **Se conservan** el endpoint de paquete incompleto, su tabla y el bloqueo,
+  aunque la aplicación ya no los usa (documentado en
+  `docs/solicitudes-a-bodega.md`).
+
+**Pruebas.**
+- `material-requests` 10/10. El caso de quitar renglón se reescribió con dos
+  colores propios y comprueba el rechazo cuando hay un paquete cerrado.
+- Lint del API con los avisos previos; lint y build web correctos.
+- Build del API correcto.
+
+**Pendiente.**
+- Validación del usuario en su local.
+- Commit y push.

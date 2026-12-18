@@ -15,6 +15,8 @@ import { chooseBundles } from '../sales/reservations.service.js';
 import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { enqueue } from '../notifications/outbox.js';
+import { aisleLabel, UNLOCATED } from '../locations/aisle-rack.js';
+import { SETTING_KEYS } from '../supply/settings.service.js';
 import type {
   AssigneeDto,
   CancelRequestDto,
@@ -23,6 +25,8 @@ import type {
   MaterialRequestQueryDto,
   PickDto,
   ReceiveDto,
+  RemoveLineDto,
+  ReportIncompleteDto,
   ShipDto,
 } from './dto/material-request.dto.js';
 
@@ -292,6 +296,19 @@ export class MaterialRequestsService {
         lines: {
           orderBy: { lineNo: 'asc' },
           include: {
+            removedBy: { select: { name: true } },
+            incomplete: {
+              orderBy: { createdAt: 'asc' },
+              select: {
+                systemQuantity: true,
+                countedQuantity: true,
+                note: true,
+                createdAt: true,
+                reviewedAt: true,
+                bundle: { select: { epc: true } },
+                reportedBy: { select: { name: true } },
+              },
+            },
             reservations: {
               where: { status: { in: ['ACTIVE', 'CONSUMED'] } },
               orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -331,7 +348,7 @@ export class MaterialRequestsService {
       request.status === 'SHIPPED' &&
       (user.role === 'ADMIN' || reception?.assigneeId === user.id || (user.role === 'WAREHOUSE' && me?.defaultInventoryLocationId === request.destinationLocationId));
 
-    const lines = request.lines.map(({ reservations, ...line }) => {
+    const lines = request.lines.map(({ reservations, incomplete, removedBy, removedAt, removedNote, removedById: _removedById, ...line }) => {
       const picks = request.picks.filter((pick) => pick.requestLineId === line.id);
       const prepared = picks.reduce((sum, pick) => sum + pick.quantity, 0);
       // The bundles assigned to the line (what the worker must read).
@@ -352,8 +369,21 @@ export class MaterialRequestsService {
         pending: Math.max(0, line.quantity - prepared),
         bundles,
         assigned,
-        // Requests created before 18/12/2026 may lack closed bundles.
-        unassigned: open ? Math.max(0, line.quantity - assigned) : 0,
+        // Bundles taken out as incomplete (the line stays short).
+        removed: incomplete.map((report) => ({
+          epc: report.bundle.epc,
+          systemQuantity: report.systemQuantity,
+          countedQuantity: report.countedQuantity,
+          note: report.note,
+          reportedBy: report.reportedBy.name,
+          reportedAt: report.createdAt,
+          reviewed: report.reviewedAt !== null,
+        })),
+        // Requests created before 18/12/2026 may lack closed bundles (a line
+        // short by incomplete bundles is not «without bundles»).
+        unassigned: open && incomplete.length === 0 && !removedAt ? Math.max(0, line.quantity - assigned) : 0,
+        // Taken out because it had no closed bundles.
+        removedLine: removedAt ? { at: removedAt, by: removedBy?.name ?? null, note: removedNote } : null,
       };
     });
     const unread = lines.reduce((count, line) => count + line.bundles.filter((bundle) => !bundle.read).length, 0);
@@ -412,6 +442,8 @@ export class MaterialRequestsService {
         basket: false,
         lot: { origin: line.origin, ...(line.supplierId ? { supplierId: line.supplierId } : {}) },
         reservations: { none: { status: 'ACTIVE' } },
+        // Reported incomplete and not reviewed yet: not for requests.
+        incompleteReports: { none: { reviewedAt: null } },
       },
       orderBy: [{ quantity: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       select: { id: true, quantity: true, rackId: true },
@@ -470,11 +502,13 @@ export class MaterialRequestsService {
       this.requirePreparer(request, user);
       const lines = await tx.materialRequestLine.findMany({
         where: { requestId: id },
-        include: { reservations: { where: { status: 'ACTIVE' }, select: { quantity: true } } },
+        include: { reservations: { where: { status: 'ACTIVE' }, select: { quantity: true } }, incomplete: { select: { id: true } } },
         orderBy: { lineNo: 'asc' },
       });
       let added = 0;
       for (const line of lines) {
+        // Short because of incomplete bundles: it stays short (user, 18/12/2026).
+        if (line.incomplete.length > 0 || line.removedAt) continue;
         const missing = line.quantity - line.reservations.reduce((sum, reservation) => sum + reservation.quantity, 0);
         if (missing > 0) added += (await this.assignLine(tx, line, request.sourceLocationId, missing, user.id)).assigned;
       }
@@ -586,6 +620,146 @@ export class MaterialRequestsService {
         where: { materialRequestLineId: line.id, status: 'ACTIVE', bundle: { materialPicks: { none: { requestId: id } } } },
       });
       return `Coincide: paquete ${bundle.epc} con ${bundle.quantity} perfiles, renglón ${line.lineNo}.${left > 0 ? ` Faltan ${left} ${left === 1 ? 'paquete' : 'paquetes'} por leer en este renglón.` : ' Renglón completo.'}`;
+    });
+    return { message, request: await this.get(id, user) };
+  }
+
+  // An assigned bundle that is incomplete (e.g. sold in part before the
+  // system): it leaves the request, its reservation is released and the line
+  // stays short. The reviewer of the setting (without one, the requester)
+  // gets a task to validate it and adjust the stock by hand; until then the
+  // bundle is not assigned to other requests. No quantity changes here.
+  async reportIncomplete(id: string, bundleId: string, dto: ReportIncompleteDto, user: SafeUser) {
+    const message = await this.run(async (tx) => {
+      const request = await this.lockRequest(tx, id, user);
+      this.requirePreparer(request, user);
+      await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ${bundleId} FOR UPDATE`;
+      const reservation = await tx.stockReservation.findFirst({
+        where: { bundleId, status: 'ACTIVE', materialRequestLine: { requestId: id } },
+        include: { materialRequestLine: true },
+      });
+      const line = reservation?.materialRequestLine;
+      if (!reservation || !line) throw new NotFoundException('Ese paquete no está asignado a esta solicitud');
+      const bundle = await tx.bundle.findUniqueOrThrow({
+        where: { id: bundleId },
+        include: { inventoryLocation: true, rack: { include: { aisle: true } } },
+      });
+      if (dto.countedQuantity >= bundle.quantity) {
+        throw new BadRequestException(`El sistema dice que el paquete tiene ${bundle.quantity} perfiles: si tiene ${bundle.quantity} o más, está completo. Escribe cuántos tiene realmente.`);
+      }
+      const now = new Date();
+      await tx.materialRequestPick.deleteMany({ where: { requestId: id, bundleId } });
+      await tx.stockReservation.update({ where: { id: reservation.id }, data: { status: 'RELEASED', closedAt: now } });
+      if (request.status === 'PREPARING' && (await tx.materialRequestPick.count({ where: { requestId: id } })) === 0) {
+        await tx.materialRequest.update({ where: { id }, data: { status: 'SENT' } });
+      }
+      const reviewer = await this.reviewerOf(tx, request);
+      const reviewerId = reviewer.id;
+      const place = bundle.rack
+        ? `${bundle.inventoryLocation.name} · ${aisleLabel(bundle.rack.aisle.number)}${bundle.rack.aisle.number === UNLOCATED ? '' : ` · Burro ${bundle.rack.number}`}`
+        : bundle.inventoryLocation.name;
+      const material = `${line.referenceCode} · ${line.finishDescription ?? line.finishCode}`;
+      const task = await tx.task.create({
+        data: {
+          title: `Paquete incompleto en ${request.number}`,
+          description:
+            `Chip ${bundle.epc}: ${material} en ${place}. El sistema tiene ${bundle.quantity} perfiles y bodega contó ${dto.countedQuantity}.` +
+            `${dto.note ? ` Nota: ${dto.note}.` : ''} Salió de la solicitud ${request.number} (renglón ${line.lineNo}). ` +
+            'Valídalo y ajusta el inventario a mano; al marcar esta tarea como revisada, el paquete vuelve a poder asignarse en solicitudes.' +
+            (reviewer.configured ? '' : ' (No hay quien revise paquetes incompletos en Administración: llegó a quien creó la solicitud.)'),
+          dueAt: new Date(now.getTime() + 24 * 3_600_000),
+          assigneeId: reviewerId,
+          createdById: user.id,
+          kind: 'INCOMPLETE_BUNDLE',
+        },
+      });
+      await tx.incompleteBundleReport.create({
+        data: {
+          materialRequestId: id,
+          materialRequestLineId: line.id,
+          bundleId,
+          systemQuantity: bundle.quantity,
+          countedQuantity: dto.countedQuantity,
+          note: dto.note || null,
+          reportedById: user.id,
+          taskId: task.id,
+        },
+      });
+      await enqueue(tx, [{ userId: reviewerId, kind: 'material-request-incomplete', dedupeKey: `material-request-incomplete:${task.id}` }]);
+      await audit(tx, {
+        entity: 'MaterialRequest',
+        entityId: id,
+        action: 'BUNDLE_INCOMPLETE',
+        userId: user.id,
+        reason: dto.note || null,
+        data: { bundleId, epc: bundle.epc, systemQuantity: bundle.quantity, countedQuantity: dto.countedQuantity, reviewerId },
+      });
+      return `Paquete ${bundle.epc} quitado de la solicitud por incompleto (${dto.countedQuantity} de ${bundle.quantity} perfiles). Se avisó para validarlo.`;
+    });
+    return { message, request: await this.get(id, user) };
+  }
+
+  // Who reviews incomplete bundles (setting); without an active one, the
+  // requester.
+  private async reviewerOf(tx: Tx, request: MaterialRequest) {
+    const configured = await tx.setting.findUnique({ where: { key: SETTING_KEYS.incompleteReviewerId } });
+    const reviewer = configured ? await tx.user.findUnique({ where: { id: configured.value }, select: { id: true, active: true } }) : null;
+    return reviewer?.active ? { id: reviewer.id, configured: true } : { id: request.createdById, configured: false };
+  }
+
+  // A line with no bundle assigned (no closed bundles in the warehouse, or
+  // all of them taken out as incomplete) leaves the request (user,
+  // 18/12/2026): the reviewer gets a task for the history. With every line
+  // out there is nothing to ship: the request is cancelled and the requester
+  // is told.
+  async removeLine(id: string, lineId: string, dto: RemoveLineDto, user: SafeUser) {
+    const message = await this.run(async (tx) => {
+      const request = await this.lockRequest(tx, id, user);
+      this.requirePreparer(request, user);
+      const line = await tx.materialRequestLine.findFirst({ where: { id: lineId, requestId: id } });
+      if (!line) throw new NotFoundException('El renglón no es de esta solicitud');
+      if (line.removedAt) return `El renglón ${line.lineNo} ya estaba quitado.`;
+      const held = await tx.stockReservation.count({ where: { materialRequestLineId: line.id, status: 'ACTIVE' } });
+      const read = await tx.materialRequestPick.count({ where: { requestLineId: line.id } });
+      if (held > 0 || read > 0) {
+        throw new ConflictException(`El renglón ${line.lineNo} tiene paquetes asignados: prepáralo leyendo sus chips.`);
+      }
+      // Only when the warehouse has no closed bundles of it (user,
+      // 18/12/2026): new ones are assigned when the request is opened again.
+      const closed = await this.closedBundles(tx, request.sourceLocationId, line);
+      if (closed.length > 0) {
+        throw new ConflictException(`Ya hay paquetes cerrados de ese material en la bodega: vuelve a abrir la solicitud para que se asignen al renglón ${line.lineNo}.`);
+      }
+      const now = new Date();
+      await tx.materialRequestLine.update({ where: { id: line.id }, data: { removedAt: now, removedById: user.id, removedNote: dto.note || null } });
+      const source = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: request.sourceLocationId } });
+      const reviewer = await this.reviewerOf(tx, request);
+      const material = `${line.referenceCode} · ${line.finishDescription ?? line.finishCode}`;
+      await tx.task.create({
+        data: {
+          title: `Renglón quitado en ${request.number}: paquetes sin chip`,
+          description:
+            `Renglón ${line.lineNo}: ${material}, pedidas ${line.quantity} tiras. En ${source.name} no hay paquetes cerrados con chip de ese material: está en paquetes sin chip.` +
+            `${dto.note ? ` Nota: ${dto.note}.` : ''} Revísalo para agregarlo a mano.` +
+            (reviewer.configured ? '' : ' (No hay quien revise paquetes incompletos en Administración: llegó a quien creó la solicitud.)'),
+          dueAt: new Date(now.getTime() + 24 * 3_600_000),
+          assigneeId: reviewer.id,
+          createdById: user.id,
+          kind: 'INCOMPLETE_BUNDLE',
+        },
+      });
+      await enqueue(tx, [{ userId: reviewer.id, kind: 'material-request-line-removed', dedupeKey: `material-request-line-removed:${line.id}` }]);
+      await audit(tx, { entity: 'MaterialRequest', entityId: id, action: 'LINE_REMOVED', userId: user.id, reason: dto.note || null, data: { lineId: line.id, lineNo: line.lineNo } });
+      const left = await tx.materialRequestLine.count({ where: { requestId: id, removedAt: null } });
+      if (left > 0) return `Renglón ${line.lineNo} quitado de la solicitud (paquetes sin chip). Se avisó para revisarlo.`;
+      // Nothing left to ship: cancelled, like a cancellation by the requester.
+      const reason = 'Sin paquetes cerrados para ningún renglón';
+      await tx.stockReservation.updateMany({ where: { materialRequestLine: { requestId: id }, status: 'ACTIVE' }, data: { status: 'RELEASED', closedAt: now } });
+      await tx.materialRequest.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: now, cancelledById: user.id, cancelReason: reason } });
+      await tx.task.updateMany({ where: { materialRequestId: id, completedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
+      await enqueue(tx, [{ userId: request.createdById, kind: 'material-request-cancelled', dedupeKey: `material-request-cancelled:${id}` }]);
+      await audit(tx, { entity: 'MaterialRequest', entityId: id, action: 'CANCELLED', userId: user.id, reason, data: { automatic: true } });
+      return `Renglón ${line.lineNo} quitado. No quedó nada por despachar: la solicitud se canceló y se avisó a quien la creó.`;
     });
     return { message, request: await this.get(id, user) };
   }

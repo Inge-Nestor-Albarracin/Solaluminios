@@ -52,7 +52,8 @@ export function TaskCard({
   // A pending sale price (accessory purchase) closes the same way, to keep the
   // current prices; it also closes by itself when the prices are set.
   const pricing = task.kind === 'SALE_PRICE_PENDING'
-  const notice = task.kind === 'ACCESSORY_NOTICE' || pricing
+  const incomplete = task.kind === 'INCOMPLETE_BUNDLE'
+  const notice = task.kind === 'ACCESSORY_NOTICE' || pricing || incomplete
   const canComplete = (!isDispatch || notice) && status === 'pending' && task.assigneeId === user?.id
   const dueSoon = status === 'pending' && new Date(task.dueAt).getTime() - now < 3 * 3_600_000
   const assignedByOther = task.createdById !== task.assigneeId
@@ -221,7 +222,7 @@ export function TaskCard({
           ) : (
             <button type="button" className="button button-secondary" onClick={() => (notice ? void complete() : setConfirming(true))} disabled={pending}>
               <IconCheck />
-              {notice ? (pending ? 'Guardando…' : pricing ? 'Mantener precios actuales' : 'Marcar como visto') : 'Marcar completada'}
+              {notice ? (pending ? 'Guardando…' : pricing ? 'Mantener precios actuales' : incomplete ? 'Marcar como revisado' : 'Marcar como visto') : 'Marcar completada'}
             </button>
           )}
         </div>

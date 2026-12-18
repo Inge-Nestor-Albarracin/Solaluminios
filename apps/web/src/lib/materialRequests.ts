@@ -58,6 +58,18 @@ export interface MaterialRequestLine {
   assigned: number
   // Profiles of the line without a closed bundle (requests before 18/12/2026).
   unassigned: number
+  // Taken out because it had no closed bundles.
+  removedLine: { at: string; by: string | null; note: string | null } | null
+  // Bundles taken out as incomplete (the line stays short).
+  removed: {
+    epc: string
+    systemQuantity: number
+    countedQuantity: number
+    note: string | null
+    reportedBy: string
+    reportedAt: string
+    reviewed: boolean
+  }[]
 }
 
 export interface MaterialRequestPick {

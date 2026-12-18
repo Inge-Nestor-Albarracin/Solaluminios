@@ -45,6 +45,87 @@ solicitud traslada **paquetes completos**, como vienen en el packing list.
    mismas reglas. Si no hay paquetes cerrados suficientes, la tarjeta avisa
    cuántas tiras quedaron sin paquete.
 
+> **Cambio del mismo día:** el usuario pidió quitar el botón «Paquete incompleto»
+> de la tarjeta, para que no aparezca sobre los paquetes sugeridos. La
+> pantalla ya no lo ofrece. El API (`POST …/bundles/:bundleId/incomplete`), la
+> tabla y el bloqueo hasta revisar siguen, pero nadie los usa desde la
+> aplicación. La única forma de sacar material de una solicitud es «Quitar
+> renglón», cuando no hay paquetes cerrados.
+
+## Paquete incompleto (18/12/2026)
+
+Algunos paquetes asignados pueden estar incompletos, porque se vendió una
+parte antes del sistema. Decisiones del usuario:
+- destinatario: un ajuste en Administración;
+- datos: cuántos tiene, más una nota;
+- el renglón queda corto;
+- el paquete se bloquea hasta que lo revisen.
+
+Funcionamiento:
+- **En la tarjeta,** el bodeguero de la solicitud o un administrador pulsa
+  **«Paquete incompleto»** en un paquete asignado, esté leído o no:
+  - escribe **cuántos perfiles tiene realmente**, que debe ser menos de lo que
+    dice el sistema, y una nota opcional de hasta 300 caracteres;
+  - pulsa «Quitar de la solicitud y avisar».
+- **Qué pasa** (`POST /material-requests/:id/bundles/:bundleId/incomplete`):
+  - se deshace la lectura, si la había, y se libera la reserva;
+  - el renglón queda corto y no se le asigna otro paquete;
+  - la tarjeta muestra «Quitado por incompleto: chip · el sistema tenía N,
+    bodega contó C · nota · pendiente de revisión / revisado»;
+  - queda registro en `incomplete_bundle_reports` y en la auditoría
+    (`BUNDLE_INCOMPLETE`).
+- **La tarea:** quien esté en **Administración → Proveedores → «Revisa paquetes
+  incompletos»** recibe una tarea `INCOMPLETE_BUNDLE` y un aviso. La tarea
+  dice el chip, la solicitud, el material, la ubicación, cuánto dice el
+  sistema, cuánto contó bodega y la nota.
+  - Si ese ajuste está vacío, la recibe quien creó la solicitud.
+  - Puede ser un usuario de administración, bodega o ventas.
+- **Solo informativo:** la solicitud no ajusta el inventario. Quien revisa lo
+  ajusta a mano por su cuenta y después pulsa **«Marcar como revisado»** en
+  Tareas.
+- **Bloqueo:** mientras no esté revisado, el paquete **no se asigna a otras
+  solicitudes**, aunque se sigue pudiendo vender y despachar. Al marcarlo
+  revisado vuelve a poder asignarse.
+- **Migración** `20261218190000_incomplete_bundle_reports`:
+  - agrega el valor `INCOMPLETE_BUNDLE` a `TaskKind`;
+  - crea la tabla `incomplete_bundle_reports`, con la regla de que lo contado
+    sea al menos 0 y menos de lo que dice el sistema.
+
+## Quitar un renglón sin paquetes (18/12/2026)
+
+> **Ajuste del mismo día:**
+> - el botón solo aparece cuando la tarjeta dice «No hay paquetes cerrados en
+>   la bodega…» y el renglón no tiene ningún paquete;
+> - el API también rechaza quitarlo si ya hay paquetes cerrados de ese
+>   material: «vuelve a abrir la solicitud para que se asignen»;
+> - la tarea dice «Renglón quitado en SM-…: paquetes sin chip» y que el
+>   material está en paquetes sin chip; el aviso dice lo mismo.
+
+Pasa en un renglón sin paquetes asignados: una solicitud vieja sin paquetes
+cerrados, o un renglón al que se le quitaron todos sus paquetes por
+incompletos. Decisiones del usuario: «Quitar el renglón y avisar» y «Se cancela
+sola».
+
+- **En la tarjeta** aparece el botón **«Quitar renglón»**, con una nota
+  opcional, para quien prepara o un administrador
+  (`POST /material-requests/:id/lines/:lineId/remove`).
+  - Solo funciona si el renglón no tiene paquetes asignados ni leídos.
+  - Si tiene paquetes, el sistema responde que se quiten los incompletos con
+    «Paquete incompleto».
+- **El renglón queda marcado como quitado** (`removedAt`, `removedById`,
+  `removedNote`), con la tarjeta «QUITADO»:
+  - no se vuelve a asignar;
+  - no impide confirmar la salida del resto.
+- **Quien revisa paquetes incompletos** recibe una tarea «Renglón quitado en
+  SM-…», del mismo tipo `INCOMPLETE_BUNDLE`, que se marca como revisada.
+  También recibe el aviso `material-request-line-removed`.
+- **Si se quitan todos los renglones,** la solicitud se **cancela sola**:
+  - motivo «Sin paquetes cerrados para ningún renglón»;
+  - se liberan las reservas que quedaran y se cancelan sus tareas;
+  - se avisa a quien la creó.
+- **Migración** `20261218200000_material_request_line_removed`: tres columnas
+  opcionales y la regla de que quién y cuándo van juntos.
+
 ## Despacho: el sobrante de un paquete abierto pasa al almacén
 
 Caso de la OV-000017: al despachar parte de un paquete cerrado de la bodega,
