@@ -6,7 +6,7 @@ import { IconScan } from '../components/icons'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import { ORIGIN_LABEL, type AvailabilityGroup, type MaterialOrigin, type Supplier } from '../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../lib/forms'
-import { aisleLabel, formatDateTime } from '../lib/format'
+import { UNLOCATED, aisleLabel, formatDateTime } from '../lib/format'
 import { REQUEST_STATUS_LABEL, type MaterialRequest, type Workers } from '../lib/materialRequests'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
@@ -402,13 +402,13 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
               <h3>Paquetes disponibles en {data.source.name}</h3>
               {data.lines.filter((line) => line.suggestions.length > 0).map((line) => (
                 <div key={line.id}>
-                  <p className="cell-sub">Renglón {line.lineNo} · faltan {line.pending.toLocaleString('es-CO')} perfiles {line.referenceCode} {line.finishDescription ?? line.finishCode}</p>
+                  <p className="cell-sub">Renglón {line.lineNo} · {line.referenceCode} {line.finishDescription ?? line.finishCode} · <strong>pedidas {line.requested.toLocaleString('es-CO')} tiras</strong> · faltan {line.pending.toLocaleString('es-CO')}</p>
                   <ul className="transfer-list">
                     {line.suggestions.map((s) => (
                       <li key={s.bundleId}>
                         <span>
                           <span className="mono">{s.epc}</span>
-                          <small>{s.quantity} perf.{s.aisle !== null ? ` · ${aisleLabel(s.aisle)}` : ''}{s.loose ? ' · sueltos (paquete abierto)' : ' · cerrado'}</small>
+                          <small>{s.quantity} perf.{s.aisle !== null ? ` · ${aisleLabel(s.aisle)}` : ''} · <strong>{line.referenceCode} · {line.finishDescription ?? line.finishCode}</strong>{s.rack !== null && s.aisle !== UNLOCATED ? ` · Burro ${s.rack}` : ''}{s.loose ? ' · sueltos (paquete abierto)' : ' · cerrado'}</small>
                         </span>
                         {s.loose ? (
                           <button type="button" className="button button-secondary" disabled={busy} onClick={() => void act<{ message: string }>('/picks', { bundleId: s.bundleId }, (r) => r.message)}>

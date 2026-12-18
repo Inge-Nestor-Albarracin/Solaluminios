@@ -6797,3 +6797,25 @@ pidió el mismo control de distancia que ya tienen la lectura masiva y
 - Lint y build web correctos.
 - **Pendiente:** probar con la pistola real por Bluetooth, en producción
   (HTTPS).
+
+## Solicitudes a bodega: referencia, color y burro en «Paquetes disponibles» (18/12/2026)
+
+**Pedido.** Al preparar una solicitud, cada paquete de «Paquetes disponibles
+en …» mostraba la ubicación pero no el perfil. El usuario pidió:
+- referencia y color después del pasillo;
+- el burro después de la referencia;
+- cuántas tiras se pidieron.
+
+**Cambio (solo `MaterialRequestView`).**
+- Cada paquete: `6 perf. · Pasillo 3 · 177 · Negro pintura · Burro 7 · cerrado`.
+  - Referencia y color salen del renglón: el API ya sugiere solo paquetes
+    de esa referencia, color, origen y proveedor.
+  - En el pasillo 0 («Almacén») no se muestra burro.
+- Encabezado de cada renglón: `Renglón 1 · 177 Negro pintura · pedidas 20
+  tiras · faltan 12`.
+- «Paquetes preparados» no cambia; así lo decidió el usuario por ahora.
+- Sin cambios en el API ni migración.
+
+**Pruebas.**
+- Lint y revisión de tipos web correctos.
+- El usuario lo validó en su local (`localhost:5173`).
