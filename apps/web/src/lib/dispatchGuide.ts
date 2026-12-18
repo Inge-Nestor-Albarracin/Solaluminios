@@ -3,7 +3,7 @@ import { aisleLabel } from './format'
 
 // Helpers of the dispatch guide (components/DispatchLineGuide.tsx).
 
-// «Bodega · Pasillo 3 · Burro 2», «Bodega · Por ubicar», or the store
+// «Bodega · Pasillo 3 · Burro 2», «Bodega · Almacén», or the store
 // itself: a dispatch takes bundles from every warehouse and store of its
 // branch (docs/ventas-por-sucursal.md), so the place always says which.
 export function placeText(location: string, aisle: number | null, rack: number | null) {

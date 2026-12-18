@@ -179,7 +179,7 @@ export function LocationSelectors({
             </option>
             {(racks.data ?? []).map((rack) => (
               <option key={rack.id} value={rack.id}>
-                {unlocated ? 'Por ubicar' : `Burro ${rack.number}`}
+                {unlocated ? 'Almacén' : `Burro ${rack.number}`}
               </option>
             ))}
           </select>

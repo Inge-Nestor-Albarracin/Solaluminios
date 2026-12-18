@@ -226,7 +226,7 @@ export function ChiplessAdmin() {
             </div>
           </li>
           <li>
-            <strong>Elige la bodega</strong> y, si quieres, el pasillo para las filas sin pasillo (por ejemplo «Por ubicar»).
+            <strong>Elige la bodega</strong> y, si quieres, el pasillo para las filas sin pasillo (por ejemplo «Almacén», el pasillo 0).
             <LocationSelectors mode="form" depth="aisle" value={location} onChange={setLocation} labels={{ location: 'Bodega o almacén', aisle: 'Pasillo para filas sin pasillo' }} />
           </li>
           <li>
@@ -328,7 +328,7 @@ export function ChiplessAdmin() {
                       {report && (
                         <select value={row.rack} aria-label={`Burro de la fila ${row.rowNumber}`} onChange={(e) => setRow(index, 'rack', e.target.value)}>
                           <option value="">Elige burro…</option>
-                          {racksOf(row).map((n) => <option key={n} value={n}>{n === 0 ? 'Por ubicar' : `Burro ${n}`}</option>)}
+                          {racksOf(row).map((n) => <option key={n} value={n}>{n === 0 ? 'Almacén' : `Burro ${n}`}</option>)}
                         </select>
                       )}
                     </td>

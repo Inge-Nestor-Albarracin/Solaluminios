@@ -240,7 +240,7 @@ export async function buildChiplessTemplate(catalog: { references: { code: strin
     'Inventario sin chip — lo que hay en una bodega y todavía no tiene chip',
     '',
     '1. Una fila por referencia, color, origen y pasillo. No cambies los títulos de la fila 1.',
-    '2. PERFILES: cantidad entera. PASILLO: el número; en blanco, el pasillo que elijas al subir (por ejemplo «Por ubicar»).',
+    '2. PERFILES: cantidad entera. PASILLO: el número; en blanco, el pasillo que elijas al subir (por ejemplo «Almacén», el pasillo 0).',
     '3. Se carga como inventario inicial: suma existencias. Al vender se usa primero lo que tiene chip.',
     '4. Cuando a ese material le pongan chip, regístralo marcando «viene del inventario sin chip»: pasa al paquete con chip sin sumar dos veces.',
   ].forEach((line, index) => {

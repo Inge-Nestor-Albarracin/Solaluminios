@@ -6739,3 +6739,25 @@ para crear ubicaciones.
   `20261217180000_dispatch_untracked_loose`, si aún no se había desplegado.
 - Asignar «Almacén 7 de agosto» como ubicación predeterminada a quien reciba
   allá, para que le lleguen las tareas de recepción.
+
+## Pasillo «Por ubicar» renombrado a «Almacén» (18/12/2026)
+
+**Pedido:** renombrar el pasillo «Por ubicar» a «Almacén». El usuario eligió
+«Solo cambiar el nombre»: en todas las bodegas, con el mismo uso. Se le
+advirtió que puede confundirse con la ubicación «Almacén Solualuminios»
+(`RETAIL_STORE`).
+
+**Cambio.** Es solo de texto: el pasillo 0 y el burro 0 siguen igual en la
+base. Sin migración.
+- `aisleLabel` del API (`locations/aisle-rack.ts`): aparece así en mensajes y
+  en el resumen.
+- `aisleLabel` y `rackLabel` de la web (`lib/format.ts`).
+- El burro 0 en `LocationSelectors` y `ChiplessAdmin`.
+- El ejemplo de la plantilla de inventario sin chip.
+- Nota en `docs/pasillo-por-ubicar.md`.
+
+**Pruebas.**
+- e2e 379/379 (56 archivos).
+- Unitarias 129/129.
+- Lint del API con los 2 avisos previos; lint y build web correctos.
+- `nest build` correcto.

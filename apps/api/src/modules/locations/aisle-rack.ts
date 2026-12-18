@@ -15,7 +15,7 @@ export const RACKS_PER_AISLE = 12;
 export const UNLOCATED = 0;
 
 // «Pasillo 3» or «Por ubicar», for messages.
-export const aisleLabel = (number: number) => (number === UNLOCATED ? 'Por ubicar' : `Pasillo ${number}`);
+export const aisleLabel = (number: number) => (number === UNLOCATED ? 'Almacén' : `Pasillo ${number}`);
 
 // The other screens choose only the aisle (docs/pasillos-sin-burros.md): the
 // bundle goes to the aisle's first active rack (rack 1, created if the aisle

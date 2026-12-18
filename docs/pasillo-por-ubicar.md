@@ -1,5 +1,11 @@
 # Pasillo «Por ubicar»
 
+> **Cambio de nombre (18/12/2026, pedido del usuario):** en pantallas, mensajes
+> y plantillas el pasillo 0 y su burro 0 ahora se llaman **«Almacén»**. Solo
+> cambió el texto: siguen siendo el pasillo y el burro 0, con las mismas
+> reglas. No hubo migración. Donde este documento dice «Por ubicar», hoy se
+> lee «Almacén».
+
 Pedido del usuario (14/12/2026): un pasillo y un burro de ubicación tentativa
 o desconocida en cada bodega. En el 3.er piso los paquetes están muy altos y
 cuesta leer los chips para saber en qué pasillo y burro quedan.

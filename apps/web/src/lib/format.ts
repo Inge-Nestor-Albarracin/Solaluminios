@@ -83,9 +83,9 @@ export function finishLabel(finish: { code: string; description: string | null }
 // every warehouse, for bundles whose place is not known yet.
 export const UNLOCATED = 0
 
-export const aisleLabel = (aisle: number) => (aisle === UNLOCATED ? 'Por ubicar' : `Pasillo ${aisle}`)
+export const aisleLabel = (aisle: number) => (aisle === UNLOCATED ? 'Almacén' : `Pasillo ${aisle}`)
 
-export const rackLabel = (aisle: number, rack: number) => (aisle === UNLOCATED ? 'Por ubicar' : `Pasillo ${aisle} · Burro ${rack}`)
+export const rackLabel = (aisle: number, rack: number) => (aisle === UNLOCATED ? 'Almacén' : `Pasillo ${aisle} · Burro ${rack}`)
 
 export function bundlePlace(bundle: Pick<Bundle, 'inventoryLocation' | 'rack'>): string {
   const parts = [bundle.inventoryLocation.branch.name, bundle.inventoryLocation.name]
