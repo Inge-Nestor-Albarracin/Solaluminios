@@ -4,6 +4,7 @@ import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import {
   AssigneeDto,
   CancelRequestDto,
+  ClosedStockQueryDto,
   CreateMaterialRequestDto,
   MaterialRequestQueryDto,
   PickDto,
@@ -26,6 +27,13 @@ export class MaterialRequestsController {
     return this.requests.workers(query.sourceLocationId);
   }
 
+  // Profiles in whole closed bundles a new request can get.
+  @Roles('ADMIN', 'SALES')
+  @Get('closed-stock')
+  closedStock(@Query() query: ClosedStockQueryDto) {
+    return this.requests.closedStock(query);
+  }
+
   @Roles('ADMIN', 'SALES', 'WAREHOUSE')
   @Get()
   list(@Query() query: MaterialRequestQueryDto, @Req() request: AuthenticatedRequest) {
@@ -42,6 +50,15 @@ export class MaterialRequestsController {
   @Get(':id')
   get(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.requests.get(id, sessionUser(request));
+  }
+
+  // Assigns closed bundles to a request sent before they were assigned on
+  // creation (18/12/2026); nothing changes when it already has them.
+  @Roles('ADMIN', 'WAREHOUSE')
+  @Post(':id/assign')
+  @HttpCode(HttpStatus.OK)
+  assign(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.requests.assign(id, sessionUser(request));
   }
 
   @Roles('ADMIN', 'WAREHOUSE')

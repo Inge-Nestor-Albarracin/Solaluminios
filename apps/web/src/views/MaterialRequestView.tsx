@@ -1,12 +1,12 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
 import type { InventoryLocation } from '../api/types'
 import { CatalogSelectors } from '../components/CatalogSelectors'
-import { IconScan } from '../components/icons'
+import { RequestLineCard } from '../components/RequestLineCard'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
-import { ORIGIN_LABEL, type AvailabilityGroup, type MaterialOrigin, type Supplier } from '../lib/commerce'
+import { ORIGIN_LABEL, type MaterialOrigin, type Supplier } from '../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../lib/forms'
-import { UNLOCATED, aisleLabel, formatDateTime } from '../lib/format'
+import { formatDateTime } from '../lib/format'
 import { REQUEST_STATUS_LABEL, type MaterialRequest, type Workers } from '../lib/materialRequests'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
@@ -208,12 +208,13 @@ function RequestLineEditor({
 }) {
   const { referenceId, finishId } = line.catalog
   const enc = encodeURIComponent
-  const availability = useLoad<AvailabilityGroup[]>(
-    referenceId && finishId && sourceId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}&inventoryLocationId=${enc(sourceId)}` : null,
+  // Only whole closed bundles travel: that is what the request can get.
+  const closed = useLoad<{ bundles: number; profiles: number }>(
+    referenceId && finishId && sourceId
+      ? `/material-requests/closed-stock?sourceLocationId=${enc(sourceId)}&referenceId=${enc(referenceId)}&finishId=${enc(finishId)}&origin=${line.origin}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
+      : null,
   )
-  const available = (availability.data ?? [])
-    .filter((g) => g.origin === line.origin && (!line.supplierId || g.supplier?.id === line.supplierId))
-    .reduce((total, g) => total + g.available, 0)
+  const asked = Number(line.quantity)
   return (
     <fieldset className="card quote-line">
       <legend className="quote-line-title">Renglón {index + 1}</legend>
@@ -238,9 +239,11 @@ function RequestLineEditor({
         </Field>
       </div>
       <div className="quote-line-info">
-        {availability.data ? (
+        {closed.data ? (
           <span>
-            Disponible en la bodega ({ORIGIN_LABEL[line.origin]}): <strong>{available.toLocaleString('es-CO')}</strong> perfiles
+            En paquetes cerrados de la bodega ({ORIGIN_LABEL[line.origin]}): <strong>{closed.data.profiles.toLocaleString('es-CO')}</strong> perfiles en{' '}
+            {closed.data.bundles} {closed.data.bundles === 1 ? 'paquete' : 'paquetes'}
+            {asked > closed.data.profiles ? <strong> · no alcanza: pide como máximo {closed.data.profiles.toLocaleString('es-CO')}</strong> : null}
           </span>
         ) : null}
         {onRemove ? <button type="button" className="text-button danger" onClick={onRemove}>Quitar renglón</button> : null}
@@ -251,14 +254,16 @@ function RequestLineEditor({
 
 // --- Detail: preparation, shipment, reception ---------------------------------------
 
+// When a view arrived (newer than the last load wins).
+const stamp = () => Date.now()
+
 function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
   const { request } = useSession()
   const detail = useLoad<MaterialRequest>(`/material-requests/${encodeURIComponent(id)}`)
   // The answer of the last action, until a newer load replaces it.
   const [local, setLocal] = useState<{ data: MaterialRequest; at: number } | null>(null)
   const data = local && local.at > (detail.loadedAt ?? 0) ? local.data : detail.data
-  const setData = (value: MaterialRequest) => setLocal({ data: value, at: Date.now() })
-  const [chip, setChip] = useState('')
+  const setData = (value: MaterialRequest) => setLocal({ data: value, at: stamp() })
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null)
   const [shipping, setShipping] = useState(false)
@@ -267,9 +272,20 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
   const [newAssignee, setNewAssignee] = useState('')
   const shipKey = useRef<string | null>(null)
   const inFlight = useRef(false)
-  const chipInput = useRef<HTMLInputElement>(null)
+  const assignedOnce = useRef(false)
   const workers = useLoad<Workers>(data?.can.reassign ? `/material-requests/workers?sourceLocationId=${encodeURIComponent(data.source.id)}` : null)
   useUnsavedWork(shipping ? 'Salida de solicitud sin confirmar' : null)
+
+  // Requests sent before 18/12/2026 got no bundles when created: the worker's
+  // screen asks for them once (nothing changes when the lines are covered).
+  const missing = data?.can.prepare === true && data.lines.some((line) => line.unassigned > 0)
+  useEffect(() => {
+    if (!missing || assignedOnce.current) return
+    assignedOnce.current = true
+    request<MaterialRequest>(`/material-requests/${encodeURIComponent(id)}/assign`, { method: 'POST' })
+      .then(({ data: view }) => setLocal({ data: view, at: stamp() }))
+      .catch(() => undefined) // The detail already shows what is missing.
+  }, [missing, id, request])
 
   const act = async <T,>(path: string, body: unknown, success?: (result: T) => string | null) => {
     if (inFlight.current) return false
@@ -294,13 +310,37 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
 
   if (!data) return detail.error ? <Notice kind="error">{detail.error}</Notice> : <Loading />
 
-  const readChip = async (event: FormEvent) => {
-    event.preventDefault()
-    const epc = chip.trim().toUpperCase()
-    if (!epc) return
-    const ok = await act<{ message: string }>('/picks', { epc }, (r) => r.message)
-    if (ok) setChip('')
-    chipInput.current?.focus()
+  // Reads a chip in the card of a line; the answer stays in that card.
+  const readLine = async (lineId: string, epc: string) => {
+    if (inFlight.current) return { ok: false, text: 'Espera a que termine la lectura anterior.' }
+    inFlight.current = true
+    setBusy(true)
+    try {
+      const { data: result } = await request<{ message: string; request: MaterialRequest }>(`/material-requests/${encodeURIComponent(id)}/picks`, {
+        method: 'POST',
+        body: { epc, lineId },
+      })
+      setData(result.request)
+      setMessage(null)
+      // Same card while it has bundles to read, otherwise the next one.
+      window.setTimeout(() => {
+        const next =
+          document.getElementById(`request-chip-${lineId}`) ??
+          document.querySelector<HTMLInputElement>('.request-prepare input[id^="request-chip-"]')
+        next?.focus()
+      }, 0)
+      return { ok: true, text: result.message }
+    } catch (err) {
+      return { ok: false, text: describeError(err) }
+    } finally {
+      inFlight.current = false
+      setBusy(false)
+    }
+  }
+
+  const unread = (bundleId: string) => {
+    const pick = data.picks.find((item) => item.bundle.id === bundleId)
+    if (pick) void act(`/picks/${encodeURIComponent(pick.id)}/remove`, {}, () => `Lectura quitada: el paquete ${pick.bundle.epc} sigue asignado.`)
   }
 
   const ship = async () => {
@@ -376,60 +416,47 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
       </section>
 
       {data.can.prepare ? (
-        <section className="card request-prepare">
+        <section className="request-prepare" aria-label="Preparar">
           <h2 className="subtitle">Preparar</h2>
-          <form className="transfer-add" onSubmit={(e) => void readChip(e)}>
-            <Field label="Leer chip del paquete" hint="Con la pistola en modo teclado o escribiendo el código y Enter. Se reserva el paquete completo.">
-              <span className="input-wrap">
-                <IconScan />
-                <input
-                  ref={chipInput}
-                  className="mono"
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  placeholder="E2003412…"
-                  value={chip}
-                  disabled={busy}
-                  onChange={(e) => setChip(e.target.value.toUpperCase())}
-                />
-              </span>
-            </Field>
-            <button type="submit" className="button button-secondary" disabled={busy || !chip.trim()}>Agregar</button>
-          </form>
-          {data.lines.some((line) => line.suggestions.length > 0) ? (
-            <div className="request-suggestions">
-              <h3>Paquetes disponibles en {data.source.name}</h3>
-              {data.lines.filter((line) => line.suggestions.length > 0).map((line) => (
-                <div key={line.id}>
-                  <p className="cell-sub">Renglón {line.lineNo} · {line.referenceCode} {line.finishDescription ?? line.finishCode} · <strong>pedidas {line.requested.toLocaleString('es-CO')} tiras</strong> · faltan {line.pending.toLocaleString('es-CO')}</p>
-                  <ul className="transfer-list">
-                    {line.suggestions.map((s) => (
-                      <li key={s.bundleId}>
-                        <span>
-                          <span className="mono">{s.epc}</span>
-                          <small>{s.quantity} perf.{s.aisle !== null ? ` · ${aisleLabel(s.aisle)}` : ''} · <strong>{line.referenceCode} · {line.finishDescription ?? line.finishCode}</strong>{s.rack !== null && s.aisle !== UNLOCATED ? ` · Burro ${s.rack}` : ''}{s.loose ? ' · sueltos (paquete abierto)' : ' · cerrado'}</small>
-                        </span>
-                        {s.loose ? (
-                          <button type="button" className="button button-secondary" disabled={busy} onClick={() => void act<{ message: string }>('/picks', { bundleId: s.bundleId }, (r) => r.message)}>
-                            Tomar sueltos
-                          </button>
-                        ) : (
-                          <span className="badge badge-muted">Lee su chip</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+          <p className="cell-sub">
+            Cada renglón trae sus paquetes completos asignados en {data.source.name}. Lee el chip de cada uno en su tarjeta; si lees otro paquete, solo sale una alerta y no cambia nada.
+          </p>
+          {data.lines.map((line) => (
+            <RequestLineCard
+              key={line.id}
+              line={line}
+              preparing
+              busy={busy}
+              onRead={(epc) => readLine(line.id, epc)}
+              onUnread={unread}
+            />
+          ))}
+        {data.can.ship ? (
+          shipping ? (
+            <div className="confirm" role="alertdialog" aria-label="Confirmar salida">
+              <div>
+                ¿Salieron físicamente los <strong>{data.totals.bundles}</strong> {data.totals.bundles === 1 ? 'paquete' : 'paquetes'} ({data.totals.prepared.toLocaleString('es-CO')} perfiles) hacia{' '}
+                <strong>{data.destination.name}</strong>? Se trasladan completos, como están (los cerrados siguen cerrados), y quedan disponibles para la venta allá.
+              </div>
+              <div className="actions">
+                <button type="button" className="button button-danger" disabled={busy} onClick={() => void ship()}>
+                  {busy ? 'Confirmando…' : 'Confirmar salida física'}
+                </button>
+                <button type="button" className="button button-secondary" disabled={busy} onClick={() => setShipping(false)}>Volver</button>
+              </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="actions">
+              <button type="button" className="button" onClick={() => setShipping(true)}>Revisar y confirmar salida</button>
+            </div>
+          )
+        ) : (
+          <p className="cell-sub">Para confirmar la salida, lee todos los paquetes asignados.</p>
+        )}
         </section>
-      ) : null}
-
-      {data.picks.length > 0 ? (
+      ) : data.picks.length > 0 ? (
         <section className="card">
-          <h2 className="subtitle">Paquetes {data.status === 'SHIPPED' || data.status === 'RECEIVED' ? 'despachados' : 'preparados'}</h2>
+          <h2 className="subtitle">Paquetes {data.status === 'SHIPPED' || data.status === 'RECEIVED' ? 'despachados' : 'leídos'}</h2>
           <ul className="transfer-list">
             {data.picks.map((pick) => (
               <li key={pick.id}>
@@ -440,35 +467,9 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
                     {pick.bundle.origin ? ` · ${ORIGIN_LABEL[pick.bundle.origin]}` : ''}{pick.bundle.supplier ? ` · ${pick.bundle.supplier}` : ''}{pick.bundle.lot ? ` · lote ${pick.bundle.lot}` : ''}
                   </small>
                 </span>
-                {data.can.prepare ? (
-                  <button type="button" className="text-button danger" disabled={busy} onClick={() => void act(`/picks/${encodeURIComponent(pick.id)}/remove`, {})}>
-                    Quitar
-                  </button>
-                ) : null}
               </li>
             ))}
           </ul>
-          {data.can.ship ? (
-            shipping ? (
-              <div className="confirm" role="alertdialog" aria-label="Confirmar salida">
-                <div>
-                  ¿Salieron físicamente los <strong>{data.totals.bundles}</strong> {data.totals.bundles === 1 ? 'paquete' : 'paquetes'} ({data.totals.prepared.toLocaleString('es-CO')} perfiles) hacia{' '}
-                  <strong>{data.destination.name}</strong>? Se trasladan completos, como están (los cerrados siguen cerrados), y quedan disponibles para la venta allá.
-                </div>
-                <div className="actions">
-                  <button type="button" className="button button-danger" disabled={busy} onClick={() => void ship()}>
-                    {busy ? 'Confirmando…' : 'Confirmar salida física'}
-                  </button>
-                  <button type="button" className="button button-secondary" disabled={busy} onClick={() => setShipping(false)}>Volver</button>
-                </div>
-              </div>
-            ) : (
-              <div className="actions">
-                <button type="button" className="button" onClick={() => setShipping(true)}>Revisar y confirmar salida</button>
-                {data.lines.some((line) => line.pending > 0) ? <span className="cell-sub">Faltan perfiles en algún renglón: puedes despachar lo preparado; lo demás se pide en otra solicitud.</span> : null}
-              </div>
-            )
-          ) : null}
         </section>
       ) : null}
 

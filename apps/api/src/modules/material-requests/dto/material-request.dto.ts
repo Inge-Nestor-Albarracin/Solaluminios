@@ -15,7 +15,6 @@ import {
   Max,
   MaxLength,
   Min,
-  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { MaterialOrigin } from '../../../generated/prisma/client.js';
@@ -119,22 +118,45 @@ export class WorkersQueryDto {
   sourceLocationId!: string;
 }
 
-// A bundle prepared by reading its chip; loose profiles (opened bundle) can
-// also be taken by its id, without a chip.
-export class PickDto {
-  @Transform(({ value }: { value: unknown }) => normalizeEpc(value))
-  @ValidateIf((dto: PickDto) => dto.bundleId === undefined)
+// Closed bundles of a warehouse that a new request can get (form hint).
+export class ClosedStockQueryDto extends WorkersQueryDto {
+  @Transform(trim)
   @IsString()
-  @IsNotEmpty({ message: 'Lee el chip del paquete' })
-  @MaxLength(128)
-  @Matches(EPC_PATTERN, { message: 'El chip solo puede contener letras y números, sin espacios' })
-  epc?: string;
+  @IsNotEmpty()
+  @MaxLength(50)
+  referenceId!: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  finishId!: string;
+
+  @IsEnum(MaterialOrigin)
+  origin!: MaterialOrigin;
 
   @Transform(trim)
   @IsOptional()
   @IsString()
   @MaxLength(50)
-  bundleId?: string;
+  supplierId?: string;
+}
+
+// A bundle assigned to the request, read by its chip (whole bundles only,
+// 18/12/2026). With lineId the chip must be one of that line's bundles.
+export class PickDto {
+  @Transform(({ value }: { value: unknown }) => normalizeEpc(value))
+  @IsString()
+  @IsNotEmpty({ message: 'Lee el chip del paquete' })
+  @MaxLength(128)
+  @Matches(EPC_PATTERN, { message: 'El chip solo puede contener letras y números, sin espacios' })
+  epc!: string;
+
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  lineId?: string;
 }
 
 export class ShipDto {

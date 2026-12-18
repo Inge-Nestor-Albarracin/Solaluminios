@@ -4833,15 +4833,36 @@ button.doc-row:focus-visible {
   vertical-align: middle;
 }
 
-/* Material requests: bundles the worker can take, by line. */
-.request-suggestions h3 {
-  margin: 16px 0 6px;
-  color: var(--ink);
-  font-size: 15px;
+/* Material requests: one card per line with its assigned bundles. */
+.guide-tasks > li.task-done {
+  border-color: var(--success-border);
+  background: var(--success-bg);
 }
 
-.request-suggestions .transfer-list {
-  margin-bottom: 10px;
+.request-line-read {
+  margin-top: 14px;
+}
+
+.request-line-missing,
+.request-line-error,
+.request-line-ok {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
+.request-line-missing,
+.request-line-error {
+  border: 1px solid var(--error-border);
+  background: var(--error-bg);
+  color: var(--ink);
+}
+
+.request-line-ok {
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+  color: var(--ink);
 }
 
 /* Sales order → electronic invoice (made in another software). */

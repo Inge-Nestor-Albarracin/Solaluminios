@@ -31,13 +31,14 @@ export interface MaterialRequestRow {
   prepared: number
 }
 
-export interface MaterialRequestSuggestion {
+// A whole bundle assigned (reserved) to a line when the request was sent.
+export interface MaterialRequestBundle {
   bundleId: string
   epc: string
   quantity: number
-  loose: boolean
   aisle: number | null
   rack: number | null
+  read: boolean
 }
 
 export interface MaterialRequestLine {
@@ -53,7 +54,10 @@ export interface MaterialRequestLine {
   prepared: number
   shipped: number
   pending: number
-  suggestions: MaterialRequestSuggestion[]
+  bundles: MaterialRequestBundle[]
+  assigned: number
+  // Profiles of the line without a closed bundle (requests before 18/12/2026).
+  unassigned: number
 }
 
 export interface MaterialRequestPick {

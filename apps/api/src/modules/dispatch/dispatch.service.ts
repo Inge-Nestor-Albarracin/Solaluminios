@@ -22,6 +22,7 @@ import { SalesService } from '../sales/sales.service.js';
 import { SETTING_KEYS, SettingsService } from '../supply/settings.service.js';
 import { completeOrderIfDelivered } from '../sales/order-completion.js';
 import { aisleLabel } from '../locations/aisle-rack.js';
+import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
 import { cancelOpenDispatches } from './dispatch-cancel.js';
 import type { CreateDispatchDto, DispatchQueryDto, PrepareLooseDto, ReassignDispatchDto } from './dto/dispatch.dto.js';
 import { matchBundle, type DispatchLineRequirement, type ScannedBundle } from './validation.js';
@@ -1178,6 +1179,7 @@ export class DispatchService {
           await this.reservations.lockBundles(tx, picks.map((pick) => pick.bundleId));
           const scope = await this.dispatchScope(tx, dispatch.inventoryLocationId);
           const now = new Date();
+          const stores = new Map<string, string | null>();
           for (const pick of picks.sort((a, b) => a.bundleId.localeCompare(b.bundleId))) {
             const bundle = await tx.bundle.findUniqueOrThrow({
               where: { id: pick.bundleId },
@@ -1223,8 +1225,9 @@ export class DispatchService {
               throw new ConflictException(`La reserva del paquete ${bundle.epc} no coincide con lo preparado; vuelve a leerlo`);
             }
             // A closed bundle that leaves only in part is opened here: the rest
-            // of its profiles stays in the location as loose profiles.
-            if (!bundle.openedAt && !bundle.basket && pick.quantity < bundle.quantity) {
+            // of its profiles becomes loose (and goes to the store, below).
+            const openedHere = !bundle.openedAt && !bundle.basket && pick.quantity < bundle.quantity;
+            if (openedHere) {
               await tx.bundle.update({ where: { id: bundle.id }, data: { openedAt: now, openedById: user.id } });
               await tx.inventoryMovement.create({
                 data: {
@@ -1261,6 +1264,9 @@ export class DispatchService {
               },
             });
             await tx.stockReservation.updateMany({ where: { dispatchLineId: pick.line.id, bundleId: bundle.id, status: 'ACTIVE' }, data: { status: 'CONSUMED', closedAt: now } });
+            if (openedHere && quantityAfter > 0) {
+              await this.remainderToStore(tx, { ...bundle, quantity: quantityAfter }, bundle.inventoryLocation, dispatch.number, `dispatch:${operationKey}:${bundle.id}:store`, now, user.id, stores);
+            }
           }
           for (const line of lines) {
             await tx.dispatchLine.update({ where: { id: line.id }, data: { dispatchedQuantity: line.quantity } });
@@ -1286,6 +1292,35 @@ export class DispatchService {
       }
       throw error;
     }
+  }
+
+  // The rest of a bundle opened by this dispatch in a warehouse goes to the
+  // store of that branch (user, 18/12/2026): there it is sold as loose
+  // profiles. Only when the branch has exactly one active store; never with
+  // a reservation of a material request on it (those take from the
+  // warehouse). Recorded as a TRANSFER of the same confirmation.
+  private async remainderToStore(
+    tx: Tx,
+    bundle: Prisma.BundleGetPayload<object>,
+    from: { type: string; branchId: string },
+    dispatchNumber: string,
+    operationKey: string,
+    now: Date,
+    userId: string,
+    stores: Map<string, string | null>,
+  ) {
+    if (from.type !== 'WAREHOUSE') return;
+    if (!stores.has(from.branchId)) {
+      const found = await tx.inventoryLocation.findMany({ where: { branchId: from.branchId, type: 'RETAIL_STORE', active: true }, select: { id: true }, take: 2 });
+      stores.set(from.branchId, found.length === 1 ? found[0].id : null);
+    }
+    const storeId = stores.get(from.branchId);
+    if (!storeId) return;
+    const held = await tx.stockReservation.count({ where: { bundleId: bundle.id, status: 'ACTIVE', materialRequestLineId: { not: null } } });
+    if (held > 0) return;
+    const place = await requirePlace(tx, storeId, null);
+    const transfer = await moveBundle(tx, bundle, place, `Sobrante del paquete abierto en el despacho ${dispatchNumber}: pasa a ${place.location.name}`);
+    await tx.inventoryMovement.create({ data: { ...transfer, bundleId: bundle.id, occurredAt: now, performedById: userId, operationKey } });
   }
 
   // --- Cancellation, reassignment, incidents ----------------------------------

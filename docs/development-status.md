@@ -6819,3 +6819,69 @@ en …» mostraba la ubicación pero no el perfil. El usuario pidió:
 **Pruebas.**
 - Lint y revisión de tipos web correctos.
 - El usuario lo validó en su local (`localhost:5173`).
+
+## Solicitudes a bodega como el despacho y sobrante al almacén (18/12/2026)
+
+**Pedido.**
+- «Preparar» de las solicitudes debe ser igual al despacho:
+  - una tarjeta por renglón;
+  - paquetes completos;
+  - lectura de chip por tarjeta;
+  - alerta si no coincide;
+  - sin «Tomar sueltos» y sin la pregunta de sueltos sin inventariar.
+- Orden: Referencia, Color, Pasillo, Burro.
+- OV-000017: los 49 sueltos del chip …0025 no aparecían en el almacén.
+
+**Decisiones del usuario.**
+- Sobrante de un paquete abierto en un despacho: «Pasar solos al Almacén».
+- Asignación: «Al crear, y reservarlos».
+- Paquete que no aparece: «Solo la alerta».
+- Sin paquetes cerrados suficientes: «Avisar y no crearla».
+
+**Diagnóstico de la OV-000017.** Al confirmar el despacho, el resto del
+paquete abierto quedó en la bodega, con su pasillo y burro. Así estaba
+programado, por eso no salía al filtrar «Almacén Solualuminios». La regla
+nueva no es retroactiva: esos 49 se trasladan a mano.
+
+**Cambio.** Ver `docs/solicitudes-a-bodega.md`.
+- **Al crear la solicitud** se reservan paquetes cerrados completos:
+  - el más pequeño que alcance;
+  - si no alcanza uno, los más grandes primero, burro por burro;
+  - si no alcanzan, la solicitud se rechaza con el máximo posible.
+- **Al preparar:**
+  - lectura estricta por tarjeta (`lineId`);
+  - quitar una lectura no libera la reserva;
+  - la salida exige leer todos los paquetes asignados.
+- **Solicitudes viejas:** `POST :id/assign` al abrirlas.
+- **Formulario:** muestra los perfiles en paquetes cerrados
+  (`GET closed-stock`).
+- **Despacho:** el resto de un paquete que se abre en una bodega pasa con
+  `TRANSFER` al único almacén activo de la sucursal, en la misma confirmación.
+- El aviso de recepción decía «ya sueltos en el almacén»; ahora dice
+  «completos como estaban».
+- Sin migración.
+
+**Pruebas.**
+- `material-requests` 8/8, reescrita.
+- `dispatch-remainder-store` 2/2, nueva.
+- **Suite e2e completa:** 371 bien. Hubo 2 respuestas 503 por carga, en
+  `sales-by-length` y `tasks`, mientras corría la revisión manual en la misma
+  base; esos dos archivos, corridos solos, dieron 19/19.
+- Unitarias 129/129.
+- Lint del API con los 2 avisos previos; lint, tipos y build web correctos.
+- **Revisión manual en la base de pruebas** (`:3101` y `:5174`, solicitud
+  SM-000268 con datos `ZMR-`):
+  - tarjetas con Referencia · Color · Pasillo · Burro;
+  - un chip de otro renglón da la alerta «es del renglón 2»;
+  - lecturas correctas con Enter;
+  - la salida trasladó 3 paquetes.
+- **Ajustes después de la revisión:**
+  - el campo de chip se vacía también tras una alerta, para que la pistola no
+    pegue el siguiente chip;
+  - el campo ya no se deshabilita mientras lee, para que no pierda el foco.
+- **Limpieza:** se borraron los datos `ZMR-` y el administrador QA
+  `qascp-admin-4743c5`, con su archivo de credenciales.
+
+**Pendiente.**
+- Validación del usuario en su local.
+- No se ha hecho push.

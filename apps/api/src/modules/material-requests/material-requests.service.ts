@@ -11,12 +11,14 @@ import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { matchBundle, type DispatchLineRequirement } from '../dispatch/validation.js';
+import { chooseBundles } from '../sales/reservations.service.js';
 import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { enqueue } from '../notifications/outbox.js';
 import type {
   AssigneeDto,
   CancelRequestDto,
+  ClosedStockQueryDto,
   CreateMaterialRequestDto,
   MaterialRequestQueryDto,
   PickDto,
@@ -27,18 +29,22 @@ import type {
 // Material requests: Sales asks a warehouse (e.g. Bodega 116) for profiles
 // for a retail store (e.g. Almacén 7 de agosto).
 //
-// - Sending it moves nothing and reserves nothing: it is a need. The
-//   warehouse worker whose turn it is (round robin among the active WAREHOUSE
-//   users of that warehouse, changeable by Sales) gets a task and a notice.
-// - Preparing: the worker reads the chips of WHOLE bundles (loose profiles of
-//   an opened bundle are taken without a chip). Each one is checked like a
-//   dispatch (reference, colour, origin, supplier, location) and reserved
-//   entirely, so no sale can take it meanwhile. Prepared may exceed asked
-//   (whole bundles).
-// - Shipping (physical exit, idempotent with its key): every prepared bundle
-//   is transferred to the store as it is (a closed bundle stays closed,
-//   17/12/2026); its reservation is consumed. The stock is available at the store
-//   from that moment. A reception task goes to the store's staff (in turn).
+// - Sending it assigns and reserves WHOLE closed bundles of the warehouse to
+//   each line (user, 18/12/2026: «como viene en el packing list»): one bundle
+//   if one covers the line, otherwise the biggest first (chooseBundles, by
+//   burro). Without enough closed bundles the request is refused. Loose
+//   profiles (opened bundles) never travel in a request. The warehouse worker
+//   whose turn it is (round robin among the active WAREHOUSE users of that
+//   warehouse, changeable by Sales) gets a task and a notice.
+// - Preparing, like a dispatch: one card per line with its assigned bundles;
+//   the worker reads their chips. A chip that is not one of them is refused
+//   with a warning and changes nothing. Prepared may exceed asked (whole
+//   bundles).
+// - Shipping (physical exit, idempotent with its key), once every assigned
+//   bundle was read: each one is transferred to the store as it is (a closed
+//   bundle stays closed); its reservation is consumed. The stock is available
+//   at the store from that moment. A reception task goes to the store's staff
+//   (in turn).
 // - Receiving: the store marks it received (who, when and an optional note).
 @Injectable()
 export class MaterialRequestsService {
@@ -173,6 +179,18 @@ export class MaterialRequestsService {
               lines: { create: lines },
             },
           });
+          const created = await tx.materialRequestLine.findMany({ where: { requestId: request.id }, orderBy: { lineNo: 'asc' } });
+          for (const line of created) {
+            const { available } = await this.assignLine(tx, line, source.id, line.quantity, user.id);
+            if (available < line.quantity) {
+              const material = `${line.referenceCode} ${line.finishDescription ?? line.finishCode}`;
+              throw new ConflictException(
+                available === 0
+                  ? `Renglón ${line.lineNo} (${material}): en ${source.name} no hay paquetes cerrados disponibles de ese material.`
+                  : `Renglón ${line.lineNo} (${material}): en ${source.name} solo hay ${available} perfiles en paquetes cerrados disponibles; pide como máximo ${available}.`,
+              );
+            }
+          }
           const summary = lines.map((line) => `${line.quantity} perfiles ${line.referenceCode} ${line.finishCode} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`).join('; ');
           await tx.task.create({
             data: {
@@ -271,7 +289,20 @@ export class MaterialRequestsService {
         shippedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
         cancelledBy: { select: { id: true, name: true } },
-        lines: { orderBy: { lineNo: 'asc' } },
+        lines: {
+          orderBy: { lineNo: 'asc' },
+          include: {
+            reservations: {
+              where: { status: { in: ['ACTIVE', 'CONSUMED'] } },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              select: {
+                quantity: true,
+                status: true,
+                bundle: { select: { id: true, epc: true, rack: { select: { number: true, aisle: { select: { number: true } } } } } },
+              },
+            },
+          },
+        },
         picks: {
           orderBy: { createdAt: 'asc' },
           include: {
@@ -300,21 +331,32 @@ export class MaterialRequestsService {
       request.status === 'SHIPPED' &&
       (user.role === 'ADMIN' || reception?.assigneeId === user.id || (user.role === 'WAREHOUSE' && me?.defaultInventoryLocationId === request.destinationLocationId));
 
-    const lines = await Promise.all(
-      request.lines.map(async (line) => {
-        const picks = request.picks.filter((pick) => pick.requestLineId === line.id);
-        const prepared = picks.reduce((sum, pick) => sum + pick.quantity, 0);
-        return {
-          ...line,
-          requested: line.quantity,
-          prepared,
-          shipped: shipped ? prepared : 0,
-          pending: Math.max(0, line.quantity - prepared),
-          // Whole bundles the worker can take (not reserved), loose first.
-          suggestions: preparer && prepared < line.quantity ? await this.suggestions(line, request.sourceLocationId) : [],
-        };
-      }),
-    );
+    const lines = request.lines.map(({ reservations, ...line }) => {
+      const picks = request.picks.filter((pick) => pick.requestLineId === line.id);
+      const prepared = picks.reduce((sum, pick) => sum + pick.quantity, 0);
+      // The bundles assigned to the line (what the worker must read).
+      const bundles = reservations.map((reservation) => ({
+        bundleId: reservation.bundle.id,
+        epc: reservation.bundle.epc,
+        quantity: reservation.quantity,
+        aisle: reservation.bundle.rack?.aisle.number ?? null,
+        rack: reservation.bundle.rack?.number ?? null,
+        read: picks.some((pick) => pick.bundleId === reservation.bundle.id),
+      }));
+      const assigned = bundles.reduce((sum, bundle) => sum + bundle.quantity, 0);
+      return {
+        ...line,
+        requested: line.quantity,
+        prepared,
+        shipped: shipped ? prepared : 0,
+        pending: Math.max(0, line.quantity - prepared),
+        bundles,
+        assigned,
+        // Requests created before 18/12/2026 may lack closed bundles.
+        unassigned: open ? Math.max(0, line.quantity - assigned) : 0,
+      };
+    });
+    const unread = lines.reduce((count, line) => count + line.bundles.filter((bundle) => !bundle.read).length, 0);
     const { tasks: _tasks, picks, ...rest } = request;
     return {
       ...rest,
@@ -343,7 +385,7 @@ export class MaterialRequestsService {
       reception: reception ? { assignee: reception.assignee, done: reception.completedAt !== null } : null,
       can: {
         prepare: preparer,
-        ship: preparer && picks.length > 0,
+        ship: preparer && picks.length > 0 && unread === 0,
         receive: receiver,
         reassign: open && (user.role === 'ADMIN' || request.createdById === user.id),
         cancel: open && (user.role === 'ADMIN' || request.createdById === user.id),
@@ -351,30 +393,96 @@ export class MaterialRequestsService {
     };
   }
 
-  // Unreserved bundles of the source that fit the line: loose (opened)
-  // first, then the oldest closed ones. At most 10.
-  private async suggestions(line: { referenceId: string; finishId: string; origin: 'CHINA' | 'NATIONAL'; supplierId: string | null }, sourceLocationId: string) {
-    const bundles = await this.prisma.bundle.findMany({
+  // Whole closed bundles (with chip, nothing reserved) of the warehouse that
+  // fit the line; the smallest first, so one bundle that covers the line by
+  // itself is the smallest one that does.
+  private closedBundles(
+    client: Tx | PrismaService,
+    sourceLocationId: string,
+    line: { referenceId: string; finishId: string; origin: 'CHINA' | 'NATIONAL'; supplierId: string | null },
+  ) {
+    return client.bundle.findMany({
       where: {
         inventoryLocationId: sourceLocationId,
         referenceId: line.referenceId,
         finishId: line.finishId,
         quantity: { gt: 0 },
+        openedAt: null,
+        chipless: false,
+        basket: false,
         lot: { origin: line.origin, ...(line.supplierId ? { supplierId: line.supplierId } : {}) },
         reservations: { none: { status: 'ACTIVE' } },
       },
-      orderBy: [{ openedAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
-      take: 10,
-      select: { id: true, epc: true, quantity: true, openedAt: true, rack: { select: { number: true, aisle: { select: { number: true } } } } },
+      orderBy: [{ quantity: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, quantity: true, rackId: true },
     });
-    return bundles.map((bundle) => ({
-      bundleId: bundle.id,
-      epc: bundle.epc,
-      quantity: bundle.quantity,
-      loose: bundle.openedAt !== null,
-      aisle: bundle.rack?.aisle.number ?? null,
-      rack: bundle.rack?.number ?? null,
-    }));
+  }
+
+  // Reserves whole closed bundles for `needed` profiles of the line (as many
+  // as there are, if they do not reach). Returns the closed profiles that were
+  // available.
+  private async assignLine(
+    tx: Tx,
+    line: { id: string; referenceId: string; finishId: string; origin: 'CHINA' | 'NATIONAL'; supplierId: string | null },
+    sourceLocationId: string,
+    needed: number,
+    userId: string,
+  ) {
+    const found = await this.closedBundles(tx, sourceLocationId, line);
+    if (found.length > 0) {
+      await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ANY(${found.map((bundle) => bundle.id)}::text[]) ORDER BY id FOR UPDATE`;
+    }
+    // Again after the lock: a sale may have reserved one meanwhile.
+    const candidates = found.length > 0 ? await this.closedBundles(tx, sourceLocationId, line) : [];
+    const available = candidates.reduce((sum, bundle) => sum + bundle.quantity, 0);
+    const take = Math.min(needed, available);
+    if (take <= 0) return { available, assigned: 0 };
+    const chosen = chooseBundles(
+      candidates.map((bundle) => ({ id: bundle.id, free: bundle.quantity, locationId: bundle.rackId ?? sourceLocationId, tier: 1 as const })),
+      take,
+    );
+    let assigned = 0;
+    for (const { bundleId } of chosen) {
+      const bundle = candidates.find((candidate) => candidate.id === bundleId)!;
+      await tx.stockReservation.create({ data: { bundleId, materialRequestLineId: line.id, quantity: bundle.quantity, createdById: userId } });
+      assigned += bundle.quantity;
+    }
+    return { available, assigned };
+  }
+
+  // Profiles in closed bundles a new request can get (hint of the form).
+  async closedStock(query: ClosedStockQueryDto) {
+    const bundles = await this.closedBundles(this.prisma, query.sourceLocationId, {
+      referenceId: query.referenceId,
+      finishId: query.finishId,
+      origin: query.origin,
+      supplierId: query.supplierId ?? null,
+    });
+    return { bundles: bundles.length, profiles: bundles.reduce((sum, bundle) => sum + bundle.quantity, 0) };
+  }
+
+  // Requests sent before 18/12/2026 had no assigned bundles: the worker's
+  // screen asks for them when it opens one. Idempotent; lines already covered
+  // do not change.
+  async assign(id: string, user: SafeUser) {
+    await this.run(async (tx) => {
+      const request = await this.lockRequest(tx, id, user);
+      this.requirePreparer(request, user);
+      const lines = await tx.materialRequestLine.findMany({
+        where: { requestId: id },
+        include: { reservations: { where: { status: 'ACTIVE' }, select: { quantity: true } } },
+        orderBy: { lineNo: 'asc' },
+      });
+      let added = 0;
+      for (const line of lines) {
+        const missing = line.quantity - line.reservations.reduce((sum, reservation) => sum + reservation.quantity, 0);
+        if (missing > 0) added += (await this.assignLine(tx, line, request.sourceLocationId, missing, user.id)).assigned;
+      }
+      if (added > 0) {
+        await audit(tx, { entity: 'MaterialRequest', entityId: id, action: 'BUNDLES_ASSIGNED', userId: user.id, data: { profiles: added } });
+      }
+    });
+    return this.get(id, user);
   }
 
   // --- Preparation -------------------------------------------------------------
@@ -413,32 +521,42 @@ export class MaterialRequestsService {
     const message = await this.run(async (tx) => {
       const request = await this.lockRequest(tx, id, user);
       this.requirePreparer(request, user);
-      const found = dto.bundleId
-        ? await tx.bundle.findUnique({ where: { id: dto.bundleId }, select: { id: true, epc: true } })
-        : await tx.bundle.findUnique({ where: { epc: dto.epc! }, select: { id: true, epc: true } });
-      if (!found) throw new NotFoundException(dto.bundleId ? 'El paquete no existe' : `No hay un paquete registrado con el chip ${dto.epc}`);
+      const found = await tx.bundle.findUnique({ where: { epc: dto.epc }, select: { id: true, epc: true } });
+      if (!found) throw new NotFoundException(`No hay un paquete registrado con el chip ${dto.epc}`);
       await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ${found.id} FOR UPDATE`;
       const already = await tx.materialRequestPick.findUnique({ where: { requestId_bundleId: { requestId: id, bundleId: found.id } } });
-      if (already) return `El paquete ${found.epc} ya está preparado en esta solicitud; la lectura repetida no suma de nuevo.`;
+      if (already) return `El paquete ${found.epc} ya está leído en esta solicitud; la lectura repetida no suma de nuevo.`;
+      // Only the bundles assigned to the request (to that line, from a card).
+      const reservation = await tx.stockReservation.findFirst({
+        where: { bundleId: found.id, status: 'ACTIVE', materialRequestLine: { requestId: id } },
+        include: { materialRequestLine: { select: { id: true, lineNo: true } } },
+      });
+      const line = reservation?.materialRequestLine;
+      if (!reservation || !line) {
+        throw new ConflictException(`El paquete leído (${found.epc}) no coincide con los paquetes de la lista. Busca uno de los paquetes asignados.`);
+      }
+      if (dto.lineId && line.id !== dto.lineId) {
+        throw new ConflictException(`El paquete leído (${found.epc}) no coincide con los paquetes de este renglón: es del renglón ${line.lineNo}.`);
+      }
       const bundle = await tx.bundle.findUniqueOrThrow({
         where: { id: found.id },
         include: { reference: true, finish: true, inventoryLocation: true, lot: { include: { supplier: true } } },
       });
-      if (dto.bundleId && !bundle.openedAt) throw new BadRequestException('Un paquete cerrado se prepara leyendo su chip');
+      const requestLine = await tx.materialRequestLine.findUniqueOrThrow({ where: { id: line.id } });
       const source = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: request.sourceLocationId } });
-      const lines = await tx.materialRequestLine.findMany({ where: { requestId: id }, include: { picks: { select: { quantity: true } } }, orderBy: { lineNo: 'asc' } });
-      const requirements: DispatchLineRequirement[] = lines.map((line) => ({
-        dispatchLineId: line.id,
-        lineNo: line.lineNo,
-        referenceId: line.referenceId,
-        finishId: line.finishId,
-        referenceCode: line.referenceCode,
-        finishLabel: `${line.finishCode}${line.finishDescription ? ` — ${line.finishDescription}` : ''}`,
-        origin: line.origin,
-        supplierId: line.supplierId,
-        supplierName: line.supplierName,
-        pending: line.quantity - line.picks.reduce((sum, pick) => sum + pick.quantity, 0),
-      }));
+      const requirement: DispatchLineRequirement = {
+        dispatchLineId: requestLine.id,
+        lineNo: requestLine.lineNo,
+        referenceId: requestLine.referenceId,
+        finishId: requestLine.finishId,
+        referenceCode: requestLine.referenceCode,
+        finishLabel: `${requestLine.finishCode}${requestLine.finishDescription ? ` — ${requestLine.finishDescription}` : ''}`,
+        origin: requestLine.origin,
+        supplierId: requestLine.supplierId,
+        supplierName: requestLine.supplierName,
+        pending: bundle.quantity,
+      };
+      // Final check with current data (the reservation keeps it from moving).
       const match = matchBundle(
         {
           id: bundle.id,
@@ -454,39 +572,31 @@ export class MaterialRequestsService {
           supplierId: bundle.lot?.supplierId ?? null,
           supplierName: bundle.lot?.supplier?.name ?? null,
         },
-        requirements,
+        [requirement],
         [source.id],
         source.name,
       );
       if (!match.ok) throw new ConflictException(match.message.replace('Este despacho', 'Esta solicitud').replace('este despacho', 'esta solicitud'));
-      const reserved = await tx.stockReservation.aggregate({ where: { bundleId: bundle.id, status: 'ACTIVE' }, _sum: { quantity: true } });
-      if ((reserved._sum.quantity ?? 0) > 0) {
-        throw new ConflictException(`El paquete ${bundle.epc} tiene perfiles reservados para otra orden o solicitud; usa otro paquete.`);
+      if (bundle.quantity !== reservation.quantity) {
+        throw new ConflictException(`El paquete ${bundle.epc} cambió desde que se asignó (tenía ${reservation.quantity} perfiles, ahora ${bundle.quantity}). Avisa a quien creó la solicitud.`);
       }
-      await tx.materialRequestPick.create({ data: { requestId: id, requestLineId: match.line.dispatchLineId, bundleId: bundle.id, quantity: bundle.quantity, createdById: user.id } });
-      await tx.stockReservation.create({
-        data: { bundleId: bundle.id, materialRequestLineId: match.line.dispatchLineId, quantity: bundle.quantity, createdById: user.id },
-      });
+      await tx.materialRequestPick.create({ data: { requestId: id, requestLineId: line.id, bundleId: bundle.id, quantity: bundle.quantity, createdById: user.id } });
       if (request.status === 'SENT') await tx.materialRequest.update({ where: { id }, data: { status: 'PREPARING' } });
-      const over = bundle.quantity - match.line.pending;
-      return `Preparado: ${bundle.openedAt ? 'sueltos del paquete' : 'paquete'} ${bundle.epc} con ${bundle.quantity} perfiles para el renglón ${match.line.lineNo}${
-        over > 0 ? ` (completa lo pedido y sobran ${over}: viaja el paquete completo)` : ''
-      }.`;
+      const left = await tx.stockReservation.count({
+        where: { materialRequestLineId: line.id, status: 'ACTIVE', bundle: { materialPicks: { none: { requestId: id } } } },
+      });
+      return `Coincide: paquete ${bundle.epc} con ${bundle.quantity} perfiles, renglón ${line.lineNo}.${left > 0 ? ` Faltan ${left} ${left === 1 ? 'paquete' : 'paquetes'} por leer en este renglón.` : ' Renglón completo.'}`;
     });
     return { message, request: await this.get(id, user) };
   }
 
-  // Takes a prepared bundle out of the request: its reservation is released.
+  // Undoes a reading: the bundle stays assigned (reserved) to its line.
   async unpick(id: string, pickId: string, user: SafeUser) {
     await this.run(async (tx) => {
       const request = await this.lockRequest(tx, id, user);
       this.requirePreparer(request, user);
       const pick = await tx.materialRequestPick.findFirst({ where: { id: pickId, requestId: id } });
       if (!pick) return;
-      await tx.stockReservation.updateMany({
-        where: { bundleId: pick.bundleId, materialRequestLineId: pick.requestLineId, status: 'ACTIVE' },
-        data: { status: 'RELEASED', closedAt: new Date() },
-      });
       await tx.materialRequestPick.delete({ where: { id: pick.id } });
       if ((await tx.materialRequestPick.count({ where: { requestId: id } })) === 0) {
         await tx.materialRequest.update({ where: { id }, data: { status: 'SENT' } });
@@ -511,6 +621,13 @@ export class MaterialRequestsService {
         this.requirePreparer(request, user);
         const picks = await tx.materialRequestPick.findMany({ where: { requestId: id }, orderBy: { bundleId: 'asc' } });
         if (picks.length === 0) throw new BadRequestException('Prepara al menos un paquete antes de confirmar la salida');
+        const unread = await tx.stockReservation.findMany({
+          where: { status: 'ACTIVE', materialRequestLine: { requestId: id }, bundleId: { notIn: picks.map((pick) => pick.bundleId) } },
+          select: { bundle: { select: { epc: true } } },
+        });
+        if (unread.length > 0) {
+          throw new BadRequestException(`Faltan por leer ${unread.length} ${unread.length === 1 ? 'paquete asignado' : 'paquetes asignados'}: ${unread.map((r) => r.bundle.epc).join(', ')}`);
+        }
         await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ANY(${picks.map((pick) => pick.bundleId)}::text[]) ORDER BY id FOR UPDATE`;
         const place = await requirePlace(tx, request.destinationLocationId, null);
         const now = new Date();
@@ -547,7 +664,7 @@ export class MaterialRequestsService {
         await tx.task.create({
           data: {
             title: `Recibir ${request.number} en ${place.location.name}`,
-            description: `Salió de bodega con ${picks.length} ${picks.length === 1 ? 'paquete' : 'paquetes'} (${profiles} perfiles, ya sueltos en el almacén). Márcalo como recibido al llegar.`,
+            description: `Salió de bodega con ${picks.length} ${picks.length === 1 ? 'paquete' : 'paquetes'} (${profiles} perfiles, completos como estaban). Márcalo como recibido al llegar.`,
             dueAt: new Date(now.getTime() + 24 * 3_600_000),
             assigneeId: receiver,
             createdById: user.id,
