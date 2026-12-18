@@ -305,7 +305,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
 
   const ship = async () => {
     shipKey.current ??= uuid()
-    const ok = await act<MaterialRequest>('/ship', { operationKey: shipKey.current }, () => `Salida confirmada: ${data.totals.bundles} paquetes trasladados a ${data.destination.name}. Allá quedaron como perfiles sueltos.`)
+    const ok = await act<MaterialRequest>('/ship', { operationKey: shipKey.current }, () => `Salida confirmada: ${data.totals.bundles} paquetes trasladados a ${data.destination.name}, como estaban (los cerrados siguen cerrados).`)
     if (ok) {
       shipKey.current = null
       setShipping(false)

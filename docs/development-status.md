@@ -6699,3 +6699,43 @@ Detalle en `docs/sueltos-sin-inventariar.md`.
 
 **Sin migración nueva** (sigue la `20261217180000_dispatch_untracked_loose`,
 aún sin desplegar).
+
+## Almacén 7 de agosto en producción (18/12/2026)
+
+**Pedido:** en «Solicitudes a bodega → Nueva», el destino «Almacén 7 de
+agosto» no aparecía.
+
+**Causa.** La lista de destinos muestra todo `RETAIL_STORE` activo de una
+sucursal activa. Una consulta en producción (hecha por el usuario, solo
+lectura) mostró que allí no existe ninguna ubicación del 7 de agosto: solo
+Siberia, Solualuminios y la sucursal de prueba. En desarrollo sí existía
+porque se creó a mano para QA (`sdui/create-7agosto.mjs`). No hay pantalla
+para crear ubicaciones.
+
+**Cambio.**
+- Migración `20261218120000_branch_7_de_agosto`, de solo datos, en un bloque
+  `DO`:
+  - busca la sucursal por código `7-AGOSTO`, si no por nombre «7 de agosto»,
+    y si no la crea;
+  - le agrega el almacén `ALM-7-AGOSTO` («Almacén 7 de agosto»,
+    `RETAIL_STORE`, sin pasillos) con `ON CONFLICT DO NOTHING`.
+  No mueve ni borra nada.
+- `MaterialRequestView`: el mensaje de salida ya no dice «Allá quedaron como
+  perfiles sueltos». Ahora dice que llegan como estaban, con los cerrados
+  todavía cerrados (regla de `docs/almacen-paquetes-cerrados.md`).
+
+**Pruebas.**
+- **Desarrollo:** aplicada; no cambió nada porque ya existía con los mismos
+  códigos.
+- **Base de pruebas:** aplicada por la suite e2e. En una transacción revertida
+  se probaron tres casos:
+  - creación desde cero;
+  - segunda ejecución sin duplicar;
+  - sucursal creada a mano con otro código, que se reutiliza por nombre.
+- Suite e2e 379/379 (56 archivos); lint y build web correctos.
+
+**Pendiente en producción.**
+- Desplegar. También se despliega la migración
+  `20261217180000_dispatch_untracked_loose`, si aún no se había desplegado.
+- Asignar «Almacén 7 de agosto» como ubicación predeterminada a quien reciba
+  allá, para que le lleguen las tareas de recepción.
