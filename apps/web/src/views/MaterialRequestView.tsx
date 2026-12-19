@@ -3,6 +3,7 @@ import { ApiError, describeError } from '../api/client'
 import type { InventoryLocation } from '../api/types'
 import { CatalogSelectors } from '../components/CatalogSelectors'
 import { RequestLineCard } from '../components/RequestLineCard'
+import { RequestReaderPanel } from '../components/RequestReaderPanel'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import { ORIGIN_LABEL, type MaterialOrigin, type Supplier } from '../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../lib/forms'
@@ -310,6 +311,8 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
 
   if (!data) return detail.error ? <Notice kind="error">{detail.error}</Notice> : <Loading />
 
+  const readEpcs = new Set(data.picks.map((pick) => pick.bundle.epc))
+
   // Reads a chip in the card of a line; the answer stays in that card.
   const readLine = async (lineId: string, epc: string) => {
     if (inFlight.current) return { ok: false, text: 'Espera a que termine la lectura anterior.' }
@@ -441,8 +444,9 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
         <section className="request-prepare" aria-label="Preparar">
           <h2 className="subtitle">Preparar</h2>
           <p className="cell-sub">
-            Cada renglón trae sus paquetes completos asignados en {data.source.name}. Lee el chip de cada uno en su tarjeta; si lees otro paquete, solo sale una alerta y no cambia nada.
+            Cada renglón trae sus paquetes completos asignados en {data.source.name}. Lee el chip de cada uno con la pistola Bluetooth o en su tarjeta (modo teclado); si lees otro paquete, solo sale una alerta y no cambia nada.
           </p>
+          <RequestReaderPanel requestId={id} readEpcs={readEpcs} onView={setData} />
           {data.lines.map((line) => (
             <RequestLineCard
               key={line.id}

@@ -7030,3 +7030,83 @@ en paquetes sin chip.
 **Pendiente.**
 - Validación del usuario en su local.
 - Commit y push.
+
+## Accesorios sin chip: error 500 al guardar con un costo muy bajo (19/12/2026)
+
+**Reporte.** En producción, «Guardar 178 accesorios y 13.132 unidades»
+devolvía «Internal server error».
+
+**Diagnóstico** (sin acceso a los logs de producción; reproducido en la base
+de pruebas con datos `ZAC-`):
+- **El tamaño no es la causa:** 178 accesorios, 10 colores y 13.136 unidades
+  dieron 201 en 9,1 s.
+- **Un costo de 5 con precio de 20.000** da 500, con P2020 «desbordamiento de
+  campo numeric» en `salePrice.create`, porque `markupPercent` es
+  `DECIMAL(9,4)`.
+- **Un costo que se redondea a 0** también falla: dividiría por cero.
+
+Ver `docs/accesorios-sin-chip.md`.
+
+**Corrección.**
+- `priceProblem` cubre costo 0, precio que no supera el costo y ganancia
+  mayor que 99.999 %:
+  - la vista previa lo marca como error bloqueante;
+  - el guardado responde 400.
+- Aviso no bloqueante cuando la ganancia pasa de 1.000 %.
+- `money()` invalida los valores que se redondean a 0.
+- Un P2020 en el guardado responde 400 con mensaje.
+
+**Pruebas.**
+- Unitaria `container-purchase.spec` 4/4.
+- e2e `chipless-accessories` 3/3, con los casos de costo 5 y costo 0.
+- Repetición del caso contra el API de pruebas: ahora 400 con «Renglón 1
+  (ZAC-001): El costo (5) es muy bajo…».
+- Lint del API con los avisos previos; builds del API y la web correctos.
+- **Limpieza:** se borraron los datos `ZAC-` y el administrador QA
+  `qascp-admin-9ec946`.
+
+**Pendiente.**
+- Confirmar en el log de producción que la causa fue esa.
+- Commit, push y despliegue (sin migración).
+
+## Solicitudes a bodega: pistola Bluetooth y distancia de lectura en Preparar (19/12/2026)
+
+**Pedido.** En Solicitudes a bodega la pistola no leía, y se pidió el control
+de distancia (potencia).
+
+**Causa.** Preparar solo tenía el campo «Leer chip» de cada tarjeta, que
+sirve para el modo teclado. No había conexión Bluetooth, a diferencia del
+despacho y la lectura masiva.
+
+**Cambio (solo web).**
+- **`components/RequestReaderPanel.tsx`**, nuevo, en Preparar:
+  - Conectar, Reconectar o Elegir otro lector, Iniciar o Detener lectura;
+  - `ReadRange` (Corta, Media, Larga, ajuste fino), bloqueado mientras lee;
+  - lista de lecturas y sonido o vibración si el chip no coincide;
+  - usa `useChafonReader`, como el despacho.
+- **Cada chip** va a `POST /material-requests/:id/picks` sin `lineId`, en una
+  cola en orden:
+  - si es un paquete asignado, se marca leído en su tarjeta;
+  - si no, solo sale la alerta.
+- **Repeticiones:** un chip ya leído no se reenvía. Uno que no coincidió no se
+  reenvía en 15 s, para que los vecinos no llenen la lista.
+- **`useUnsavedWork`** avisa si se sale con la pistola conectada o leyendo.
+- **Sin cambios en el API.**
+
+**Pruebas.**
+- Tipos, lint y build web correctos; build del API correcto.
+- **Revisión visual en la base de pruebas** (SM-000351, datos `ZMR-`): el
+  panel aparece en Preparar con «Conectar pistola Bluetooth».
+- **No probado:** la lectura con la pistola real, porque aquí no hay
+  Bluetooth. La debe probar el usuario en un Chrome con Bluetooth: en el
+  computador por `localhost`, o en producción por HTTPS.
+- **Limpieza:** se borraron los datos `ZMR-` y el administrador QA
+  `qascp-admin-0beca0`.
+- **Incidente local:** iniciar a la vez el API de desarrollo (`nest start`) y
+  el de pruebas recompiló `dist` en paralelo y tumbó el de desarrollo. Se
+  reinició primero uno y después el otro.
+
+**Pendiente.**
+- Prueba del usuario con la pistola.
+- Commit y push, junto con la corrección de accesorios sin chip, que también
+  está sin commit.
