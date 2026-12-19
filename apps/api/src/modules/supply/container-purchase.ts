@@ -38,6 +38,23 @@ export const priceWithoutTax = (publicPrice: Decimal) => money(publicPrice.divid
 // Profit of the price without VAT over the cost per profile (VAT included).
 export const markupOf = (price: Decimal, cost: Decimal) => price.dividedBy(cost).minus(1).times(HUNDRED).toDecimalPlaces(4);
 
+// Largest profit a sale price can store (markupPercent is DECIMAL(9,4)): a
+// cost far too low for its price (e.g. 5 for 20.000) cannot be saved.
+export const MAX_MARKUP_PERCENT = new Decimal('99999.9999');
+
+// Why a cost and a public price (with VAT) cannot become a sale price, or
+// null (docs/accesorios-sin-chip.md).
+export function priceProblem(publicPrice: Decimal, cost: Decimal): string | null {
+  const price = priceWithoutTax(publicPrice);
+  if (!cost.greaterThan(0)) return 'El valor bruto (costo) debe ser mayor que 0';
+  if (!price.greaterThan(cost)) return `El precio sin IVA (${price.toFixed(0)}) no supera el costo (${cost.toString()})`;
+  const markup = markupOf(price, cost);
+  if (markup.greaterThan(MAX_MARKUP_PERCENT)) {
+    return `El costo (${cost.toString()}) es muy bajo para el precio (${publicPrice.toFixed(0)}): la ganancia sería de ${markup.toFixed(0)} %. Revisa el valor bruto`;
+  }
+  return null;
+}
+
 // The most expensive price stays enabled: a new price is enabled only when
 // there is none or it is higher than the enabled one.
 export const enablesNewPrice = (price: Decimal, enabled: Decimal | null) => enabled === null || price.greaterThan(enabled);

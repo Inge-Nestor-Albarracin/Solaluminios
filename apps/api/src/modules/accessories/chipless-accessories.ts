@@ -59,7 +59,10 @@ const money = (cell: Cell): { value: string | null; bad: boolean } => {
   const read = readNumber(cell);
   if (read.value === null) return { value: null, bad: false };
   if (!Number.isFinite(read.value) || read.value <= 0 || read.value >= 1e12) return { value: null, bad: true };
-  return { value: String(Math.round(read.value * 100) / 100), bad: false };
+  // Rounded to cents; what rounds to 0 is not a value (it would divide by 0).
+  const rounded = Math.round(read.value * 100) / 100;
+  if (rounded <= 0) return { value: null, bad: true };
+  return { value: String(rounded), bad: false };
 };
 
 export function parseAccessoryRows(rows: Cell[][]): { rows: AccessoryRow[]; errors: string[] } {

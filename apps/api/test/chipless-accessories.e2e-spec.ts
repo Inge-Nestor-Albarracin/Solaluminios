@@ -123,7 +123,10 @@ describe('Accessories without chip (e2e)', () => {
       ],
     };
     // Price not above the cost, units without a warehouse: nothing is saved.
-    expect((await save('OWNER', { ...body, rows: [{ ...body.rows[0], publicPrice: '1190' }] }).expect(400)).body.message).toMatch(/no supera su costo/);
+    expect((await save('OWNER', { ...body, rows: [{ ...body.rows[0], publicPrice: '1190' }] }).expect(400)).body.message).toMatch(/no supera el costo/);
+    // A cost far too low for its price, or 0, is refused with a message (it was a 500).
+    expect((await save('OWNER', { ...body, rows: [{ ...body.rows[0], cost: '5', publicPrice: '20000' }] }).expect(400)).body.message).toMatch(/es muy bajo para el precio \(20000\).*Revisa el valor bruto/);
+    expect((await save('OWNER', { ...body, rows: [{ ...body.rows[0], cost: '0' }] }).expect(400)).body.message).toMatch(/debe ser mayor que 0/);
     expect((await save('OWNER', { ...body, inventoryLocationId: undefined }).expect(400)).body.message).toMatch(/Elige la bodega de accesorios/);
     await save('ADMIN', body).expect(403);
 

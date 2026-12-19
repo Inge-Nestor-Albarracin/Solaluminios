@@ -5,7 +5,7 @@ import { audit, businessToday, isUniqueViolation, nextNumber, setLockTimeout, ty
 import { dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { CHIPLESS_OPENING_REASON } from '../inventory/chipless.service.js';
-import { createContainerSalePrice, priceWithoutTax } from '../supply/container-purchase.js';
+import { createContainerSalePrice, markupOf, priceProblem, priceWithoutTax } from '../supply/container-purchase.js';
 import { suggest, type CatalogOption } from '../supply/purchase-import.js';
 import { purchaseRows } from '../supply/purchase-rows.js';
 import { MAX_ACCESSORY_ROWS, buildAccessoryTemplate, looseText, readAccessoryWorkbook, type AccessoryIssue, type AccessoryRow } from './chipless-accessories.js';
@@ -117,8 +117,14 @@ export class ChiplessAccessoriesService {
         if (found) finish = { id: found.id, code: found.code, description: found.description };
         else issues.push({ field: 'finish', message: `El color «${row.colorText}» no está en el catálogo`, blocking: true });
       }
-      if (row.cost && row.publicPrice && !priceWithoutTax(dec(row.publicPrice)).greaterThan(dec(row.cost))) {
-        issues.push({ field: 'price', message: `El precio sin IVA (${priceWithoutTax(dec(row.publicPrice)).toFixed(0)}) no supera el costo (${row.cost})`, blocking: true });
+      if (row.cost && row.publicPrice) {
+        const problem = priceProblem(dec(row.publicPrice), dec(row.cost));
+        if (problem) issues.push({ field: 'price', message: problem, blocking: true });
+        else {
+          // Saved, but probably a mistake in the cost (e.g. thousands missing).
+          const markup = markupOf(priceWithoutTax(dec(row.publicPrice)), dec(row.cost));
+          if (markup.greaterThan(1000)) issues.push({ field: 'cost', message: `Ganancia de ${markup.toFixed(0)} %: revisa que el valor bruto sea el costo por unidad`, blocking: false });
+        }
       }
       return { ...row, issues, reference, supplier, finish };
     });
@@ -153,6 +159,10 @@ export class ChiplessAccessoriesService {
       if (isUniqueViolation(error)) {
         const done = await replay();
         if (done) return done;
+      }
+      // A value too big for its column: a clear message instead of a 500.
+      if ((error as { code?: string } | null)?.code === 'P2020') {
+        throw new BadRequestException('Un valor del archivo es demasiado grande para guardarse (costo, precio o cantidad). Revisa los valores y vuelve a intentarlo; no se guardó nada.');
       }
       throw error;
     }
@@ -224,7 +234,8 @@ export class ChiplessAccessoriesService {
       if (!reference) throw new NotFoundException(`Renglón ${n}: el accesorio no existe`);
       if (reference.family?.kind !== 'ACCESSORY') throw new BadRequestException(`Renglón ${n}: ${reference.code} no es un accesorio`);
       if (!reference.active) throw new BadRequestException(`Renglón ${n}: ${reference.code} está inactivo`);
-      if (!priceWithoutTax(dec(row.publicPrice)).greaterThan(dec(row.cost))) throw new BadRequestException(`Renglón ${n}: el precio sin IVA de ${reference.code} no supera su costo`);
+      const problem = priceProblem(dec(row.publicPrice), dec(row.cost));
+      if (problem) throw new BadRequestException(`Renglón ${n} (${reference.code}): ${problem}`);
       const supplier = await supplierOf(row, n);
       const key = `${supplier.id}|${row.referenceId}`;
       const same = priced.get(key);

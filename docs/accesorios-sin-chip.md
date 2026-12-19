@@ -115,3 +115,30 @@ Además:
 | `GET /accessories/chipless/template` | ADMIN con costos | Plantilla con accesorios, colores y proveedores |
 | `POST /accessories/chipless/preview` | ADMIN con costos | Lee el Excel; no guarda |
 | `POST /accessories/chipless` | ADMIN con costos | Guarda proveedores, compras, precios y existencias |
+
+## Error 500 al guardar un costo muy bajo (19/12/2026)
+
+**Síntoma:** al guardar 178 accesorios y 13.132 unidades salía «Internal
+server error», y no se guardaba nada.
+
+**Causa, reproducida en la base de pruebas:** el margen del precio de venta
+(`sale_prices.markupPercent`, `DECIMAL(9,4)`) admite hasta 99.999,9999 %.
+- Una fila con un valor bruto muy bajo para su precio desborda esa columna.
+  Por ejemplo, costo 5 y precio 20.000 dan una ganancia de 336.034 %.
+- Un costo que se redondea a 0, como 0,004, provoca una división por cero.
+- En los dos casos fallaba toda la transacción con un 500.
+- El tamaño no era la causa: 178 accesorios, 10 colores y 13.136 unidades se
+  guardaron en 9 segundos.
+
+**Corrección:**
+- **`priceProblem`** (`supply/container-purchase.ts`) rechaza:
+  - un costo de 0;
+  - un precio sin IVA que no supera el costo;
+  - una ganancia mayor que 99.999 %.
+- **Vista previa:** marca esas filas como error del renglón: «El costo (5) es
+  muy bajo para el precio (20000): la ganancia sería de 336034 %. Revisa el
+  valor bruto».
+  - Además avisa, sin bloquear, cuando la ganancia pasa de 1.000 %.
+- **Lectura del Excel:** un valor que se redondea a 0 se marca como inválido.
+- **Guardado:** responde 400 con el renglón y el motivo. Un desbordamiento
+  numérico que quede (P2020) responde 400 con un mensaje claro en lugar de 500.
