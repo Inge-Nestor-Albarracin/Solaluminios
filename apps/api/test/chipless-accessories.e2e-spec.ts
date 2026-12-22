@@ -198,6 +198,33 @@ describe('Accessories without chip (e2e)', () => {
     expect(again.body.accessoriesCreated).toEqual([]);
   });
 
+  it('another measure is never suggested, a name of two suppliers is told apart, and the code is not part of the supplier', async () => {
+    const make = (code: string, description: string, brand: string) => prisma.reference.create({ data: { code: `${code}-${S}`, description, brand, familyId: ids.family } });
+    await make('CAC-U4', `EMPAQUE DE U 4MM ${S} ROLLO 100 METROS`, 'JIMMY');
+    const jimmy = await make('CAC-CJ', `CUÑA GRUESA ${S}`, `JIMMY ${S}`);
+    const packline = await make('CAC-CP', `CUÑA GRUESA ${S}`, `PACKLINE ${S}`);
+    const file = await workbook([
+      [`EMPAQUE DE U 6MM ${S} ROLLO 100 METROS`, `JIMMY ${S}`, 7, '', 990, 1500],
+      [`CUÑA GRUESA ${S}`, `JIMMY ${S}`, 0, '', 1000, 2380],
+      [`CUÑA GRUESA ${S}`, `PACKLINE ${S} - C-86`, 0, '', 1000, 2380],
+    ]);
+    const body = (await http().post('/accessories/chipless/preview').set(as('OWNER')).attach('file', file, 'a.xlsx').expect(200)).body as { rows: (PreviewRow & { supplierText: string })[]; notices: string[] };
+    expect(body.rows[0].issues).toEqual([expect.not.objectContaining({ suggestion: expect.anything() })]);
+    expect(body.rows.slice(1).map((r) => [r.reference?.id, r.issues.length])).toEqual([[jimmy.id, 0], [packline.id, 0]]);
+    expect(body.rows[2].supplierText).toBe(`PACKLINE ${S}`);
+    expect(body.notices).toContain(`Se crearán como proveedores nacionales: JIMMY ${S}, PACKLINE ${S}.`);
+  });
+
+  it('a price with cents (7.229,5, a formula of the Excel) is saved in whole pesos, not refused', async () => {
+    const arm = (await prisma.reference.create({ data: { code: `CAC-BRZ-${S}`, description: `BRAZO ${S}`, familyId: ids.family } })).id;
+    const file = await workbook([[`BRAZO ${S}`, `Herrajes ${S}`, 3, '', 3805, 7229.5], [`BRAZO ${S}`, `Herrajes ${S}`, 3, '', 187.2, 299.52]]);
+    const preview = (await http().post('/accessories/chipless/preview').set(as('OWNER')).attach('file', file, 'a.xlsx').expect(200)).body as { rows: { cost: string; publicPrice: string }[] };
+    expect(preview.rows.map((r) => [r.cost, r.publicPrice])).toEqual([['3805', '7230'], ['187.2', '300']]);
+    // Also when typed with cents in the review.
+    await save('OWNER', { operationKey: randomUUID(), inventoryLocationId: ids.acc, defaultFinishId: fx.ids.finishA, finishIds: [fx.ids.finishA], rows: [{ referenceId: arm, supplierId: ids.supplier, quantity: 3, cost: '3805', publicPrice: '7229.5' }] }).expect(201);
+    expect(await enabledPrice(arm, fx.ids.finishA)).toBe('6075.63');
+  });
+
   it('is sold like any accessory: reserved in the accessories warehouse and prepared by quantity', async () => {
     const customer = (await prisma.customer.create({ data: { name: `Cliente CAC ${S}`, createdById: U.SALES } })).id;
     const quote = await http()

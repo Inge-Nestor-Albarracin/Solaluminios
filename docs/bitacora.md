@@ -150,6 +150,8 @@ devoluciones).
 ### En el servidor (lo hace el usuario)
 
 - Desplegar la última versión (respaldo antes: hay 2 migraciones nuevas).
+- Antes de subir los accesorios, el cliente confirma si VALOR NETO lleva IVA (hoy
+  es costo × 1,3) y el precio de los 21 rollos (viene por metro).
 - Deshacer el cargue de accesorios del 19/12 y subir el Excel corregido. Hasta
   entonces, no vender accesorios ni subir otro archivo.
 - Crear la llave de lectura de GitHub y después volver **privado** el
@@ -603,6 +605,9 @@ recibe y cuenta bueno y dañado → dinero.
   archivo: recibe código `ACC-…` y queda en la familia Accesorios.
 - Guarda en una sola operación proveedores, una compra `SIN-CHIP-…` (no es
   factura), precios y existencias `SC-`, que se retiran contando.
+- **Lectura del Excel:** el precio se redondea al peso; «COMPONENTES - 2009» es el
+  proveedor COMPONENTES; un nombre repetido se distingue por su proveedor; nunca
+  se sugiere otra medida (6MM por 4MM).
 - **Deshacer un cargue:** subir otro archivo suma, no reemplaza. «Cargues hechos →
   Deshacer este cargue» quita, todo o nada, sus unidades, sus precios (vuelven
   los que había) y sus compras (quedan `VOIDED`, «Anulada»). Los proveedores y
@@ -1101,7 +1106,9 @@ no es confirmada y una lectura de antena no es un movimiento.
   Resumen, colores Anolok y N/A solo para accesorios, y referencia que se escribe
   para buscar en todas las pantallas. «Deshacer este cargue» de accesorios sin
   chip: el del 19/12 en producción (`SIN-CHIP-20261219-869B61E7`, 100 registros,
-  13.132 unidades) quedó con proveedores, lados y colores mal escritos.
+  13.132 unidades) quedó con proveedores, lados y colores mal escritos. El Excel
+  corregido se ensayó completo (117 accesorios, 13.139 unidades): fallaba por
+  precios con centavos y sugería 4MM por 6MM; corregido.
 
 ---
 

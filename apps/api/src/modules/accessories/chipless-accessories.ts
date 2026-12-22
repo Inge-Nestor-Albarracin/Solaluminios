@@ -63,14 +63,23 @@ export const sideOf = (value: string) => looseText(value).split(' ').map((word) 
 // Description to compare: «MANIJA PROYECTANTE DER.» and «Manija proyectante
 // derecha» are the same accessory.
 export const accessoryKey = (value: string) => looseText(value).split(' ').map((word) => SIDES[word] ?? word).join(' ');
+// Measures and models in the text: «EMPAQUE DE U 6MM … 100 METROS» and the
+// one of 4MM are different accessories however alike they are written.
+export const sameNumbers = (a: string, b: string) => {
+  const numbers = (value: string) => (value.match(/\d+/g) ?? []).sort().join(' ');
+  return numbers(a) === numbers(b);
+};
+// «COMPONENTES - 2009»: the supplier, then its code of the product.
+export const supplierWithoutCode = (value: string) => /^(.*\S)\s+-\s+(?=\S*\d)\S+$/.exec(value.trim())?.[1] ?? value.trim();
 const titleKey = (cell: Cell | undefined) => looseText(text(cell)).replace(/\s+/g, '');
 
-const money = (cell: Cell): { value: string | null; bad: boolean } => {
+// decimals: 2 for a cost; 0 for the public price, always whole pesos.
+const money = (cell: Cell, decimals: 0 | 2): { value: string | null; bad: boolean } => {
   const read = readNumber(cell);
   if (read.value === null) return { value: null, bad: false };
   if (!Number.isFinite(read.value) || read.value <= 0 || read.value >= 1e12) return { value: null, bad: true };
-  // Rounded to cents; what rounds to 0 is not a value (it would divide by 0).
-  const rounded = Math.round(read.value * 100) / 100;
+  // What rounds to 0 is not a value (it would divide by 0).
+  const rounded = Math.round(read.value * 10 ** decimals) / 10 ** decimals;
   if (rounded <= 0) return { value: null, bad: true };
   return { value: String(rounded), bad: false };
 };
@@ -125,9 +134,9 @@ export function parseAccessoryRows(rows: Cell[][]): { rows: AccessoryRow[]; erro
       } else quantity = read.value;
     }
 
-    const cost = money(costCell);
+    const cost = money(costCell, 2);
     if (cost.value === null) issues.push({ field: 'cost', message: cost.bad ? `Valor bruto «${text(costCell)}» no es un valor válido` : 'Falta el valor bruto (costo sin IVA)', blocking: true });
-    const price = money(priceCell);
+    const price = money(priceCell, 0);
     if (price.value === null) issues.push({ field: 'price', message: price.bad ? `Valor neto «${text(priceCell)}» no es un valor válido` : 'Falta el valor neto (precio con IVA)', blocking: true });
 
     parsed.push({ rowNumber: r + 1, referenceText, supplierText, colorText, quantity, cost: cost.value, publicPrice: price.value, issues });

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { MaterialOrigin, Prisma, Supplier } from '../../generated/prisma/client.js';
+import { Prisma, type MaterialOrigin, type Supplier } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, businessToday, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
 import { dec } from '../../shared/money.js';
@@ -15,7 +15,9 @@ import {
   buildAccessoryTemplate,
   looseText,
   readAccessoryWorkbook,
+  sameNumbers,
   sideOf,
+  supplierWithoutCode,
   type AccessoryIssue,
   type AccessoryRow,
 } from './chipless-accessories.js';
@@ -102,7 +104,10 @@ export class ChiplessAccessoriesService {
       let reference: CatalogOption | null = null;
       if (row.referenceText) {
         const found = byDescription.get(accessoryKey(row.referenceText)) ?? byCode.get(looseText(row.referenceText)) ?? [];
-        const unique = [...new Map(found.map((a) => [a.id, a])).values()];
+        const all = [...new Map(found.map((a) => [a.id, a])).values()];
+        // Written the same for two suppliers: the one of this row's supplier.
+        const own = all.filter((a) => a.brand && looseText(supplierWithoutCode(row.supplierText)) === looseText(a.brand));
+        const unique = all.length > 1 && own.length === 1 ? own : all;
         if (unique.length === 1 && !unique[0].active && backAccessories.has(unique[0].id)) {
           issues.push({ field: 'reference', message: `«${row.referenceText}» se quitó al deshacer un cargue: si está bien escrito, vuelve a crearlo`, blocking: true, create: unique[0].description ?? newDescription(row.referenceText) });
         } else if (unique.length === 1) {
@@ -112,8 +117,10 @@ export class ChiplessAccessoriesService {
           issues.push({ field: 'reference', message: `Hay ${unique.length} accesorios con «${row.referenceText}»: elige cuál (${unique.map((a) => a.code).join(', ')})`, blocking: true });
         } else {
           const found = suggest(row.referenceText, options, 4);
-          // Never the other side, nor one without side: their units would mix.
-          const best = found.best && sideOf(found.best.description ?? '') === sideOf(row.referenceText) ? found.best : null;
+          // Never the other side, nor one without side, nor another measure:
+          // their units would mix.
+          const name = accessories.find((a) => a.id === found.best?.id)?.description ?? '';
+          const best = found.best && sideOf(name) === sideOf(row.referenceText) && sameNumbers(name, row.referenceText) ? found.best : null;
           // Without one clear match, the closest ones help to choose.
           const close = best ? '' : found.options.length ? `. Parecidos: ${found.options.map((o) => o.description?.split(' · ')[0] ?? o.code).join(' / ')}` : '';
           issues.push({
@@ -126,12 +133,15 @@ export class ChiplessAccessoriesService {
         }
       }
       let supplier: { id: string; name: string } | null = null;
-      if (row.supplierText) {
-        const found = supplierByName.get(looseText(row.supplierText));
+      // The code of the product is not part of the supplier's name, unless an
+      // active supplier is called exactly so.
+      const supplierText = supplierByName.get(looseText(row.supplierText))?.active ? row.supplierText : supplierWithoutCode(row.supplierText);
+      if (supplierText) {
+        const found = supplierByName.get(looseText(supplierText));
         if (found && !found.active && backSuppliers.has(found.id)) returning.add(found.name);
         else if (found && !found.active) issues.push({ field: 'supplier', message: `El proveedor ${found.name} está inactivo: actívalo o elige otro`, blocking: true });
         else if (found) supplier = { id: found.id, name: found.name };
-        else newSuppliers.add(row.supplierText);
+        else newSuppliers.add(supplierText);
       }
       let finish: CatalogOption | null = null;
       if (row.colorText) {
@@ -149,7 +159,7 @@ export class ChiplessAccessoriesService {
           if (markup.greaterThan(1000)) issues.push({ field: 'cost', message: `Ganancia de ${markup.toFixed(0)} %: revisa que el valor bruto sea el costo por unidad`, blocking: false });
         }
       }
-      return { ...row, issues, reference, supplier, finish };
+      return { ...row, supplierText, issues, reference, supplier, finish };
     });
 
     const notices = [...parsed.errors];
@@ -298,8 +308,10 @@ export class ChiplessAccessoriesService {
     type Priced = { supplier: Supplier; referenceId: string; cost: string; publicPrice: string; firstRow: number };
     const priced = new Map<string, Priced>();
     const units: { supplier: Supplier; referenceId: string; finishId: string; quantity: number }[] = [];
-    for (const [index, row] of dto.rows.entries()) {
+    for (const [index, sent] of dto.rows.entries()) {
       const n = index + 1;
+      // The public price is whole pesos (it may be typed with cents).
+      const row = { ...sent, publicPrice: dec(sent.publicPrice).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toString() };
       const referenceId = await accessoryOf(row, n);
       const reference = await tx.reference.findUnique({ where: { id: referenceId }, select: { code: true, active: true, family: { select: { kind: true } } } });
       if (!reference) throw new NotFoundException(`Renglón ${n}: el accesorio no existe`);
