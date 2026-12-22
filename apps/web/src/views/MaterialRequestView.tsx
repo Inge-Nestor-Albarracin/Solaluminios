@@ -122,7 +122,7 @@ function NewRequest({ navigate }: { navigate: Navigate }) {
       <PageHeader
         eyebrow="Abastecimiento"
         title="Nueva solicitud de materiales"
-        description="Pide perfiles a bodega para un almacén. No necesitas los paquetes ni leer chips: bodega los prepara. Enviarla no mueve ni reserva inventario."
+        description="Pide perfiles a bodega para un almacén. No necesitas los paquetes ni leer chips: bodega los prepara. Al enviarla el sistema reserva paquetes cerrados completos; el inventario se mueve cuando bodega confirma la salida."
         actions={
           <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'requests' })}>
             Volver a solicitudes

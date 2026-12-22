@@ -879,3 +879,20 @@ y build web correctos. Respaldo probado en local: copia, rotación y falla.
 **Pendiente.** Primera corrida en GitHub; instalar el respaldo en el servidor.
 Nota: `pnpm install` puede decir «Already up to date» sin aplicar `overrides`;
 usar `--config.optimistic-repeat-install=false`.
+
+## Pruebas de pantalla: cotización, despacho y solicitudes (22/12/2026)
+
+Pedido del usuario: seguir con las pruebas de la estabilización.
+
+- **Cambio**: `apps/web/test/` prueba las pantallas reales en un navegador
+  simulado (vitest, jsdom y testing-library) con un API falso; una ruta sin
+  declarar hace fallar la prueba. Entran en `pnpm test` de la web y, con
+  eso, en GitHub.
+- **Texto corregido**: «Nueva solicitud» decía que enviarla no reserva
+  inventario; desde el 18/12 sí reserva paquetes cerrados.
+- **Pruebas**: 38/38 pantallas (17 cotización, 12 despacho, 9 solicitudes),
+  lint y build de la web, 130/130 unitarias del API. Con 14 reglas dañadas a
+  propósito, las pruebas fallan en las 14.
+- **Límites**: no usan el API real ni la pistola; no revisan el aspecto. Sin
+  cubrir: responder autorizaciones, abonos y saldo a favor al convertir,
+  recepción y reasignación de solicitudes.

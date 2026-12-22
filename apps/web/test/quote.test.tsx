@@ -1,0 +1,270 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { Quote, QuoteLine } from '../src/lib/commerce'
+import { QuoteView } from '../src/views/QuoteView'
+import { LOST, Refusal, catalogRoutes, fakeApi, inOrder, person, show, textOf } from './support'
+
+const seller = person('SALES')
+const line: QuoteLine = {
+  id: 'line-1', lineNo: 1, referenceId: 'ref-1', finishId: 'fin-1', origin: null, supplierId: null, supplierName: null,
+  quantity: 2, lengthMeters: null, manualPrice: false, priceReason: null, estimatedUnitCost: null, manualApprovedAt: null,
+  manualApprovedBy: null, unitPrice: '10000.00', discountPercent: '0', discountApprovedAt: null, discountApprovedBy: null,
+  taxRatePercent: '19', lineSubtotal: '20000.00', discountAmount: '0.00', globalDiscountAmount: '0.00', taxAmount: '3800.00',
+  lineTotal: '23800.00', referenceCode: 'S100', referenceDescription: 'Jamba', finishCode: 'BL', finishDescription: 'Blanco',
+}
+const quote = (extra: Partial<Quote> = {}): Quote => ({
+  id: 'q-1', number: 'COT-1', customerId: 'cus-1', customerName: 'Cliente de prueba', customer: { taxId: null, email: null },
+  status: 'DRAFT', validUntil: null, notes: null, subtotal: '20000.00', discountTotal: '0.00', globalDiscountPercent: '0',
+  globalDiscountAmount: '0.00', saleType: 'RETAIL', assemblyAmount: '0', installationAmount: '0', globalDiscountLimit: '3',
+  globalDiscountApprovedPercent: null, globalDiscountApprovedBase: null, globalDiscountApprovedAt: null, globalDiscountApprovedBy: null,
+  discountRequests: [], taxTotal: '3800.00', total: '23800.00', createdAt: '2026-12-22T15:00:00.000Z', lines: [line], order: null,
+  paymentMethod: null, paymentTerms: null, ...extra,
+})
+const routes = {
+  ...catalogRoutes,
+  'GET /suppliers': [],
+  'GET /customers': [{ id: 'cus-1', name: 'Cliente de prueba', taxId: null, phone: null, email: null }],
+  'GET /sales/price': { available: true, stockTracked: true, soldByLength: true, unitPrice: '10000.00' },
+  'GET /sales/availability': [
+    {
+      origin: 'CHINA', supplier: null, bundles: 1, physical: 50, reserved: 0, available: 50,
+      locations: [{ id: 'loc-1', name: 'Bodega', type: 'WAREHOUSE', branch: { id: 'b-1', name: 'Principal' }, bundles: 1, physical: 50, reserved: 0, available: 50 }],
+    },
+  ],
+  'GET /sales/discount-approvers': [{ id: 'adm-1', name: 'Admin Uno' }],
+  'GET /sales/price-approvers': [{ id: 'adm-1', name: 'Admin Uno' }],
+  'POST /quotes': quote(),
+}
+
+const saveButton = () => screen.getByRole('button', { name: /^Guardar (cotización|cambios|y solicitar)/ })
+const blocker = () => textOf(document.querySelector('.save-blocker'))
+const line1 = () => within(screen.getByRole('group', { name: 'Renglón 1' }))
+const totals = () => textOf(document.querySelector('.quote-totals'))
+const retype = async (user: UserEvent, field: HTMLElement, value: string) => {
+  await user.clear(field)
+  await user.type(field, value)
+}
+
+// New quote with customer, reference, colour and 2 profiles.
+async function filled(extra: Record<string, unknown> = {}, who = seller) {
+  const api = fakeApi({ ...routes, ...extra })
+  const navigate = vi.fn()
+  const user = show(<QuoteView navigate={navigate} />, who)
+  await user.click(await screen.findByRole('option', { name: 'Cliente de prueba' }))
+  await screen.findByRole('option', { name: /^S100/ })
+  await user.selectOptions(line1().getByLabelText(/^Referencia/), 'ref-1')
+  await user.selectOptions(line1().getByLabelText(/^Acabado/), 'fin-1')
+  await user.type(line1().getByLabelText(/^Perfiles/), '2')
+  return { api, navigate, user }
+}
+
+describe('Cotización nueva', () => {
+  it('muestra el precio con IVA y guarda exactamente lo escogido, una sola vez', async () => {
+    const { api, navigate } = await filled({
+      // Slow enough for the second click to arrive while it is saving.
+      'POST /quotes': () => new Promise((resolve) => setTimeout(() => resolve(quote()), 100)),
+    })
+    await waitFor(() => expect(totals()).toContain('Total $ 23.800'))
+    expect(textOf(document.querySelector('.quote-line-info'))).toContain('Disponible: 50 perfiles')
+
+    // Both clicks before the screen can disable the button.
+    const button = saveButton()
+    act(() => [1, 2].forEach(() => button.click()))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'quote', id: 'q-1' }))
+    expect(api.sent('POST /quotes')).toEqual([
+      {
+        customerId: 'cus-1',
+        saleType: 'RETAIL',
+        globalDiscountPercent: '0',
+        lines: [{ referenceId: 'ref-1', finishId: 'fin-1', quantity: 2, discountPercent: '0', taxRatePercent: '19' }],
+      },
+    ])
+  })
+
+  it('dice qué falta: el cliente', async () => {
+    fakeApi(routes)
+    show(<QuoteView navigate={vi.fn()} />, seller)
+    expect(blocker()).toBe('Para guardar: Elige el cliente.')
+    expect(saveButton()).toHaveProperty('disabled', true)
+    await screen.findByRole('option', { name: 'Cliente de prueba' })
+  })
+
+  it('no deja guardar un material sin precio', async () => {
+    await filled({ 'GET /sales/price': { available: false, message: 'Sin precio habilitado.' } })
+    await waitFor(() => expect(blocker()).toContain('El renglón 1 no tiene precio'))
+    expect(saveButton()).toHaveProperty('disabled', true)
+  })
+
+  it('el vendedor da hasta 3 % por renglón', async () => {
+    const { user } = await filled()
+    const discount = line1().getByLabelText(/^Descuento \(%\)/)
+    await retype(user, discount, '3,1')
+    expect(blocker()).toContain('Revisa el descuento')
+    expect(saveButton()).toHaveProperty('disabled', true)
+    await retype(user, discount, '3')
+    expect(blocker()).toBe('')
+    expect(totals()).toContain('Total $ 23.086')
+  })
+
+  it('el administrador puede pasar del 3 %', async () => {
+    const { user } = await filled({}, person('ADMIN'))
+    await retype(user, line1().getByLabelText(/^Descuento \(%\)/), '10')
+    await waitFor(() => expect(blocker()).toBe(''))
+    expect(totals()).toContain('Total $ 21.420')
+  })
+
+  it('más de 3 % global: guarda sin él y lo pide al administrador escogido', async () => {
+    const { api, navigate, user } = await filled({ 'POST /quotes/q-1/discount-requests': {} })
+    await retype(user, screen.getByLabelText(/^Descuento global/), '5')
+    await waitFor(() => expect(blocker()).toContain('Elige el administrador que autoriza'))
+    await screen.findByRole('option', { name: 'Admin Uno' })
+    await user.selectOptions(screen.getByLabelText(/^Administrador que autoriza/), 'adm-1')
+    await user.click(saveButton())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(api.sent('POST /quotes')[0].globalDiscountPercent).toBe('0')
+    expect(api.sent('POST /quotes/q-1/discount-requests')).toEqual([{ percent: '5', approverId: 'adm-1' }])
+  })
+
+  it('precio manual: se escribe con IVA, se guarda sin IVA y se pide autorización', async () => {
+    const manual = quote({ lines: [{ ...line, manualPrice: true, unitPrice: '8000.00', priceReason: 'Cliente especial' }] })
+    const { api, navigate, user } = await filled({ 'POST /quotes': manual, 'POST /quotes/q-1/price-requests': {} })
+    await user.click(line1().getByRole('checkbox'))
+    await retype(user, line1().getByLabelText(/^Precio manual con IVA/), '9.520')
+    expect(blocker()).toContain('Completa el precio manual y su justificación')
+    await user.type(line1().getByLabelText(/^¿Por qué el precio es manual/), 'Cliente especial')
+    await screen.findByRole('option', { name: 'Admin Uno' })
+    await user.selectOptions(screen.getByLabelText(/^Administrador que autoriza/), 'adm-1')
+    await user.click(saveButton())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(api.sent('POST /quotes')[0].lines[0]).toMatchObject({ manualUnitPrice: '8000.00', priceReason: 'Cliente especial' })
+    expect(api.sent('POST /quotes/q-1/price-requests')).toEqual([{ approverId: 'adm-1' }])
+  })
+})
+
+describe('Venta por medida', () => {
+  it('Detal desde 3 m, con precio proporcional', async () => {
+    const { api, navigate, user } = await filled()
+    const length = line1().getByLabelText(/^Medida por pieza/)
+    await user.type(length, '2,99')
+    expect(line1().getByText('En Detal la medida mínima es 3 m.')).toBeTruthy()
+    expect(saveButton()).toHaveProperty('disabled', true)
+    await retype(user, length, '3')
+    await waitFor(() => expect(totals()).toContain('Total $ 11.900'))
+    await user.click(saveButton())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(api.sent('POST /quotes')[0].lines[0]).toMatchObject({ quantity: 2, lengthMeters: '3' })
+  })
+
+  it('Ventanería desde 1 m', async () => {
+    const { user } = await filled()
+    await user.click(screen.getByRole('radio', { name: /^Ventanería/ }))
+    const length = line1().getByLabelText(/^Medida por pieza/)
+    await user.type(length, '0,99')
+    expect(line1().getByText('En Ventanería la medida mínima es 1 m.')).toBeTruthy()
+    await retype(user, length, '1')
+    expect(blocker()).toBe('')
+  })
+
+  it('no ofrece medida en una referencia que solo se vende entera', async () => {
+    await filled({ 'GET /sales/price': { available: true, stockTracked: true, soldByLength: false, unitPrice: '10000.00' } })
+    await waitFor(() => expect(line1().queryByLabelText(/^Medida por pieza/)).toBeNull())
+  })
+
+  it('Retal exige la medida y avisa que no descuenta inventario', async () => {
+    const { user } = await filled()
+    await user.click(screen.getByRole('radio', { name: /^Retal/ }))
+    expect(blocker()).toContain('Revisa la medida')
+    expect(textOf(document.querySelector('.quote-line-info'))).toContain('No se reserva ni descuenta inventario')
+    expect(textOf(document.querySelector('.quote-line-info'))).not.toContain('Disponible')
+    await user.type(line1().getByLabelText(/^Medida por pieza/), '1,5')
+    expect(blocker()).toBe('')
+  })
+})
+
+describe('Mano de obra', () => {
+  it('confirma una vez un valor alto y la quita, avisando, al pasar a Detal', async () => {
+    const { api, navigate, user } = await filled()
+    await user.click(screen.getByRole('radio', { name: /^Ventanería/ }))
+    await user.type(screen.getByLabelText(/^Ensamble/), '1.500.000')
+    await user.click(saveButton())
+    expect(await screen.findByText(/es un valor alto/)).toBeTruthy()
+    expect(api.sent('POST /quotes')).toEqual([])
+
+    await user.click(screen.getByRole('radio', { name: /^Detal/ }))
+    expect(screen.getByText(/Se quitó ensamble/)).toBeTruthy()
+    await user.click(saveButton())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(api.sent('POST /quotes')[0]).not.toHaveProperty('assemblyAmount')
+  })
+})
+
+describe('Convertir en orden de venta', () => {
+  const convertRoutes = { ...routes, 'GET /quotes/q-1': quote(), 'GET /customers/cus-1/credit': { available: '0' } }
+  const openDialog = async (extra: Record<string, unknown> = {}) => {
+    const api = fakeApi({ ...convertRoutes, ...extra })
+    const navigate = vi.fn()
+    const user = show(<QuoteView id="q-1" navigate={navigate} />, seller)
+    await user.click(await screen.findByRole('button', { name: 'Convertir en orden de venta' }))
+    const dialog = within(screen.getByRole('dialog'))
+    return { api, navigate, user, dialog, convert: () => dialog.getByRole('button', { name: 'Convertir en orden de venta' }) }
+  }
+
+  it('exige la forma de pago; si se pierde la respuesta reintenta con la misma clave', async () => {
+    const { api, navigate, user, dialog, convert } = await openDialog({ 'POST /quotes/q-1/convert': inOrder(LOST, { id: 'ov-1' }) })
+    expect(convert()).toHaveProperty('disabled', true)
+    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'CASH')
+    await user.click(convert())
+    expect(await screen.findByText(/No se pudo conectar con el servidor/)).toBeTruthy()
+    await user.click(convert())
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'order', id: 'ov-1' }))
+    const [first, second] = api.sent('POST /quotes/q-1/convert')
+    expect(first).toMatchObject({ paymentMethod: 'CASH' })
+    expect(first.operationKey).toBeTruthy()
+    expect(second.operationKey).toBe(first.operationKey)
+  })
+
+  it('un rechazo del servidor muestra su mensaje y el siguiente intento es nuevo', async () => {
+    const { api, navigate, user, dialog, convert } = await openDialog({
+      'POST /quotes/q-1/convert': inOrder(new Refusal(409, 'El precio cambió.'), { id: 'ov-1' }),
+    })
+    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'CASH')
+    await user.click(convert())
+    expect(await screen.findByText('El precio cambió.')).toBeTruthy()
+    await user.click(convert())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    const [first, second] = api.sent('POST /quotes/q-1/convert')
+    expect(second.operationKey).not.toBe(first.operationKey)
+  })
+
+  it('una transferencia exige decir dónde se recibió', async () => {
+    const { api, navigate, user, dialog, convert } = await openDialog({
+      'GET /transfer-entities': [{ id: 'ent-1', name: 'Banco de prueba' }],
+      'POST /quotes/q-1/convert': { id: 'ov-1' },
+    })
+    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'TRANSFER')
+    expect(convert()).toHaveProperty('disabled', true)
+    await dialog.findByRole('option', { name: 'Banco de prueba' })
+    await user.selectOptions(dialog.getByLabelText(/^¿Dónde se recibió/), 'ent-1')
+    await user.click(convert())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(api.sent('POST /quotes/q-1/convert')[0]).toMatchObject({ paymentMethod: 'TRANSFER', transferEntityId: 'ent-1' })
+  })
+
+  it('con cambios sin guardar no se convierte', async () => {
+    fakeApi(convertRoutes)
+    const user = show(<QuoteView id="q-1" navigate={vi.fn()} />, seller)
+    const button = await screen.findByRole('button', { name: 'Convertir en orden de venta' })
+    expect(button).toHaveProperty('disabled', false)
+    await retype(user, line1().getByLabelText(/^Perfiles/), '3')
+    expect(button).toHaveProperty('disabled', true)
+  })
+
+  it('con un precio manual sin autorizar no hay PDF ni orden', async () => {
+    fakeApi({ ...convertRoutes, 'GET /quotes/q-1': quote({ lines: [{ ...line, manualPrice: true, priceReason: 'Cliente especial' }] }) })
+    show(<QuoteView id="q-1" navigate={vi.fn()} />, seller)
+    expect(await screen.findByText(/tiene precios manuales sin autorizar/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Convertir en orden de venta' })).toHaveProperty('disabled', true)
+    expect(screen.queryByRole('button', { name: /PDF/ })).toBeNull()
+  })
+})
