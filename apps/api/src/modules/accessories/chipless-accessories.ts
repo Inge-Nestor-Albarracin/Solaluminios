@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { cellValue } from '../packing-lists/packing-list-excel.js';
 import { readNumber, type Cell } from '../supply/purchase-import.js';
 
-// Accessories without a chip (docs/accesorios-sin-chip.md, user, 17/12/2026):
+// Accessories without a chip (docs/bitacora.md#accesorios-sin-chip, user, 17/12/2026):
 // until the baskets exist, an Excel loads, per accessory, its supplier, the
 // units there are (optional colour), the cost per unit WITHOUT VAT (valor
 // bruto) and the public sale price per unit WITH VAT (valor neto). Reading it

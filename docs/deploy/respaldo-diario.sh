@@ -1,6 +1,6 @@
 #!/bin/bash
 # Daily backup of the production database, run by cron as «postgres»
-# (docs/deploy/respaldo-diario.md). The copy gets its final name only after
+# (docs/bitacora.md#respaldo-diario). The copy gets its final name only after
 # pg_restore can read it, so a failed or cut dump never looks like a good one;
 # old copies are deleted only after a new good one exists.
 set -euo pipefail

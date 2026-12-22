@@ -8,7 +8,7 @@ import { ledgerProblems } from './support/concurrency.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// Accessories without chip (docs/accesorios-sin-chip.md): an Excel with
+// Accessories without chip (docs/bitacora.md#accesorios-sin-chip): an Excel with
 // REFERENCIA (description), PROVEEDOR, CANTIDAD, COLOR, VALOR BRUTO (cost
 // without VAT) and VALOR NETO (public price with VAT) gives each accessory its
 // cost and sale price in the chosen colours (the most expensive stays

@@ -44,7 +44,7 @@ function problem(chip: UnregisteredChip): string | null {
 }
 
 // Batch of serialized chips placed in one aisle and rack (burro 1 to 12)
-// (docs/registro-masivo-serializado.md): read with the handheld (same reader
+// (docs/bitacora.md#chips-serializados): read with the handheld (same reader
 // and read distance as the bulk read), choose the place and the type once,
 // save. Each chip says the rest.
 export function SerialBatchPanel({
@@ -65,7 +65,7 @@ export function SerialBatchPanel({
   const [description, setDescription] = useState('')
   const [type, setType] = useState<RegistrationType | ''>('')
   // The chips are of material loaded WITHOUT chip in this warehouse
-  // (docs/inventario-sin-chip.md): its profiles pass to the chip bundles.
+  // (docs/bitacora.md#inventario-sin-chip): its profiles pass to the chip bundles.
   const [fromChipless, setFromChipless] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

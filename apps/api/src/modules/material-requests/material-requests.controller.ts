@@ -71,7 +71,7 @@ export class MaterialRequestsController {
   }
 
   // An assigned bundle found incomplete: it leaves the request and the
-  // reviewer of the setting gets a task (docs/solicitudes-a-bodega.md).
+  // reviewer of the setting gets a task (docs/bitacora.md#solicitud-de-materiales).
   @Roles('ADMIN', 'WAREHOUSE')
   @Post(':id/bundles/:bundleId/incomplete')
   @HttpCode(HttpStatus.OK)

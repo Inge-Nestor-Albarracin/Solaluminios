@@ -3,7 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsInt, IsNotEmpty, IsOptio
 import { MaterialOrigin } from '../../../generated/prisma/client.js';
 import { MAX_CHIPLESS_ROWS } from '../chipless.js';
 
-// One reviewed row of the stock without chip (docs/inventario-sin-chip.md).
+// One reviewed row of the stock without chip (docs/bitacora.md#inventario-sin-chip).
 export class ChiplessRowDto {
   @IsString()
   @IsNotEmpty()

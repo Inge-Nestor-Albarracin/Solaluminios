@@ -33,7 +33,7 @@ const annulInclude = {
   _count: { select: { reservations: true, picks: true, materialPicks: true } },
 } as const;
 
-// «Anular registro» (user, 14/12/2026; docs/anular-registro.md): chips read
+// «Anular registro» (user, 14/12/2026; docs/bitacora.md#anular-registro): chips read
 // by mistake (they were in someone's pocket) were registered as bundles. The
 // administrator deletes those bundles and their registration movement, all
 // or none, so the chips are free to be registered properly. Only a bundle

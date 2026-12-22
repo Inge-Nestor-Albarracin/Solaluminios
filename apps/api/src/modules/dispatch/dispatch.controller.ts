@@ -59,7 +59,7 @@ export class DispatchController {
     return this.dispatches.list(query, sessionUser(request));
   }
 
-  // Loose profiles without inventory delivered (audit; docs/sueltos-sin-inventariar.md).
+  // Loose profiles without inventory delivered (audit; docs/bitacora.md#sueltos-sin-inventariar).
   // Before 'dispatches/:id', so it is not taken as an id.
   @Roles('ADMIN')
   @Get('dispatches/untracked-loose')

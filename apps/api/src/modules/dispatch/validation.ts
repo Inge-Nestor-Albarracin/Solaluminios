@@ -46,7 +46,7 @@ function requirementText(line: DispatchLineRequirement) {
 }
 
 // `dispatchLocationIds`: where the dispatch may take bundles from (every
-// warehouse and store of the branch for profiles, docs/ventas-por-sucursal.md).
+// warehouse and store of the branch for profiles, docs/bitacora.md#ordenes-y-reservas).
 export function matchBundle(bundle: ScannedBundle, lines: DispatchLineRequirement[], dispatchLocationIds: readonly string[], dispatchLocationLabel: string): MatchResult {
   const sameMaterial = lines.filter((line) => line.referenceId === bundle.referenceId && line.finishId === bundle.finishId);
   if (sameMaterial.length === 0) {

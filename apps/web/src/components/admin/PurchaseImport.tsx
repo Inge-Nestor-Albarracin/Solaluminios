@@ -9,12 +9,12 @@ import { useSession } from '../../session/session-context'
 import { DownloadButton } from '../DownloadPdfButton'
 import { Field, Notice } from '../ui'
 
-// Purchase from Excel (docs/compras-excel.md): download the template, fill
+// Purchase from Excel (docs/bitacora.md#compras-y-precios-de-venta): download the template, fill
 // it, upload it. The server reads it (saving nothing) and says what it
 // recognised and what not, with suggested fixes; here they are applied at
 // once or row by row, and the draft is saved with the usual endpoint.
 //
-// The cost Excel of a container (docs/compra-contenedor.md: PCS, PRECIO
+// The cost Excel of a container (docs/bitacora.md#compra-de-contenedor: PCS, PRECIO
 // CHINA X TIRA, SOLUALUMINIOS PUBLICO) is a container purchase: it is tied to
 // the packing list and the chip fortnights of the container, and each line
 // brings its public price with VAT (rounded to the peso).
@@ -217,7 +217,7 @@ export function PurchaseImport({
   const [packingListId, setPackingListId] = useState('')
   const [chosenFortnights, setChosenFortnights] = useState<string[] | null>(null)
   // The cost Excel may price the stock without chip instead of a container
-  // (docs/precios-sin-chip.md): no packing list nor fortnights.
+  // (docs/bitacora.md#inventario-sin-chip): no packing list nor fortnights.
   const [forChipless, setForChipless] = useState(false)
 
   useUnsavedWork(preview ? 'Compra desde Excel sin guardar' : null)

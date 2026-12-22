@@ -13,7 +13,7 @@ export interface SessionUser {
   mustChangePassword: boolean
   // ADMIN only: sees purchase values (costs), enabled sale prices with their
   // margins and authorises manual prices (the owner). Without it: limited
-  // administrator (docs/administrador-limitado.md).
+  // administrator (docs/bitacora.md#administrador-limitado).
   costAccess: boolean
   // SALES only: «Ventas y accesorios», also operates the accessories warehouse.
   accessoryAccess: boolean
@@ -58,7 +58,7 @@ export interface Reference {
   // dispatch. Otherwise sold without inventory (list price, delivery task).
   stockTracked?: boolean
   // Sold by metres (pieces shorter than the 6 m profile); false: whole
-  // profiles only, as S369 and S351 (docs/ventas-por-medida.md).
+  // profiles only, as S369 and S351 (docs/bitacora.md#venta-por-medida).
   soldByLength?: boolean
   // From the references list: its live packages with chip, and the lines of
   // its open orders (they keep how they were sold if the mark changes).

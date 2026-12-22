@@ -21,7 +21,7 @@ export interface UnknownText {
 const item = (entry: CatalogOption): CatalogOption => ({ id: entry.id, code: entry.code, description: entry.description });
 const label = (entry: CatalogOption) => `${entry.code}${entry.description ? ` · ${entry.description}` : ''}`;
 
-// Purchase from Excel (docs/compras-excel.md): the template to fill and the
+// Purchase from Excel (docs/bitacora.md#compras-y-precios-de-venta): the template to fill and the
 // reading of the filled file. Reading saves nothing.
 @Injectable()
 export class PurchaseImportService {

@@ -32,7 +32,7 @@ import {
   type VoucherQueryDto,
 } from './dto/accessories.dto.js';
 
-// Accessories warehouse, delivery 1 (docs/accesorios-fase-1.md).
+// Accessories warehouse, delivery 1 (docs/bitacora.md#canastas-de-accesorios).
 //
 // A basket is a Bundle with basket = true: one chip per fixed basket, one
 // basket per reference, finish and location (partial unique index), a lot
@@ -356,7 +356,7 @@ export class AccessoriesService {
     return this.createVoucher('EXIT', dto, user);
   }
 
-  // An accessory purchase with its values (docs/accesorios-venta.md): the
+  // An accessory purchase with its values (docs/bitacora.md#venta-de-accesorios): the
   // purchase (confirmed at once: corrections go through the owner), its entry
   // voucher with one ENTRY per line, and the owner's pending-price task.
   async createPurchase(dto: CreateAccessoryPurchaseDto, user: SafeUser) {

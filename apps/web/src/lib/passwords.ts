@@ -1,4 +1,4 @@
-// Own password (docs/usuarios-y-contrasenas.md). The same rules as the API:
+// Own password (docs/bitacora.md#usuarios-y-contrasenas). The same rules as the API:
 // at least 8 characters with a letter and a digit (never the ID number), not
 // containing the user name, different from the current one.
 export function passwordRules(password: string, username: string, current: string) {

@@ -257,7 +257,7 @@ export class ReceiveDto {
   rackId?: string;
 
   // The aisle: the screens send it instead of the rack (racks are hidden);
-  // the bundle goes to the aisle's rack (docs/pasillos-sin-burros.md).
+  // the bundle goes to the aisle's rack (docs/bitacora.md#pasillos-y-almacen).
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || undefined : value,
   )
@@ -389,7 +389,7 @@ export class PurchaseLineDto {
   @IsString({ each: true })
   lotIds?: string[];
 
-  // Container purchase only (docs/compra-contenedor.md): public sale price
+  // Container purchase only (docs/bitacora.md#compra-de-contenedor): public sale price
   // per profile WITH sales VAT, in whole pesos.
   @IsOptional()
   @Matches(/^[1-9]\d{0,11}$/, { message: 'publicPrice debe ser un valor en pesos enteros mayor que cero' })
@@ -448,7 +448,7 @@ export class SavePurchaseDto {
   @MaxLength(1000)
   notes?: string;
 
-  // Container purchase (docs/compra-contenedor.md): the packing list of the
+  // Container purchase (docs/bitacora.md#compra-de-contenedor): the packing list of the
   // container and the chip fortnights (0MMHYY) of its bundles.
   @IsOptional()
   @IsString()
@@ -463,7 +463,7 @@ export class SavePurchaseDto {
   @Matches(/^0(0[1-9]|1[0-2])[12]\d{2}$/, { each: true, message: 'containerFortnights: cada quincena va como en el chip, p. ej. 011126' })
   containerFortnights?: string[];
 
-  // Prices of the stock without chip (docs/precios-sin-chip.md): the
+  // Prices of the stock without chip (docs/bitacora.md#inventario-sin-chip): the
   // container cost Excel without a packing list.
   @IsOptional()
   @IsBoolean()

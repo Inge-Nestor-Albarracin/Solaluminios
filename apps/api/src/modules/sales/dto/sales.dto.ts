@@ -146,7 +146,7 @@ export class QuoteLineDto {
   quantity!: number;
 
   // Length of each piece in metres when less than the whole 6 m profile
-  // (docs/ventas-por-medida.md). Absent or 6: whole profiles.
+  // (docs/bitacora.md#venta-por-medida). Absent or 6: whole profiles.
   @IsOptional()
   @Matches(DECIMAL_PATTERN, { message: `lengthMeters ${DECIMAL_MESSAGE}` })
   lengthMeters?: string;
@@ -215,7 +215,7 @@ export class SaveQuoteDto {
   paymentTerms?: string;
 
   // «Detal» (RETAIL, default), «Ventanería» (WINDOWS) or «Retal» (OFFCUT:
-  // pieces found loose, no stock; docs/ventas-por-medida.md).
+  // pieces found loose, no stock; docs/bitacora.md#venta-por-medida).
   @IsOptional()
   @IsEnum(SaleType, { message: 'La modalidad es Detal (RETAIL), Ventanería (WINDOWS) o Retal (OFFCUT)' })
   saleType?: SaleType;
@@ -513,7 +513,7 @@ export class CustomerBillingDataDto {
 
 export class ConfirmOrderDto {
   // Branch from which the profiles are reserved and dispatched: all its
-  // warehouses and stores (docs/ventas-por-sucursal.md). Accessories always
+  // warehouses and stores (docs/bitacora.md#ordenes-y-reservas). Accessories always
   // go from the accessories warehouse, so an order of accessories only does
   // not need it.
   @IsOptional()

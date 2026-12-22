@@ -1,5 +1,5 @@
 // One-time load of the customers exported from the accounting software
-// (docs/carga-clientes.md). Runs on the server, against the database of
+// (docs/bitacora.md#clientes). Runs on the server, against the database of
 // apps/api/.env (DATABASE_URL), with the compiled API (pnpm build first).
 //
 //   node scripts/import-customers.mjs --file "/ruta/CLIENTES.xlsx"               (revisa: no guarda)

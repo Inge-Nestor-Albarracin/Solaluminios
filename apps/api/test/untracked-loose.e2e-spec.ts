@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { ledgerProblems } from './support/concurrency.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Loose profiles without inventory (docs/sueltos-sin-inventariar.md, user,
+// Loose profiles without inventory (docs/bitacora.md#sueltos-sin-inventariar, user,
 // 17/12/2026): in a branch with a store, the warehouse first says how many
 // loose profiles from before the system it took; only the rest is reserved
 // and taken from stock. They NEVER add to or subtract from the inventory: not

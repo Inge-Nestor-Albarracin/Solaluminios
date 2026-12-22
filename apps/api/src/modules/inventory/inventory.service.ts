@@ -294,7 +294,7 @@ export class InventoryService {
       },
     });
     // Material loaded without chip that now has one: its profiles leave the
-    // stock without chip (docs/inventario-sin-chip.md).
+    // stock without chip (docs/bitacora.md#inventario-sin-chip).
     if (dto.fromChipless) {
       await consumeChipless(
         tx,
@@ -305,7 +305,7 @@ export class InventoryService {
       );
     }
     // A chip of a container whose purchase is already confirmed takes its
-    // cost (docs/compra-contenedor.md).
+    // cost (docs/bitacora.md#compra-de-contenedor).
     await assignContainerOnRegistration(tx, bundle.id, user.id);
 
     return bundle.id;

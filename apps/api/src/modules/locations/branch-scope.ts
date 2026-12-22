@@ -3,7 +3,7 @@ import type { PrismaService } from '../../infrastructure/database/prisma.service
 import type { Tx } from '../../shared/db.js';
 
 // Profiles of a sale leave from a BRANCH (user, 16/12/2026,
-// docs/ventas-por-sucursal.md): every active warehouse and store of the
+// docs/bitacora.md#ordenes-y-reservas): every active warehouse and store of the
 // branch, never its accessories warehouse. An order and its dispatches keep
 // one «main» location of the branch (`inventoryLocationId`, as before); the
 // stock, who prepares and who sees a dispatch are taken from the whole scope

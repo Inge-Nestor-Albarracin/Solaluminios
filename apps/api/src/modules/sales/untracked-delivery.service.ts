@@ -15,14 +15,14 @@ const DELIVERY_HOURS = 24;
 // confirmed, a warehouse user of its location (in turn) gets a task listing
 // them; marking it delivered records who and when, and completes the order
 // if nothing else is pending. No stock moves: that material was never in the
-// inventory. «Retal» (docs/ventas-por-medida.md) uses the same delivery:
+// inventory. «Retal» (docs/bitacora.md#venta-por-medida) uses the same delivery:
 // pieces found loose, never in the stock.
 @Injectable()
 export class UntrackedDeliveryService {
   constructor(private readonly prisma: PrismaService) {}
 
   // Active WAREHOUSE user of the location's branch (any of its warehouses
-  // and stores, docs/ventas-por-sucursal.md), in turn after the last
+  // and stores, docs/bitacora.md#ordenes-y-reservas), in turn after the last
   // delivery task there. Without one: any active WAREHOUSE user in turn, then the
   // oldest active administrator, so the delivery is never lost.
   private async assignee(tx: Tx, inventoryLocationId: string): Promise<{ id: string; note: string | null }> {

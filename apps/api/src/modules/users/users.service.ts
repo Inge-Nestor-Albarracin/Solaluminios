@@ -17,7 +17,7 @@ const SAFE_SELECT = {
 } as const;
 
 // A limited administrator (ADMIN without costAccess) manages every account
-// except the administrators' (docs/administrador-limitado.md).
+// except the administrators' (docs/bitacora.md#administrador-limitado).
 const ADMIN_ACCOUNTS_MESSAGE = 'Solo un administrador con acceso a costos gestiona las cuentas de administrador';
 
 type Client = Prisma.TransactionClient | PrismaService;

@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { cellValue } from '../packing-lists/packing-list-excel.js';
 
-// Purchase lines from an Excel (docs/compras-excel.md). The administrator
+// Purchase lines from an Excel (docs/bitacora.md#compras-y-precios-de-venta). The administrator
 // downloads the template, fills one row per reference and color as on the
 // supplier's invoice and uploads it. Reading never saves anything: the rows
 // come back with what was recognised and the problems found, each with a
@@ -48,7 +48,7 @@ export interface ImportRow {
   grossAmount: string | null;
   discountPercent: string | null;
   taxRatePercent: string | null;
-  // Cost Excel of a container (docs/compra-contenedor.md): public price with
+  // Cost Excel of a container (docs/bitacora.md#compra-de-contenedor): public price with
   // sales VAT rounded to the peso, and the price used today («ACTUAL»).
   publicPrice: string | null;
   currentPrice: string | null;

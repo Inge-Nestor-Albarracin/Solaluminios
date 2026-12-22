@@ -3,7 +3,7 @@
 ## En un equipo nuevo
 
 1. Instala Git, Node 24, pnpm 11.4.0, PostgreSQL 18, VS Code y la app de
-   Claude. El detalle está en `docs/project-context.md`, sección 10.
+   Claude. El detalle está en `docs/bitacora.md`, «Entornos y comandos».
 2. Clona el repositorio en una ruta corta, por ejemplo `C:\dev\Aduvidrios`.
 3. Copia los `.env` de `apps/api` desde el respaldo (no están en Git).
 4. Desde la raíz, ejecuta `pnpm install --frozen-lockfile`.
@@ -31,8 +31,7 @@ Copia este mensaje en Claude Code:
 
 ```text
 Retoma el proyecto Solaluminios.
-Lee CLAUDE.md, AGENTS.md, docs/project-context.md, docs/next-task.md
-y el final de docs/development-status.md.
+Lee CLAUDE.md, AGENTS.md y docs/bitacora.md.
 
 Revisa git status, que existan los .env de apps/api (sin mostrar su
 contenido), que la base local responda y que las migraciones estén al
@@ -45,7 +44,7 @@ No cambies código todavía: después te digo la tarea.
 ## Trabajo diario
 
 - Una tarea concreta por turno y una sola IA editora en la carpeta.
-- Al terminar cada tarea, actualizar `docs/development-status.md`.
+- Al terminar cada tarea, actualizar `docs/bitacora.md`.
 - **Git:** revisar `git status` y `git diff` y guardar puntos de avance
   después de verificar. No incluir `.env`, secretos, `node_modules` ni `dist`.
   Los documentos se versionan porque no contienen credenciales.

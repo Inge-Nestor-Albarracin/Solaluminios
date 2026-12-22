@@ -3,7 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Accessories role (docs/accesorios-fase-1.md): created before its screens.
+// Accessories role (docs/bitacora.md#canastas-de-accesorios): created before its screens.
 // Like BILLING it only reaches routes that name it: today its own tasks and
 // push notifications; never profiles, inventory, sales, costs nor users.
 describe('Accessories role (e2e)', () => {
@@ -46,7 +46,7 @@ describe('Accessories role (e2e)', () => {
     const changed = (await http().patch(`/users/${U.SALES}/role`).set(as('ADMIN')).send({ role: 'ACCESSORIES' }).expect(200)).body as { role: string };
     expect(changed.role).toBe('ACCESSORIES');
     // The role applies from the next request: no more profile inventory for
-    // that user (Accesorios sells accessories only, docs/accesorios-venta.md).
+    // that user (Accesorios sells accessories only, docs/bitacora.md#venta-de-accesorios).
     await http().get('/inventory/bundles').set(as('SALES')).expect(403);
     await http().patch(`/users/${U.SALES}/role`).set(as('ADMIN')).send({ role: 'SALES' }).expect(200);
     await http().get('/quotes').set(as('SALES')).expect(200);
@@ -77,7 +77,7 @@ describe('Accessories role (e2e)', () => {
     await http().post('/inventory/bundles').set(as('ACCESSORIES')).send({}).expect(403);
     await http().post('/inventory/bundles/lookup').set(as('ACCESSORIES')).send({ epcs: ['E2E'] }).expect(403);
     await http().post('/users').set(as('ACCESSORIES')).send({}).expect(403);
-    // Its counter sales (docs/accesorios-venta.md): catalog, customers, its own
+    // Its counter sales (docs/bitacora.md#venta-de-accesorios): catalog, customers, its own
     // quotes, orders and dispatches.
     for (const path of ['/catalog/references', '/catalog/families', '/catalog/finishes', '/locations/inventory-locations', '/suppliers', '/quotes', '/sales-orders', '/dispatches']) {
       const response = await http().get(path).set(as('ACCESSORIES'));

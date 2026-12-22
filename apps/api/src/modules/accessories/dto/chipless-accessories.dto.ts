@@ -3,7 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsNotEmpty, IsOptional, IsS
 import { DECIMAL_PATTERN } from '../../../shared/money.js';
 import { MAX_ACCESSORY_ROWS } from '../chipless-accessories.js';
 
-// One reviewed row of the accessories without chip (docs/accesorios-sin-chip.md).
+// One reviewed row of the accessories without chip (docs/bitacora.md#accesorios-sin-chip).
 export class ChiplessAccessoryRowDto {
   @IsString()
   @IsNotEmpty()

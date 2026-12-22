@@ -6,7 +6,7 @@ import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Accessories, deliveries 2 and 3 (docs/accesorios-venta.md), first part:
+// Accessories, deliveries 2 and 3 (docs/bitacora.md#venta-de-accesorios), first part:
 // the «Ventas y accesorios» seller and the accessory purchases registered
 // with their values by Accesorios, whose units enter the baskets and whose
 // sale prices the owner sets (SALE_PRICE_PENDING task).

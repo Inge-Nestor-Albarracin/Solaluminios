@@ -79,7 +79,7 @@ export class RegisterBundleDto {
   rackId?: string;
 
   // The aisle: the screens send it instead of the rack (racks are hidden);
-  // the bundle goes to the aisle's rack (docs/pasillos-sin-burros.md).
+  // the bundle goes to the aisle's rack (docs/bitacora.md#pasillos-y-almacen).
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || undefined : value,
   )
@@ -142,7 +142,7 @@ export class RegisterBundleDto {
   supplierId?: string;
 
   // Material already loaded WITHOUT chip in this warehouse (docs/
-  // inventario-sin-chip.md): the same profiles leave the stock without chip.
+  // bitacora.md#inventario-sin-chip): the same profiles leave the stock without chip.
   @IsOptional()
   @IsBoolean()
   fromChipless?: boolean;

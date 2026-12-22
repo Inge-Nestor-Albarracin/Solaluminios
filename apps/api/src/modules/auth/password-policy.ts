@@ -1,4 +1,4 @@
-// Login names and passwords (docs/usuarios-y-contrasenas.md).
+// Login names and passwords (docs/bitacora.md#usuarios-y-contrasenas).
 //
 // - User name: «pedro.alvarez». Lowercase letters and digits separated by
 //   single dots, dashes or underscores, 3 to 50 characters (also a CHECK).

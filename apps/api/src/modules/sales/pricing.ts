@@ -21,7 +21,7 @@ export const SELLER_GLOBAL_DISCOUNT_LIMIT = new Decimal(3);
 // manual price, which an administrator authorises together with its discount.
 export const SELLER_LINE_DISCOUNT_LIMIT = new Decimal(3);
 
-// Every profile is 6 m long (docs/ventas-por-medida.md). A line may sell
+// Every profile is 6 m long (docs/bitacora.md#venta-por-medida). A line may sell
 // shorter pieces: each piece costs the whole profile's price in proportion
 // to its length, rounded to cents. null/undefined = the whole profile.
 export const PROFILE_LENGTH_M = new Decimal(6);

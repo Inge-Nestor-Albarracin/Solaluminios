@@ -10,7 +10,7 @@ import { UploadPackingListDto } from './upload-packing-list.dto.js';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 // Packing lists of containers: upload the Excel, then compare it with the
-// chips registered (docs/packing-list.md). Warehouse and administrator.
+// chips registered (docs/bitacora.md#packing-list). Warehouse and administrator.
 @Controller('packing-lists')
 @Roles('ADMIN', 'WAREHOUSE')
 export class PackingListsController {

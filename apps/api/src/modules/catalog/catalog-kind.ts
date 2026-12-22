@@ -1,5 +1,5 @@
 // Accessory families (ProductFamily.kind = ACCESSORY) live in the accessories
-// warehouse (docs/accesorios-fase-1.md, docs/accesorios-venta.md): baskets,
+// warehouse (docs/bitacora.md#canastas-de-accesorios, docs/bitacora.md#venta-de-accesorios): baskets,
 // purchases registered by Accesorios and sales. The profile flows (bundles,
 // lots, the administrator's purchases, inbound, material requests) refuse them.
 

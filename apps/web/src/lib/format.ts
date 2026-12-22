@@ -79,7 +79,7 @@ export function finishLabel(finish: { code: string; description: string | null }
   return finish.description ? `${finish.code} — ${finish.description}` : finish.code
 }
 
-// «Por ubicar» (docs/pasillo-por-ubicar.md): aisle 0 with its only rack 0 in
+// «Por ubicar» (docs/bitacora.md#pasillos-y-almacen): aisle 0 with its only rack 0 in
 // every warehouse, for bundles whose place is not known yet.
 export const UNLOCATED = 0
 

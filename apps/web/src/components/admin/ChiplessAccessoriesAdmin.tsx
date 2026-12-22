@@ -8,7 +8,7 @@ import { useSession } from '../../session/session-context'
 import { DownloadButton } from '../DownloadPdfButton'
 import { Field, Notice } from '../ui'
 
-// Accessories without chip (docs/accesorios-sin-chip.md), temporary: until
+// Accessories without chip (docs/bitacora.md#accesorios-sin-chip), temporary: until
 // the baskets exist, one Excel gives each accessory its cost and its sale
 // price (in the chosen colours; the most expensive stays enabled) and loads
 // the units as stock without chip in the accessories warehouse.

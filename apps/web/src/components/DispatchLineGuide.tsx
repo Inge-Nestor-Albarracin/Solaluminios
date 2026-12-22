@@ -10,7 +10,7 @@ import { Notice } from './ui'
 // as a checklist with the place of each thing (user, 16/12/2026: «hazlo
 // mucho más claro»). In the order the system assigned it: loose profiles
 // with chip, bundles with chip (read with the gun, or open one) and, last,
-// stock WITHOUT chip (docs/inventario-sin-chip.md), counted by hand.
+// stock WITHOUT chip (docs/bitacora.md#inventario-sin-chip), counted by hand.
 
 const plural = (count: number, one: string, many: string) => `${count.toLocaleString('es-CO')} ${count === 1 ? one : many}`
 

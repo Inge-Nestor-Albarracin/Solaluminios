@@ -4,7 +4,7 @@ import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Limited administrator (docs/administrador-limitado.md): an ADMIN without
+// Limited administrator (docs/bitacora.md#administrador-limitado): an ADMIN without
 // costAccess does everything operational but neither sees purchase values nor
 // the enabled sale prices with their margins, does not authorise manual
 // prices (it asks, like a seller) and does not manage administrator accounts.

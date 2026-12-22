@@ -2,7 +2,7 @@ import { useSession } from '../session/session-context'
 import { useLoad } from './useLoad'
 
 // Branch of the user's default location (not an accessories warehouse):
-// sales confirm orders by branch (docs/ventas-por-sucursal.md) and the
+// sales confirm orders by branch (docs/bitacora.md#ordenes-y-reservas) and the
 // seller's own branch is the default.
 export function useMyBranch(): { id: string; name: string } | null {
   const { user } = useSession()

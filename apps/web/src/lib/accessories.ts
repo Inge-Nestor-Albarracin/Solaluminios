@@ -1,4 +1,4 @@
-// Accessories warehouse (docs/accesorios-fase-1.md): baskets with one chip,
+// Accessories warehouse (docs/bitacora.md#canastas-de-accesorios): baskets with one chip,
 // entries (IA-…) and exits without a sale (SS-…).
 
 export interface AccessoryReference {

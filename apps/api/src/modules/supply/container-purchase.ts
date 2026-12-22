@@ -4,7 +4,7 @@ import { nextNumber, type Tx } from '../../shared/db.js';
 import { Decimal, HUNDRED, money } from '../../shared/money.js';
 import { parseSerialEpc } from '../inventory/epc-serial.js';
 
-// Container purchase from its cost Excel (docs/compra-contenedor.md).
+// Container purchase from its cost Excel (docs/bitacora.md#compra-de-contenedor).
 //
 // - The purchase is tied to the packing list of the container and to the
 //   chip fortnights of its bundles (e.g. 2.ª de noviembre y 1.ª de diciembre).
@@ -44,7 +44,7 @@ export const markupOf = (price: Decimal, cost: Decimal) => price.dividedBy(cost)
 export const MAX_MARKUP_PERCENT = new Decimal('99999.9999');
 
 // Why a cost and a public price (with VAT) cannot become a sale price, or
-// null (docs/accesorios-sin-chip.md).
+// null (docs/bitacora.md#accesorios-sin-chip).
 export function priceProblem(publicPrice: Decimal, cost: Decimal): string | null {
   const price = priceWithoutTax(publicPrice);
   if (!cost.greaterThan(0)) return 'El valor bruto (costo) debe ser mayor que 0';
@@ -235,7 +235,7 @@ export async function createContainerSalePrice(
   line: { id: string; lineNo: number; referenceId: string; finishId: string; unitCostCop: Decimal | null; publicPrice: Decimal | null },
   userId: string,
   now = new Date(),
-  // Accessories without chip (docs/accesorios-sin-chip.md) use the same rule
+  // Accessories without chip (docs/bitacora.md#accesorios-sin-chip) use the same rule
   // with the origin of their supplier.
   options: { origin?: MaterialOrigin; source?: string } = {},
 ) {

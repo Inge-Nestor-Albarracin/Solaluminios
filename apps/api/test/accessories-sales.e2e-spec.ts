@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// Accessories, deliveries 2 and 3 (docs/accesorios-venta.md), second part:
+// Accessories, deliveries 2 and 3 (docs/bitacora.md#venta-de-accesorios), second part:
 // counter sales by Accesorios with the customer «Mostrador», and sales of
 // profiles and accessories together, reserved all or nothing in two places
 // and dispatched apart (profiles → warehouse, accessories → Accesorios).

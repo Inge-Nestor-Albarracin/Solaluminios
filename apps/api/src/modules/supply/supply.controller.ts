@@ -200,7 +200,7 @@ export class SupplyController {
     return this.purchases.list(query);
   }
 
-  // Purchase from Excel (docs/compras-excel.md): the template to fill…
+  // Purchase from Excel (docs/bitacora.md#compras-y-precios-de-venta): the template to fill…
   @Roles('ADMIN')
   @CostAccess()
   @Get('purchases/import/template')

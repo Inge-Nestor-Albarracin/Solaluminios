@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { cellValue } from '../packing-lists/packing-list-excel.js';
 import { readNumber, type Cell } from '../supply/purchase-import.js';
 
-// Stock without a chip (docs/inventario-sin-chip.md): the Excel of what there
+// Stock without a chip (docs/bitacora.md#inventario-sin-chip): the Excel of what there
 // is in a warehouse, by reference, color, origin and aisle. Reading it saves
 // nothing; the rows are reviewed and corrected before saving.
 

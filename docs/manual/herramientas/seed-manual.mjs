@@ -3,7 +3,7 @@
 // It does not depend on any other database: it creates the six real finishes,
 // the "7 de agosto" store and a demo "Bodega 116" if they are missing.
 //
-// Before: create the database, migrate and import the catalog (see README.md).
+// Before: create the database, migrate and import the catalog (see docs/bitacora.md#manuales).
 //   node seed-manual.mjs base   -> finishes, locations, users, suppliers, customers (Prisma)
 //   node seed-manual.mjs http   -> settings, purchases + sale prices (ADMIN) and bundles (WAREHOUSE)
 //                                  through the API at :3101 running on that database

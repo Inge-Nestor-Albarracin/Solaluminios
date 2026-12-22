@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 
-// Reads the packing list Excel of a container (docs/packing-list.md). The
+// Reads the packing list Excel of a container (docs/bitacora.md#packing-list). The
 // sheet has a title row with REF, DESCRIPCIÓN (the color), CANT TOTAL and one
 // or more PAQ*UNID columns; each PAQ*UNID cell says «bundles*profiles»
 // (16*6 = 16 bundles of 6 profiles). Columns are found by their titles, not

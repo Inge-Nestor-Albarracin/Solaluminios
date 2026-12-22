@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { createE2eApp, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// «Anular registro» (docs/anular-registro.md): bundles registered by mistake
+// «Anular registro» (docs/bitacora.md#anular-registro): bundles registered by mistake
 // are deleted with their registration, all or none, and audited.
 describe('Annul a mistaken registration (e2e)', () => {
   const S = uniqueSuffix();

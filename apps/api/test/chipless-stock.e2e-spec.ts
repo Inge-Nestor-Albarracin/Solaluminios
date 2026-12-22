@@ -7,7 +7,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { ledgerProblems } from './support/concurrency.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Stock without a chip (docs/inventario-sin-chip.md), replacing «venta sin
+// Stock without a chip (docs/bitacora.md#inventario-sin-chip), replacing «venta sin
 // inventario»: loaded from Excel as opened bundles SC-…, sold with inventory
 // AFTER the bundles with a chip, prepared by quantity, and passed to a chip
 // bundle when it is registered «from the stock without chip».

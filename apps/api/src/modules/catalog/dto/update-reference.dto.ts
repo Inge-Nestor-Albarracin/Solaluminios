@@ -38,7 +38,7 @@ export class UpdateReferenceDto {
   stockTracked?: boolean;
 
   // Sold by metres (pieces shorter than the 6 m profile); false: whole
-  // profiles only, as S369 and S351 (docs/ventas-por-medida.md).
+  // profiles only, as S369 and S351 (docs/bitacora.md#venta-por-medida).
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   soldByLength?: boolean;

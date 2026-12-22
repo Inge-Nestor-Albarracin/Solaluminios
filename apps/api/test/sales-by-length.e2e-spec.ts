@@ -6,7 +6,7 @@ import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Sales by length (docs/ventas-por-medida.md, part 1): every profile is 6 m;
+// Sales by length (docs/bitacora.md#venta-por-medida, part 1): every profile is 6 m;
 // a line may sell shorter pieces, charged in proportion (price × length ÷ 6),
 // at least 3 m in Detal and 1 m in Ventanería; some references (S369, S351)
 // are sold whole only. Each piece still reserves a whole profile.

@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { createE2eApp, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// Prices of the stock without chip (docs/precios-sin-chip.md): the container
+// Prices of the stock without chip (docs/bitacora.md#inventario-sin-chip): the container
 // cost Excel loaded without a packing list. Confirming it gives its cost to
 // the China lots without chip of its references and colours, creates the
 // sale prices keeping the most expensive enabled, and stock without chip

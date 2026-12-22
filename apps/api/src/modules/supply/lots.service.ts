@@ -118,7 +118,7 @@ export class LotsService {
       ...(query.finishId ? { finishId: query.finishId } : {}),
       ...(query.origin ? { origin: query.origin } : {}),
       // Pending: a lot left empty (its bundles moved to a container lot, docs/
-      // compra-contenedor.md) has nothing left to cost.
+      // bitacora.md#compra-de-contenedor) has nothing left to cost.
       ...(query.costPending === 'true'
         ? { unitCost: null, OR: [{ bundles: { some: {} } }, { preRegistrations: { some: {} } }] }
         : query.costPending === 'false'

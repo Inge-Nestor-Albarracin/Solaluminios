@@ -22,7 +22,7 @@ const label = (entry: CatalogOption) => `${entry.code}${entry.description ? ` ·
 // Why the profiles of a bundle without chip are loose (OPENING movement).
 export const CHIPLESS_OPENING_REASON = 'Inventario sin chip: se prepara por cantidad, sin leer chip';
 
-// Stock without a chip (docs/inventario-sin-chip.md): an Excel of what there
+// Stock without a chip (docs/bitacora.md#inventario-sin-chip): an Excel of what there
 // is in a warehouse is reviewed and saved as bundles WITHOUT chip (internal
 // code SC-000001, always opened). They are sold after the bundles with a
 // chip, prepared by quantity, and pass to a chip bundle when it is
@@ -213,7 +213,7 @@ export class ChiplessService {
             const provenance = await this.lots.resolveEntryProvenance(tx, row.origin as MaterialOrigin, row.origin === 'NATIONAL' ? dto.nationalSupplierId : undefined);
             const lot = await this.lots.findOrCreateEntryLot(tx, { entryKey: `chipless:${dto.operationKey}`, ...provenance, referenceId: row.referenceId, finishId: row.finishId }, user.id);
             // Prices already loaded for its material give it its cost
-            // (docs/precios-sin-chip.md).
+            // (docs/bitacora.md#inventario-sin-chip).
             await assignChiplessCostOnLoad(tx, lot.id, user.id);
             const bundle = await tx.bundle.create({
               data: {

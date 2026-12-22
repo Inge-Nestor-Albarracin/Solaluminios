@@ -233,7 +233,7 @@ export class ReadersService {
   }
 
   // Active readers of the dispatch's branch (any of its warehouses and
-  // stores, docs/ventas-por-sucursal.md), for the dispatch screen. Same rule
+  // stores, docs/bitacora.md#ordenes-y-reservas), for the dispatch screen. Same rule
   // as opening a session; another branch reads as not found.
   async forDispatch(dispatchId: string, user: SafeUser) {
     const dispatch = await this.prisma.dispatch.findUnique({ where: { id: dispatchId }, select: { inventoryLocationId: true } });

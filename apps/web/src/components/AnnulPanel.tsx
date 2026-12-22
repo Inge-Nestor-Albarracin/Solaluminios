@@ -17,7 +17,7 @@ interface Problem {
   message: string
 }
 
-// «Anular registro» (docs/anular-registro.md), administrator only: bundles
+// «Anular registro» (docs/bitacora.md#anular-registro), administrator only: bundles
 // registered by mistake (chips read from a pocket) are deleted with their
 // registration, all or none, and their chips are free again. Only a bundle
 // with nothing but its registration is annulled; the API says why not.

@@ -98,7 +98,7 @@ export class DispatchService {
       };
     }
     // Warehouse staff of any warehouse or store of the dispatch's branch
-    // (docs/ventas-por-sucursal.md).
+    // (docs/bitacora.md#ordenes-y-reservas).
     if (user.role === 'WAREHOUSE') {
       return {
         OR: [
@@ -152,7 +152,7 @@ export class DispatchService {
   // Profiles: warehouse staff of any warehouse or store of the branch.
   // Accessories warehouse:
   // Accesorios of that warehouse and the «Ventas y accesorios» sellers; with
-  // nobody, the oldest active administrator (docs/accesorios-venta.md).
+  // nobody, the oldest active administrator (docs/bitacora.md#venta-de-accesorios).
   // For the dispatch form: a location, or a branch (its profile staff).
   async eligibleAssigneesFor(query: { inventoryLocationId?: string; branchId?: string }) {
     if (query.inventoryLocationId) return this.eligibleAssignees(query.inventoryLocationId);
@@ -511,7 +511,7 @@ export class DispatchService {
             offcut: line.offcutPieces,
             decided: line.offcutPieces !== null,
           },
-          // Loose profiles without inventory (docs/sueltos-sin-inventariar.md).
+          // Loose profiles without inventory (docs/bitacora.md#sueltos-sin-inventariar).
           untracked: { asked, quantity: line.untrackedLoose },
           prepared,
           pending: stockNeeded(line) - prepared,
@@ -524,7 +524,7 @@ export class DispatchService {
             missing: Math.max(0, stockNeeded(line) - looseAssigned - closedPicked),
             places,
             // Where each assigned loose profile is, and whether it never had a
-            // chip (docs/inventario-sin-chip.md): what the worker goes to take.
+            // chip (docs/bitacora.md#inventario-sin-chip): what the worker goes to take.
             items: [...new Set(looseReserved.map((r) => r.bundle.id))].map((bundleId) => {
               const bundle = looseReserved.find((r) => r.bundle.id === bundleId)!.bundle;
               const assigned = looseReserved.filter((r) => r.bundle.id === bundleId).reduce((total, r) => total + r.quantity, 0);
@@ -866,7 +866,7 @@ export class DispatchService {
   // picked profiles; the remainder uses LOOSE profiles first (the line's own,
   // then free loose profiles of the location), then closed bundles (the
   // line's own, then free ones FIFO) and only then stock WITHOUT a chip
-  // (docs/inventario-sin-chip.md: what has a chip is sold first). Every involved bundle is locked in
+  // (docs/bitacora.md#inventario-sin-chip: what has a chip is sold first). Every involved bundle is locked in
   // one statement, in id order, before anything is read, and the swap happens
   // in the caller's transaction: reserved material is never free for another
   // order in between, and no profile is reserved twice (locks + deferred
@@ -957,7 +957,7 @@ export class DispatchService {
 
   // Applies the loose-first rule to every line of an OPEN dispatch (e.g. after
   // a bundle was opened, or when the dispatch is shown to its executor).
-  // Loose profiles WITHOUT inventory (docs/sueltos-sin-inventariar.md,
+  // Loose profiles WITHOUT inventory (docs/bitacora.md#sueltos-sin-inventariar,
   // user, 17/12/2026): the store's loose profiles from before the system were
   // never counted. Before taking stock, the warehouse says how many it took
   // for this line: they are delivered but never add to or subtract from the

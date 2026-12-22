@@ -68,7 +68,7 @@ interface LineDraft {
   supplierId: string
   quantity: string
   // Length of each piece in metres; '' = whole 6 m profiles (the default:
-  // sellers type nothing; docs/ventas-por-medida.md).
+  // sellers type nothing; docs/bitacora.md#venta-por-medida).
   lengthMeters: string
   discountPercent: string
   taxRatePercent: string
@@ -101,7 +101,7 @@ const decimal = (value: string) => value.trim().replace(',', '.')
 const typedPesos = (cents: number) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2).replace('.', ','))
 const DECIMAL = /^\d{1,12}(\.\d{1,6})?$/
 
-// Pieces shorter than the 6 m profile (docs/ventas-por-medida.md): '' or 6 =
+// Pieces shorter than the 6 m profile (docs/bitacora.md#venta-por-medida): '' or 6 =
 // whole profiles (null); undefined = not a valid length (0,01 to 6 m, up to
 // centimetres). Same rules as the API.
 const LENGTH = /^\d(\.\d{1,2})?$/
@@ -588,7 +588,7 @@ function LineEditor({
   saleType: SaleType
   suppliers: Supplier[]
   // The seller's branch (where an order is normally reserved, in all its
-  // warehouses and stores; docs/ventas-por-sucursal.md), if any.
+  // warehouses and stores; docs/bitacora.md#ordenes-y-reservas), if any.
   myBranch: { id: string; name: string } | null
   // Price used by the line (manual or enabled) and the enabled one.
   unitPrice: string | null
@@ -652,7 +652,7 @@ function LineEditor({
   // Kept from a saved quote (the API still accepts it); not chosen by sales.
   const requiredSupplier = line.supplierId ? suppliers.find((s) => s.id === line.supplierId)?.name ?? 'proveedor exigido' : null
   const vatPercent = Number(decimal(line.taxRatePercent))
-  // Shorter pieces (docs/ventas-por-medida.md): profiles of a reference sold
+  // Shorter pieces (docs/bitacora.md#venta-por-medida): profiles of a reference sold
   // by metres; the price shown is that of each piece.
   const byLength = !accessory && priceData?.soldByLength !== false
   // Retal: pieces found loose; no stock is shown nor reserved.

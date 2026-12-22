@@ -7,7 +7,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// Packing list of a container (docs/packing-list.md): the Excel is uploaded
+// Packing list of a container (docs/bitacora.md#packing-list): the Excel is uploaded
 // with the arrival fortnight printed on its chips, and compared with the
 // registered bundles whose chip carries that fortnight. It never moves stock.
 interface Group {

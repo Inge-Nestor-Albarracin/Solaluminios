@@ -13,7 +13,7 @@ import { InventoryService } from './inventory.service.js';
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 // A batch of serialized chips read with the handheld, placed in one aisle
-// (docs/registro-masivo-serializado.md). Each chip says what the bundle is,
+// (docs/bitacora.md#chips-serializados). Each chip says what the bundle is,
 // so nothing is typed: the server decodes every chip again (never trusts the
 // screen) and registers the complete ones together (all or nothing among
 // them) with the existing batch registration. Chips already registered are

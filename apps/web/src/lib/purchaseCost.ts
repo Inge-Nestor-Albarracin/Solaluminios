@@ -17,7 +17,7 @@ export interface PurchaseLineValues {
   taxRatePercent: string
 }
 
-// Container purchase (docs/compra-contenedor.md): the public price comes
+// Container purchase (docs/bitacora.md#compra-de-contenedor): the public price comes
 // with sales VAT (19 %) in whole pesos; the sale price is kept without VAT.
 export const SALE_VAT_PERCENT = 19
 export const publicPriceWithoutTax = (publicPrice: number) => Math.round((publicPrice * 100) / (1 + SALE_VAT_PERCENT / 100)) / 100

@@ -30,7 +30,7 @@ export interface AvailabilityGroup extends StockTotals {
   origin: MaterialOrigin | 'UNKNOWN';
   supplier: { id: string; code: string; name: string } | null;
   // Each location with its branch: a profile order takes stock from the
-  // whole branch (docs/ventas-por-sucursal.md).
+  // whole branch (docs/bitacora.md#ordenes-y-reservas).
   locations: (StockTotals & { id: string; name: string; type: InventoryLocationType; branch: { id: string; name: string } })[];
 }
 

@@ -186,7 +186,7 @@ No se crearon proveedores reales. Los de prueba solo existieron en la base
 7. **Precios de venta**: elige la compra confirmada y su renglón, escribe la
    ganancia sobre el costo y habilítalo. Cada precio queda ligado a su línea
    de compra; ventas recibe solo el precio habilitado de cada referencia,
-   acabado y origen. Detalle: `docs/refinamiento-registro-precios.md`.
+   acabado y origen. Detalle: `docs/bitacora.md#compras-y-precios-de-venta`.
 
 ## 7. Guía: cotización → orden → despacho → tarea → salida
 

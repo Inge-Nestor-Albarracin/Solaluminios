@@ -8,10 +8,10 @@ export const SETTING_KEYS = {
   chinaSupplierId: 'china.supplierId',
   dispatchSupervisorId: 'dispatch.supervisorUserId',
   // 'off' stops asking for loose profiles without inventory in dispatches
-  // (docs/sueltos-sin-inventariar.md); absent = on.
+  // (docs/bitacora.md#sueltos-sin-inventariar); absent = on.
   askUntrackedLoose: 'dispatch.askUntrackedLoose',
   // Who reviews the bundles a material request found incomplete
-  // (docs/solicitudes-a-bodega.md).
+  // (docs/bitacora.md#solicitud-de-materiales).
   incompleteReviewerId: 'materialRequest.incompleteReviewerId',
 } as const;
 

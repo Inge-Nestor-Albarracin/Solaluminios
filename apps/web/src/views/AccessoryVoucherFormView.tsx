@@ -49,7 +49,7 @@ const todayBogota = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/
 
 // An entry is an accessory purchase: the supplier's invoice with its values,
 // whose units go into the baskets; the owner gets a task to set the sale
-// prices (docs/accesorios-venta.md). An exit leaves without a sale. Every
+// prices (docs/bitacora.md#venta-de-accesorios). An exit leaves without a sale. Every
 // basket changes or none does.
 export function AccessoryVoucherFormView({ kind, navigate }: { kind: VoucherKind; navigate: Navigate }) {
   const { request } = useSession()

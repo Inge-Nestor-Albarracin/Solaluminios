@@ -5,7 +5,7 @@ import { useLoad } from '../../lib/useLoad'
 import { useSession } from '../../session/session-context'
 import { Field, Notice } from '../ui'
 
-// Loose profiles without inventory (docs/sueltos-sin-inventariar.md, user,
+// Loose profiles without inventory (docs/bitacora.md#sueltos-sin-inventariar, user,
 // 17/12/2026): the store's loose profiles from before the system were never
 // counted. Dispatches ask the warehouse how many it took before taking
 // stock; they never add to or subtract from the inventory. Here the

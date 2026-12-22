@@ -195,7 +195,7 @@ export class ReturnsService {
   // already came back into each from received returns.
   // `here`: the bundle is in the return's location or in another warehouse
   // or store of its branch (profiles leave from the whole branch,
-  // docs/ventas-por-sucursal.md); the profiles go back into it, where it is.
+  // docs/bitacora.md#ordenes-y-reservas); the profiles go back into it, where it is.
   private async sources(client: Tx | PrismaService, orderLineIds: string[], locationId: string) {
     const scope = new Set(await profileScope(client, locationId));
     const picks = await client.dispatchPick.findMany({
@@ -770,7 +770,7 @@ export class ReturnsService {
         if (loose === 0 || !line.salesOrderLine.stockTracked || line.salesOrderLine.lengthMeters !== null) continue;
         // What left as loose profiles without inventory comes back first as
         // such: received and credited, never into the inventory
-        // (docs/sueltos-sin-inventariar.md).
+        // (docs/bitacora.md#sueltos-sin-inventariar).
         const toStock = loose - Math.min(loose, untrackedLeft.get(line.salesOrderLineId) ?? 0);
         if (toStock === 0) continue;
         const candidates = [...(sources.get(line.salesOrderLineId)?.values() ?? [])].filter((s) => s.here);

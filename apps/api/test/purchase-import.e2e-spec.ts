@@ -5,7 +5,7 @@ import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Purchase from Excel (docs/compras-excel.md): the template, the reading of a
+// Purchase from Excel (docs/bitacora.md#compras-y-precios-de-venta): the template, the reading of a
 // filled file with suggested fixes (it saves nothing) and a draft of many
 // lines saved through the usual endpoint. Owner only (ADMIN with costAccess).
 interface Issue {

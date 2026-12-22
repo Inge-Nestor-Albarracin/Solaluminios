@@ -8,7 +8,7 @@ import { SaveChiplessAccessoriesDto } from './dto/chipless-accessories.dto.js';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
-// Accessories without chip (docs/accesorios-sin-chip.md): costs and prices,
+// Accessories without chip (docs/bitacora.md#accesorios-sin-chip): costs and prices,
 // so the owner only (ADMIN with access to costs). Temporary module.
 @Controller('accessories/chipless')
 @Roles('ADMIN')

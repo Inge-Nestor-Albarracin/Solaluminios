@@ -11,7 +11,7 @@ import {
   VoucherQueryDto,
 } from './dto/accessories.dto.js';
 
-// Accessories warehouse (docs/accesorios-fase-1.md): baskets, their history
+// Accessories warehouse (docs/bitacora.md#canastas-de-accesorios): baskets, their history
 // and the entry / no-sale exit vouchers. Only the accessories role and the
 // administrator; the responsible user always comes from the session.
 @Controller('accessories')
@@ -49,7 +49,7 @@ export class AccessoriesController {
   }
 
   // Accessory purchase with its values: units into the baskets, and a
-  // pending-price task for the owner (docs/accesorios-venta.md).
+  // pending-price task for the owner (docs/bitacora.md#venta-de-accesorios).
   @Roles('ADMIN', 'ACCESSORIES')
   @Post('purchases')
   createPurchase(@Body() dto: CreateAccessoryPurchaseDto, @Req() request: AuthenticatedRequest) {

@@ -331,7 +331,7 @@ describe('Sales returns hardening (e2e)', () => {
     ids.branch = branch.id;
     const loc = await prisma.inventoryLocation.create({ data: { branchId: branch.id, code: `E2E-HD-${S}`, name: 'Bodega devoluciones (endurecimiento)' } });
     // Another BRANCH: warehouse staff of the same branch share its returns
-    // (docs/ventas-por-sucursal.md).
+    // (docs/bitacora.md#ordenes-y-reservas).
     const branch2 = await prisma.branch.create({ data: { code: `E2E-HD2-${S}`, name: 'Otra sucursal (endurecimiento)' } });
     const loc2 = await prisma.inventoryLocation.create({ data: { branchId: branch2.id, code: `E2E-HD2-${S}`, name: 'Otra bodega (endurecimiento)' } });
     const aisle = await prisma.aisle.create({ data: { inventoryLocationId: loc.id, number: 1 } });

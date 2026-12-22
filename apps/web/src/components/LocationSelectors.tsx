@@ -36,7 +36,7 @@ export function LocationSelectors({
   const store = isStore(value)
   // Racks (burros) are chosen only where `racks` is set: elsewhere the aisle
   // is enough and the API places the bundle in the aisle's rack 1
-  // (docs/pasillos-sin-burros.md).
+  // (docs/bitacora.md#pasillos-y-almacen).
   const show = (level: Level) =>
     (level !== 'rack' || withRacks) && LEVELS.indexOf(level) <= LEVELS.indexOf(depth) && !(store && (level === 'aisle' || level === 'rack'))
   const enc = encodeURIComponent

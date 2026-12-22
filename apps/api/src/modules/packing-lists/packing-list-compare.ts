@@ -1,12 +1,12 @@
 import type { PackingPack } from './packing-list-excel.js';
 
-// What the packing list says against what was registered (docs/packing-list.md).
+// What the packing list says against what was registered (docs/bitacora.md#packing-list).
 // Bundles are matched by reference and color, and within them by profiles
 // per bundle (the QTY of the chip), so «16*6 + 1*5» is complete only with 16
 // bundles of 6 and one of 5.
 
 // Color names of the packing list and of the container cost Excel → the chip
-// color code (docs/chips-serializados.md). Compared without dots, spaces,
+// color code (docs/bitacora.md#chips-serializados). Compared without dots, spaces,
 // accents or case: «P.Black» = «pblack». In the cost Excel (user, 16/12/2026):
 // Negro = NP (Negro pintura), Blanco = BP (Blanco pintura), Mate = BM (Blanco
 // mate).

@@ -270,7 +270,7 @@ export function ReferencesAdmin() {
                         </span>
                       </td>
                       {/* Profiles: a sale may take pieces shorter than 6 m
-                          (docs/ventas-por-medida.md) unless sold whole only. */}
+                          (docs/bitacora.md#venta-por-medida) unless sold whole only. */}
                       <td data-label="Venta por metros">
                         {accessory ? (
                           <span className="muted">No aplica</span>

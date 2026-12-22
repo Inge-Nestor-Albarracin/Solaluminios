@@ -75,7 +75,7 @@ export class InventoryController {
   // saved now, 200 when a retry with the same key replays the saved result.
   // A batch of serialized chips read with the handheld, placed in one aisle:
   // the complete ones are registered together; the rest come back with their
-  // reason (docs/registro-masivo-serializado.md). 201 saved now, 200 replay.
+  // reason (docs/bitacora.md#chips-serializados). 201 saved now, 200 replay.
   @Roles('ADMIN', 'WAREHOUSE')
   @Post('bundles/serialized-batch')
   async registerSerialized(
@@ -198,7 +198,7 @@ export class InventoryController {
     );
   }
 
-  // «Anular registro» (docs/anular-registro.md): bundles registered by
+  // «Anular registro» (docs/bitacora.md#anular-registro): bundles registered by
   // mistake are deleted, all or none, with an audit event. ADMIN only.
   @Roles('ADMIN')
   @Post('bundles/annul')

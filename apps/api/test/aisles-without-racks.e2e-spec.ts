@@ -7,7 +7,7 @@ import { uniqueSuffix } from './support/e2e.js';
 import { createE2eApp } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// Racks are no longer chosen (docs/pasillos-sin-burros.md): the screens send
+// Racks are no longer chosen (docs/bitacora.md#pasillos-y-almacen): the screens send
 // the aisle and the bundle goes to the aisle's hidden rack; a new aisle gets
 // its rack 1. Plus the branches and aisles loaded by the data migration.
 describe('Aisles without racks (e2e)', () => {

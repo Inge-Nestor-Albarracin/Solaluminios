@@ -8,7 +8,7 @@ import { SaveChiplessDto } from './dto/chipless.dto.js';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
-// Stock without a chip (docs/inventario-sin-chip.md): template, reading of
+// Stock without a chip (docs/bitacora.md#inventario-sin-chip): template, reading of
 // the filled Excel (saves nothing) and the save of the reviewed rows.
 @Controller('inventory/chipless')
 @Roles('ADMIN', 'WAREHOUSE')

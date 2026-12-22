@@ -7,7 +7,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { ledgerProblems } from './support/concurrency.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// The operative inventory workbook of Solaluminios (docs/inventario-sin-chip.md,
+// The operative inventory workbook of Solaluminios (docs/bitacora.md#inventario-sin-chip,
 // «Excel operativo»): a warehouse reads only BODEGA PRINCIPAL, a store reads
 // ALMACEN IMPORTADO and ALMACEN VITRAL; only REFERENCIA (B) and the cached
 // STOCK (G) of the inventory table count, never the movement table on the

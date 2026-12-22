@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { ledgerProblems } from './support/concurrency.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Sales choose only the BRANCH (user, 16/12/2026, docs/ventas-por-sucursal.md):
+// Sales choose only the BRANCH (user, 16/12/2026, docs/bitacora.md#ordenes-y-reservas):
 // the order reserves in every warehouse and store of the branch (never its
 // accessories warehouse nor another branch), one dispatch covers them all,
 // its guide says where each bundle is, and the warehouse staff of any of

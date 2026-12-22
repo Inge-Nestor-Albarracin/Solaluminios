@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { createE2eApp, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// Container purchase from its cost Excel (docs/compra-contenedor.md): tied to
+// Container purchase from its cost Excel (docs/bitacora.md#compra-de-contenedor): tied to
 // the packing list and the chip fortnights of the container, it costs those
 // bundles when confirmed (and the ones registered later), and creates its
 // sale prices keeping the most expensive one enabled.

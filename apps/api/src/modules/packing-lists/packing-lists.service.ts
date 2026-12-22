@@ -34,7 +34,7 @@ interface Owners {
 }
 
 // Packing lists of containers and their comparison with the registered
-// chips (docs/packing-list.md). Never moves inventory.
+// chips (docs/bitacora.md#packing-list). Never moves inventory.
 @Injectable()
 export class PackingListsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -174,7 +174,7 @@ export class PackingListsService {
   async remove(id: string) {
     const existing = await this.prisma.packingList.findUnique({ where: { id }, select: { id: true, purchase: { select: { documentNumber: true } } } });
     if (!existing) throw new NotFoundException('El packing list no existe');
-    // Its container purchase and lots point to it (docs/compra-contenedor.md).
+    // Its container purchase and lots point to it (docs/bitacora.md#compra-de-contenedor).
     if (existing.purchase) throw new ConflictException(`El packing list tiene su compra de contenedor (${existing.purchase.documentNumber}): no se puede quitar`);
     await this.prisma.packingList.delete({ where: { id } });
     return { removed: true };

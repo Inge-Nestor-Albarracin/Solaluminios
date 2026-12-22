@@ -99,7 +99,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     await user('CHINA2', 'CHINA_OPERATOR', `${S}2`);
 
     // A and B in different branches: a profile order takes stock from its
-    // whole branch (docs/ventas-por-sucursal.md), so B must be another one.
+    // whole branch (docs/bitacora.md#ordenes-y-reservas), so B must be another one.
     const branch = await prisma.branch.create({ data: { code: `E2E-SD-${S}`, name: 'Sucursal ventas' } });
     ids.branch = branch.id;
     ids.branchB = (await prisma.branch.create({ data: { code: `E2E-SDB-${S}`, name: 'Sucursal B' } })).id;

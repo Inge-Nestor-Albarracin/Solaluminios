@@ -8,7 +8,7 @@ import { AuthService } from '../src/modules/auth/auth.service.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
 // Login by user name with the ID number as initial password
-// (docs/usuarios-y-contrasenas.md): the forced change at the first login,
+// (docs/bitacora.md#usuarios-y-contrasenas): the forced change at the first login,
 // password rules, old sessions ending, the administrator's reset, user name
 // changes, e-mails still accepted, generic errors, the per-account lock and
 // the login log. Test users only (unique suffix).

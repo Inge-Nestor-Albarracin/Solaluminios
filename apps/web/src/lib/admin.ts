@@ -11,7 +11,7 @@ export const choiceOf = (user: { role: UserRole; accessoryAccess: boolean }): Ro
 export const roleBody = (choice: RoleChoice) =>
   choice === 'SALES_ACCESSORIES' ? { role: 'SALES' as const, accessoryAccess: true } : { role: choice }
 
-// What each role can do today (same matrix as docs/roles-permissions-idor-audit.md).
+// What each role can do today (same matrix as docs/bitacora.md#seguridad-y-concurrencia).
 export const ROLE_DESCRIPTIONS: Record<RoleChoice, string> = {
   ADMIN: 'Todo lo operativo: catálogo, proveedores, ubicaciones, usuarios (menos administradores), ajustes, excepciones y descuentos. Compras, costos, precios de venta y precios manuales solo con «acceso a costos».',
   WAREHOUSE: 'Registrar y recibir paquetes, salidas y traslados; ejecutar los despachos de su ubicación.',

@@ -35,7 +35,7 @@ const group = <T>(entries: [string, T][]) => {
 // material (accessories are bought here), else its only origin.
 const supplierOrigin = (supplier: Pick<Supplier, 'origins'>): MaterialOrigin => (supplier.origins.includes('NATIONAL') ? 'NATIONAL' : supplier.origins[0]);
 
-// Accessories without a chip (docs/accesorios-sin-chip.md, user, 17/12/2026):
+// Accessories without a chip (docs/bitacora.md#accesorios-sin-chip, user, 17/12/2026):
 // until the baskets exist, one Excel gives each accessory its cost and its
 // sale price (for every colour, the most expensive price stays enabled) and
 // loads the units there are as stock WITHOUT chip in the accessories

@@ -5,7 +5,7 @@ import { aisleLabel } from './format'
 
 // «Bodega · Pasillo 3 · Burro 2», «Bodega · Almacén», or the store
 // itself: a dispatch takes bundles from every warehouse and store of its
-// branch (docs/ventas-por-sucursal.md), so the place always says which.
+// branch (docs/bitacora.md#ordenes-y-reservas), so the place always says which.
 export function placeText(location: string, aisle: number | null, rack: number | null) {
   if (aisle === null) return location
   return `${location} · ${aisleLabel(aisle)}${rack !== null ? ` · Burro ${rack}` : ''}`

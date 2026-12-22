@@ -318,7 +318,7 @@ const slug = (text: string) =>
 // Kind of sale and services of a quote being saved. «Detal» never carries
 // labour: amounts sent with it are refused, not silently dropped, so nothing
 // is charged that the screen does not show.
-// Length of each piece of a line (docs/ventas-por-medida.md): absent or 6 =
+// Length of each piece of a line (docs/bitacora.md#venta-por-medida): absent or 6 =
 // whole profiles (null). Shorter pieces: profiles only, of a reference sold
 // by metres, at least 3 m in Detal and 1 m in Ventanería, to the centimetre.
 // Retal sells pieces only: the length is required and below 6 m.
@@ -458,7 +458,7 @@ export class SalesService {
 
   // The price sales receive for a profile: the purchase price ADMIN
   // enabled. Every profile is sold with inventory (with or without chip,
-  // docs/inventario-sin-chip.md): «venta sin inventario» and its list price
+  // docs/bitacora.md#inventario-sin-chip): «venta sin inventario» and its list price
   // were retired on 16/12/2026; orders converted before keep how they sold.
   async catalogPrice(
     client: Tx | PrismaService,
@@ -2010,7 +2010,7 @@ export class SalesService {
   }
 
   // Reserves the full pending quantity of every line in the chosen branch
-  // (all its warehouses and stores, docs/ventas-por-sucursal.md), or nothing. Idempotent by state (a confirmed order is returned as is).
+  // (all its warehouses and stores, docs/bitacora.md#ordenes-y-reservas), or nothing. Idempotent by state (a confirmed order is returned as is).
   async confirmOrder(id: string, dto: ConfirmOrderDto, user: SafeUser) {
     try {
       const outcome = await this.prisma.$transaction(

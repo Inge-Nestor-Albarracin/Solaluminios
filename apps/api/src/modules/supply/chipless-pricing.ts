@@ -1,7 +1,7 @@
 import { audit, type Tx } from '../../shared/db.js';
 import type { Decimal } from '../../shared/money.js';
 
-// Prices of the stock without chip (docs/precios-sin-chip.md, user,
+// Prices of the stock without chip (docs/bitacora.md#inventario-sin-chip, user,
 // 17/12/2026). The stock loaded without chip does not say which container it
 // came from, so it has no cost and, without a purchase, no sale price. A
 // purchase with chiplessPricing is the container cost Excel loaded WITHOUT a

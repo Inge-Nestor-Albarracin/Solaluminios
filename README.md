@@ -11,12 +11,10 @@ para Solaluminios (perfiles de aluminio). Desarrollado por WeTracking.
 
 | Para | Leer |
 | --- | --- |
-| Entender el proyecto (qué hace, arquitectura, entornos, estado y pendientes) | [`docs/project-context.md`](docs/project-context.md) |
-| Próxima tarea | [`docs/next-task.md`](docs/next-task.md) |
-| Historial detallado de cada cambio | [`docs/development-status.md`](docs/development-status.md) |
+| Todo sobre el proyecto: reglas, estado y pendientes, áreas, arquitectura, servidor e historia | [`docs/bitacora.md`](docs/bitacora.md) |
 | Reglas para trabajar en el código | [`AGENTS.md`](AGENTS.md) |
 | Abrir el proyecto con Claude Code en un equipo nuevo | [`START-HERE.md`](START-HERE.md) |
-| Corte a base limpia en producción | [`docs/deploy/base-limpia.md`](docs/deploy/base-limpia.md) |
+| Corte a base limpia en producción | [`docs/bitacora.md`](docs/bitacora.md#base-limpia) |
 | Manuales de usuario (PDF) | [`docs/manual/`](docs/manual/) |
 
 ## Arranque rápido (desarrollo)

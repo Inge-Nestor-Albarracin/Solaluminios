@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { cellValue } from '../packing-lists/packing-list-excel.js';
 
 // Customers exported from the accounting software («CLIENTES SOLUALUMINIOS
-// 2026.xlsx», docs/carga-clientes.md): one row per third party with its ID
+// 2026.xlsx», docs/bitacora.md#clientes): one row per third party with its ID
 // type and number, name or company name, address, phones, email and city.
 // Read once on the server by scripts/import-customers.mjs; the file is never
 // stored in the repository (personal data).

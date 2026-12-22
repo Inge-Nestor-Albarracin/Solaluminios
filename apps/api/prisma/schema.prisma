@@ -14,7 +14,7 @@ enum InventoryLocationType {
   WAREHOUSE
   RETAIL_STORE
   // Accessories warehouse: only accessory baskets (no aisles nor racks), run
-  // by the ACCESSORIES role (docs/accesorios-fase-1.md).
+  // by the ACCESSORIES role (docs/bitacora.md#canastas-de-accesorios).
   ACCESSORY_WAREHOUSE
 }
 
@@ -50,7 +50,7 @@ enum UserRole {
   // and records the invoice number made in the billing software. No
   // inventory, costs nor quotes.
   BILLING
-  // Accessories warehouse (docs/accesorios-fase-1.md): baskets with one chip
+  // Accessories warehouse (docs/bitacora.md#canastas-de-accesorios): baskets with one chip
   // each, entries, counter sales and accessory dispatches, built in stages.
   // Explicit routes only (see RolesGuard); no profiles, costs nor users.
   ACCESSORIES
@@ -193,7 +193,7 @@ model Reference {
   epcCode      String?  @unique
   // Sold by metres: a sale may take a piece shorter than the 6 m profile
   // (minimum 3 m in Detal, 1 m in Ventanería). Off for S369 and S351, sold
-  // whole only (user, 16/12/2026; docs/ventas-por-medida.md).
+  // whole only (user, 16/12/2026; docs/bitacora.md#venta-por-medida).
   soldByLength Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -254,10 +254,10 @@ model User {
   role                       UserRole @default(READ_ONLY)
   // ADMIN only (CHECK): sees and changes purchase values (costs) and the
   // enabled sale prices with their margins, and manages administrator
-  // accounts. An ADMIN without it is a limited administrator (docs/administrador-limitado.md).
+  // accounts. An ADMIN without it is a limited administrator (docs/bitacora.md#administrador-limitado).
   costAccess                 Boolean  @default(false)
   // SALES only (CHECK): «Ventas y accesorios», who also operates the
-  // accessories warehouse like ACCESSORIES (docs/accesorios-venta.md).
+  // accessories warehouse like ACCESSORIES (docs/bitacora.md#venta-de-accesorios).
   accessoryAccess            Boolean  @default(false)
   defaultInventoryLocationId String?
   active                     Boolean  @default(true)
@@ -355,12 +355,12 @@ model Bundle {
   // bundle is opened once (trigger bundle_opened_is_final).
   openedAt             DateTime?            @db.Timestamptz(3)
   openedById           String?
-  // Accessory basket (docs/accesorios-fase-1.md): a fixed basket of the
+  // Accessory basket (docs/bitacora.md#canastas-de-accesorios): a fixed basket of the
   // accessories warehouse with one chip, refilled by entries and taken by
   // parts. One per reference, finish and location (partial unique index).
   // Never opened nor transferred; only the accessories flows move it.
   basket               Boolean              @default(false)
-  // Stock without a chip (docs/inventario-sin-chip.md): counted profiles
+  // Stock without a chip (docs/bitacora.md#inventario-sin-chip): counted profiles
   // loaded from Excel, with an internal code «SC-000001» instead of an EPC
   // (no reader ever reads it). Always opened: they are prepared by quantity,
   // like loose profiles, and used AFTER the bundles with a chip (CHECK).
@@ -626,7 +626,7 @@ enum LotKind {
   // Lot of an accessory basket: only its origin (a basket is refilled by many
   // purchases of one origin; no supplier nor cost here).
   ACCESSORY_BASKET
-  // Lot of one container (docs/compra-contenedor.md): the bundles of its
+  // Lot of one container (docs/bitacora.md#compra-de-contenedor): the bundles of its
   // packing list for one reference and finish, costed by its purchase.
   CONTAINER
 }
@@ -766,12 +766,12 @@ model Purchase {
   createdById             String
   confirmedById           String?
   confirmedAt             DateTime?      @db.Timestamptz(3)
-  // Container purchase (docs/compra-contenedor.md): its packing list (one
+  // Container purchase (docs/bitacora.md#compra-de-contenedor): its packing list (one
   // purchase per packing list) and the chip fortnights (0MMHYY, e.g. 011126)
   // of its bundles. Confirming moves those bundles to the container lots.
   packingListId           String?        @unique
   containerFortnights     String[]       @default([])
-  // Prices of the stock without chip (docs/precios-sin-chip.md): the same
+  // Prices of the stock without chip (docs/bitacora.md#inventario-sin-chip): the same
   // cost Excel without a packing list; confirming costs the China lots
   // without chip of its references and colours and creates the sale prices.
   chiplessPricing         Boolean        @default(false)
@@ -979,7 +979,7 @@ enum PricingMethod {
 // (materials plus, optionally, assembly and installation services) or
 // «Retal» (OFFCUT: pieces found loose, shorter than 6 m, charged in
 // proportion; never reserved nor taken from the stock: the warehouse marks
-// their delivery; docs/ventas-por-medida.md).
+// their delivery; docs/bitacora.md#venta-por-medida).
 enum SaleType {
   RETAIL
   WINDOWS
@@ -1168,7 +1168,7 @@ model QuoteLine {
   // Length of each piece in metres (2 decimals). null = the whole profile of
   // 6 m (the default; sellers type nothing). Shorter pieces are charged in
   // proportion (price × length ÷ 6) and still take a whole profile from the
-  // stock (docs/ventas-por-medida.md). CHECK 0 < length < 6.
+  // stock (docs/bitacora.md#venta-por-medida). CHECK 0 < length < 6.
   lengthMeters         Decimal?       @db.Decimal(4, 2)
   pricingMethod        PricingMethod
   pricingPercent       Decimal?       @db.Decimal(9, 4)
@@ -1332,7 +1332,7 @@ model SalesOrderLine {
   // Length of each piece in metres (2 decimals). null = the whole profile of
   // 6 m (the default; sellers type nothing). Shorter pieces are charged in
   // proportion (price × length ÷ 6) and still take a whole profile from the
-  // stock (docs/ventas-por-medida.md). CHECK 0 < length < 6.
+  // stock (docs/bitacora.md#venta-por-medida). CHECK 0 < length < 6.
   lengthMeters         Decimal?       @db.Decimal(4, 2)
   unitPrice            Decimal        @db.Decimal(18, 2)
   discountPercent      Decimal        @db.Decimal(9, 4)
@@ -1476,7 +1476,7 @@ model DispatchLine {
   // Short pieces sourced outside stock. Null = undecided or not applicable.
   offcutPieces       Int?
   // Loose profiles WITHOUT inventory taken from the store (from before the
-  // system; docs/sueltos-sin-inventariar.md): delivered, never moved in
+  // system; docs/bitacora.md#sueltos-sin-inventariar): delivered, never moved in
   // stock. Null = not answered (or not asked).
   untrackedLoose     Int?
   // Confirmed delivery; set only by the dispatch confirmation.
@@ -1855,7 +1855,7 @@ model IncompleteBundleReport {
   @@map("incomplete_bundle_reports")
 }
 
-// Accessory voucher (docs/accesorios-fase-1.md): an entry of purchased units
+// Accessory voucher (docs/bitacora.md#canastas-de-accesorios): an entry of purchased units
 // into the baskets (IA-…, with its support) or an exit without a sale
 // (SS-…, with its type and detail). Its lines are the ENTRY / EXIT movements
 // that point to it, one per basket. Never edited nor deleted; the
@@ -2090,7 +2090,7 @@ model LoginEvent {
 }
 
 // Packing list of a container, uploaded from its Excel before the chips are
-// read (docs/packing-list.md). It is only what should arrive: it never adds
+// read (docs/bitacora.md#packing-list). It is only what should arrive: it never adds
 // stock. The comparison counts the registered bundles whose serialized chip
 // carries this arrival (month + fortnight + year). Closing it keeps the
 // bundles counted so far as its own (PackingListBundle), so another container
@@ -2115,7 +2115,7 @@ model PackingList {
   closedBy   User?               @relation("PackingListCloser", fields: [closedById], references: [id], onDelete: Restrict)
   lines      PackingListLine[]
   bundles    PackingListBundle[]
-  // Container purchase (docs/compra-contenedor.md) and its lots.
+  // Container purchase (docs/bitacora.md#compra-de-contenedor) and its lots.
   purchase   Purchase?
   lots       StockLot[]
 

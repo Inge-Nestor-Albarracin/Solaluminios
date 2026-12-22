@@ -55,7 +55,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
   // from; accessories always leave the accessories warehouse.
   const needsLocation = (data?.lines ?? []).some((line) => !line.accessory)
   const pendingAccessoriesAny = (data?.lines ?? []).some((line) => line.accessory)
-  // Sales choose only the branch (docs/ventas-por-sucursal.md): the seller's
+  // Sales choose only the branch (docs/bitacora.md#ordenes-y-reservas): the seller's
   // own by default.
   const myBranch = useMyBranch()
   const branch: LocationValue = location.branchId ? location : { ...EMPTY_LOCATION, branchId: myBranch?.id ?? '' }

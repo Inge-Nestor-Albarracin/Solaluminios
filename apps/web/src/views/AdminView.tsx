@@ -29,9 +29,9 @@ const SECTIONS: { id: Section; label: string }[] = [
   // «Venta sin inventario» and its list prices were retired (16/12/2026): what
   // has no chip yet is loaded here and sold with inventory.
   { id: 'chipless', label: 'Inventario sin chip' },
-  // Temporary until the baskets exist (docs/accesorios-sin-chip.md).
+  // Temporary until the baskets exist (docs/bitacora.md#accesorios-sin-chip).
   { id: 'chiplessAccessories', label: 'Accesorios sin chip' },
-  // Store loose profiles from before the system (docs/sueltos-sin-inventariar.md).
+  // Store loose profiles from before the system (docs/bitacora.md#sueltos-sin-inventariar).
   { id: 'untrackedLoose', label: 'Sueltos sin inventariar' },
   { id: 'chips', label: 'Códigos de chip' },
   { id: 'readers', label: 'Lectores fijos' },

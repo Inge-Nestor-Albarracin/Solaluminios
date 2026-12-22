@@ -54,7 +54,7 @@ const purchaseInclude = {
 // with earlier rules (grossIncludesTax, or the first itemised definition)
 // keep their stored amounts.
 //
-// A container purchase (packingListId, docs/compra-contenedor.md) costs the
+// A container purchase (packingListId, docs/bitacora.md#compra-de-contenedor) costs the
 // bundles of its packing list instead of chosen lots, and creates its sale
 // prices when confirmed.
 @Injectable()
@@ -93,7 +93,7 @@ export class PurchasesService {
     return { ...purchase, issues: this.issuesOf(purchase), container: await this.containerSummary(purchase), chipless: await this.chiplessSummary(purchase) };
   }
 
-  // Container purchase (docs/compra-contenedor.md): for each line, its
+  // Container purchase (docs/bitacora.md#compra-de-contenedor): for each line, its
   // bundles already in the container lot, the ones confirming would move and
   // the ones left out; and the enabled sale price today.
   private async containerSummary(purchase: Prisma.PurchaseGetPayload<{ include: typeof purchaseInclude }>) {
@@ -127,7 +127,7 @@ export class PurchasesService {
     };
   }
 
-  // Prices of the stock without chip (docs/precios-sin-chip.md): per line,
+  // Prices of the stock without chip (docs/bitacora.md#inventario-sin-chip): per line,
   // the lots without chip that already have its cost, the ones confirming
   // would cost and the ones left out; and the enabled sale price today.
   private async chiplessSummary(purchase: Prisma.PurchaseGetPayload<{ include: typeof purchaseInclude }>) {

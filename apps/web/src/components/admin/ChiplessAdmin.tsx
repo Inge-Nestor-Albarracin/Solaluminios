@@ -10,7 +10,7 @@ import { DownloadButton } from '../DownloadPdfButton'
 import { LocationSelectors } from '../LocationSelectors'
 import { Field, Notice } from '../ui'
 
-// Stock without a chip (docs/inventario-sin-chip.md): what there is in a
+// Stock without a chip (docs/bitacora.md#inventario-sin-chip): what there is in a
 // warehouse and has no chip yet, loaded from an Excel. It is sold with
 // inventory, AFTER what has a chip, and prepared by quantity. «Venta sin
 // inventario» was retired for this (16/12/2026).

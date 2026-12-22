@@ -6,7 +6,7 @@ import { useLoad } from '../lib/useLoad'
 import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
-// Packing list of a container (docs/packing-list.md): the Excel is uploaded
+// Packing list of a container (docs/bitacora.md#packing-list): the Excel is uploaded
 // with the arrival fortnight printed on its chips; after reading the chips,
 // the comparison says what is missing and what came that is not in the list.
 

@@ -2,7 +2,7 @@
 // locations, aisles and racks) from another database of the same PostgreSQL
 // server into the database of DATABASE_URL (apps/api/.env). No screen creates
 // them, so a clean production database starts from the ones already defined
-// (see docs/deploy/base-limpia.md).
+// (see docs/bitacora.md#base-limpia).
 //
 //   pnpm build
 //   pnpm structure:copy --from <base>            dry run: report only

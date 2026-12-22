@@ -71,7 +71,7 @@ export class BundleTransferDto extends OperationDto {
   rackId?: string;
 
   // The aisle: the screens send it instead of the rack (racks are hidden);
-  // the bundle goes to the aisle's rack (docs/pasillos-sin-burros.md).
+  // the bundle goes to the aisle's rack (docs/bitacora.md#pasillos-y-almacen).
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || undefined : value,
   )
@@ -130,7 +130,7 @@ export class BundleAdjustmentDto extends OperationDto {
   reason!: string;
 }
 
-// «Anular registro» (docs/anular-registro.md): bundles registered by mistake
+// «Anular registro» (docs/bitacora.md#anular-registro): bundles registered by mistake
 // (chips read from a pocket) are deleted, all or none, with the reason.
 export class BundleAnnulDto {
   @IsArray()

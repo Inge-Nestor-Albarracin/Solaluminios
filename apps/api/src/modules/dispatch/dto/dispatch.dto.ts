@@ -75,7 +75,7 @@ export class CreateDispatchDto {
   partial?: boolean;
 
   // Branch of a partial dispatch when the order has none yet (its main
-  // location; docs/ventas-por-sucursal.md). A location stands for its branch.
+  // location; docs/bitacora.md#ordenes-y-reservas). A location stands for its branch.
   @IsOptional()
   @IsString()
   @MaxLength(50)

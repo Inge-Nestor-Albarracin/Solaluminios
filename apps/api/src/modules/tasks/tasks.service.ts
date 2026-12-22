@@ -215,7 +215,7 @@ export class TasksService {
     // its assignee may also close it to keep the current prices.
     // An incomplete bundle of a material request is validated by its
     // reviewer at any time: marking it reviewed frees the bundle for other
-    // requests (docs/solicitudes-a-bodega.md).
+    // requests (docs/bitacora.md#solicitud-de-materiales).
     if (
       (task.kind === 'ACCESSORY_NOTICE' || task.kind === 'SALE_PRICE_PENDING' || task.kind === 'INCOMPLETE_BUNDLE') &&
       task.assigneeId === user.id &&

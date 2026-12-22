@@ -60,12 +60,12 @@ export interface PurchaseDetail extends PurchaseRow {
   taxTotal: string
   issues: string[]
   lines: PurchaseLineDetail[]
-  // Container purchase (docs/compra-contenedor.md).
+  // Container purchase (docs/bitacora.md#compra-de-contenedor).
   packingListId: string | null
   containerFortnights: string[]
   packingList: { id: string; name: string } | null
   container: ContainerSummary | null
-  // Prices of the stock without chip (docs/precios-sin-chip.md): the cost
+  // Prices of the stock without chip (docs/bitacora.md#inventario-sin-chip): the cost
   // Excel without a packing list; same summary, of the lots without chip.
   chiplessPricing: boolean
   chipless: ContainerSummary | null
@@ -669,7 +669,7 @@ export function PurchasesAdmin() {
 const tallyText = (tally: Tally) =>
   `${tally.bundles.toLocaleString('es-CO')} ${tally.bundles === 1 ? 'paquete' : 'paquetes'} (${tally.profiles.toLocaleString('es-CO')} perfiles)`
 
-// Container purchase (docs/compra-contenedor.md): its packing list, chip
+// Container purchase (docs/bitacora.md#compra-de-contenedor): its packing list, chip
 // fortnights and what confirming does (or did) with its bundles and prices.
 function ContainerNotice({ purchase, summary }: { purchase: PurchaseDetail; summary: ContainerSummary }) {
   const sum = (pick: (line: ContainerSummary['lines'][number]) => Tally) =>

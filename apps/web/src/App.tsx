@@ -133,7 +133,7 @@ function Workspace() {
   // Billing role: its orders to invoice and its tasks, nothing else.
   const billing = user?.role === 'BILLING'
   // Accessories role: its baskets, vouchers and tasks only
-  // (docs/accesorios-fase-1.md). The administrator and «Ventas y accesorios»
+  // (docs/bitacora.md#canastas-de-accesorios). The administrator and «Ventas y accesorios»
   // also open those screens.
   const accessories = user?.role === 'ACCESSORIES'
   const accessoryScreens = user?.role === 'ADMIN' || operatesAccessories(user)

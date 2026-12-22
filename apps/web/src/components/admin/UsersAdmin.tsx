@@ -43,7 +43,7 @@ const usernameProblem = (value: string) =>
 // password, and never leaves the system without an active administrator.
 // Administrator accounts and the access to costs are managed only by an
 // administrator with access to costs (the owner); a limited one manages the
-// rest (docs/administrador-limitado.md). Below: the log of logins and
+// rest (docs/bitacora.md#administrador-limitado). Below: the log of logins and
 // password changes.
 export function UsersAdmin() {
   const { request, user: me } = useSession()

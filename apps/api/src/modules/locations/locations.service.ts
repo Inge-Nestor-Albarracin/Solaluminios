@@ -91,7 +91,7 @@ export class LocationsService {
         `${location.name} es una bodega de accesorios: sus canastas no van por pasillo`,
       );
     }
-    // With its racks 1 to 12 (docs/pasillos-sin-burros.md): the mass
+    // With its racks 1 to 12 (docs/bitacora.md#pasillos-y-almacen): the mass
     // registration chooses the rack; the other screens use rack 1.
     return this.createUnique(
       () => this.prisma.aisle.create({

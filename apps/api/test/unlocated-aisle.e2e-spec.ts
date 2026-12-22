@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { createE2eApp, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// «Por ubicar» (docs/pasillo-por-ubicar.md): aisle 0 with its rack 0 in every
+// «Por ubicar» (docs/bitacora.md#pasillos-y-almacen): aisle 0 with its rack 0 in every
 // warehouse, for bundles whose place is not known yet; later they are
 // transferred to their real aisle and rack.
 describe('Aisle «Por ubicar» (e2e)', () => {

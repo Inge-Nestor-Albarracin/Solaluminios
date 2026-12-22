@@ -138,7 +138,7 @@ describe('Accessory catalog (e2e)', () => {
       .set(as('SALES'))
       .send({ customerId: ids.customer, lines: [{ referenceId: accessory.id, finishId: ids.finish, origin: 'NATIONAL', quantity: 1, discountPercent: '0', taxRatePercent: '19' }] })
       .expect(400);
-    // Accessories are sold now (docs/accesorios-venta.md), from their baskets
+    // Accessories are sold now (docs/bitacora.md#venta-de-accesorios), from their baskets
     // and with the price the owner enabled: without it the line is refused.
     expect(quote.body.message).toContain('no hay precio de venta habilitado');
   });

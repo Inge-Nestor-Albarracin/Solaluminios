@@ -6,7 +6,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { createE2eApp, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
-// Batch of serialized chips placed in one aisle (docs/registro-masivo-serializado.md):
+// Batch of serialized chips placed in one aisle (docs/bitacora.md#chips-serializados):
 // read with the handheld, nothing typed. The complete chips are registered
 // together from what each chip says (reference, colour, origin, profiles,
 // arrival month); chips already registered are only reported; the rest come

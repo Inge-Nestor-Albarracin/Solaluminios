@@ -9,7 +9,7 @@ export const MAX_SERIAL_BATCH = 200;
 const trimOrUndefined = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
 
 // A batch of serialized chips read with the handheld, placed in one aisle
-// (docs/registro-masivo-serializado.md). Everything else comes from each chip.
+// (docs/bitacora.md#chips-serializados). Everything else comes from each chip.
 export class SerialBatchDto {
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   @IsUUID('all', { message: 'operationKey debe ser un UUID generado por el cliente' })
@@ -39,7 +39,7 @@ export class SerialBatchDto {
   registrationType!: (typeof BUNDLE_REGISTRATION_TYPES)[number];
 
   // The chips are of material already loaded WITHOUT chip in this warehouse
-  // (docs/inventario-sin-chip.md): its profiles pass to the chip bundles.
+  // (docs/bitacora.md#inventario-sin-chip): its profiles pass to the chip bundles.
   @IsOptional()
   @IsBoolean()
   fromChipless?: boolean;

@@ -7,7 +7,7 @@ export type MaterialOrigin = 'CHINA' | 'NATIONAL'
 export type LocationType = 'WAREHOUSE' | 'RETAIL_STORE' | 'ACCESSORY_WAREHOUSE'
 
 // Where a dispatch or an order leaves from: the whole branch for profiles
-// (docs/ventas-por-sucursal.md), the accessories warehouse for accessories.
+// (docs/bitacora.md#ordenes-y-reservas), the accessories warehouse for accessories.
 export function leavesFrom(location: { name: string; type: LocationType; branch: { name: string } }): string {
   return location.type === 'ACCESSORY_WAREHOUSE' ? location.name : `sucursal ${location.branch.name}`
 }
@@ -61,7 +61,7 @@ export interface AvailabilityGroup {
   reserved: number
   available: number
   // The same stock by location, with its branch: a profile order reserves
-  // in every warehouse and store of ONE branch (docs/ventas-por-sucursal.md).
+  // in every warehouse and store of ONE branch (docs/bitacora.md#ordenes-y-reservas).
   locations: {
     id: string
     name: string
@@ -127,7 +127,7 @@ export interface QuoteLine {
   supplierName: string | null
   quantity: number
   // Length of each piece in metres; null = whole 6 m profiles
-  // (docs/ventas-por-medida.md).
+  // (docs/bitacora.md#venta-por-medida).
   lengthMeters?: string | null
   // ADMIN only: the API removes them for sales.
   pricingMethod?: PricingMethod
@@ -463,7 +463,7 @@ export interface DispatchPick {
   epc: string
   // From an opened bundle: loose profiles of the warehouse.
   loose: boolean
-  // Stock without chip (docs/inventario-sin-chip.md): counted by hand.
+  // Stock without chip (docs/bitacora.md#inventario-sin-chip): counted by hand.
   chipless: boolean
   quantity: number
   bundleQuantity: number
@@ -617,7 +617,7 @@ export function totalsParts(document: {
 
 // Kind of sale of a quote / order.
 // «Retal» (OFFCUT): pieces found loose, charged in proportion, never taken
-// from the stock (docs/ventas-por-medida.md).
+// from the stock (docs/bitacora.md#venta-por-medida).
 export type SaleType = 'RETAIL' | 'WINDOWS' | 'OFFCUT'
 export const SALE_TYPE_LABEL: Record<SaleType, string> = { RETAIL: 'Detal', WINDOWS: 'Ventanería', OFFCUT: 'Retal' }
 

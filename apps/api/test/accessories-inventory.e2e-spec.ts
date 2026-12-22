@@ -7,7 +7,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { ledgerProblems } from './support/concurrency.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
-// Accessories, delivery 1 (docs/accesorios-fase-1.md): baskets with one chip
+// Accessories, delivery 1 (docs/bitacora.md#canastas-de-accesorios): baskets with one chip
 // (one per accessory and colour), entries with their support, exits without
 // a sale, the administrator's notice and the walls against the profile flows.
 interface Basket {
