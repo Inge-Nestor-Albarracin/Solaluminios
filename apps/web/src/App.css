@@ -293,6 +293,33 @@
   padding: 40px clamp(20px, 3.5vw, 48px) 64px;
 }
 
+/* Back to the previous page, above every screen. */
+.back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: -14px 0 14px -8px;
+  padding: 8px 14px 8px 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--blue-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.back-button:hover {
+  background: var(--info-bg);
+}
+
+.back-button svg {
+  width: 20px;
+  height: 20px;
+}
+
 /* ==========================================================================
    Page header
    ========================================================================== */

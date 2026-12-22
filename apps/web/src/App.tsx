@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState, type ComponentType, type SVGProps } from 'react'
 import './App.css'
 import { BrandLogo } from './components/brand/BrandLogo'
-import { IconBulk, IconChart, IconHome, IconKey, IconList, IconLogout, IconRegister, IconScan, IconSearch, IconSettings, IconTasks } from './components/icons'
+import { IconBack, IconBulk, IconChart, IconHome, IconKey, IconList, IconLogout, IconRegister, IconScan, IconSearch, IconSettings, IconTasks } from './components/icons'
 import { ChinaView } from './views/ChinaView'
 import { DispatchesView } from './views/DispatchesView'
 import { DispatchView } from './views/DispatchView'
@@ -19,6 +19,7 @@ import { initialsOf } from './lib/format'
 import { useRegistrationQueue } from './lib/registrationQueue'
 import type { TaskSummary } from './lib/tasks'
 import { useLoad } from './lib/useLoad'
+import { useViewHistory } from './lib/viewHistory'
 import { canDispatch, canOperate, canSell, hasCostAccess, operatesAccessories, roleLabel, useSession } from './session/session-context'
 import { AdminView } from './views/AdminView'
 import { BulkReadView, type BulkChips } from './views/BulkReadView'
@@ -218,12 +219,13 @@ function Workspace() {
   // Remount register/bundles when they receive initial values (EPC, filters).
   const [remountKey, setRemountKey] = useState(0)
 
-  const navigate = (next: View) => {
+  const show = (next: View) => {
     if (next.name === 'register' || next.name === 'bundles') setRemountKey((k) => k + 1)
     setView(next)
     setViewRequest(null)
     window.scrollTo({ top: 0 })
   }
+  const { visit: navigate, back } = useViewHistory(user?.id ?? '', view, show)
 
   // Notification clicked while the app is open.
   const openRequested = useEffectEvent((name: LaunchView) => {
@@ -392,6 +394,13 @@ function Workspace() {
       </header>
 
       <main className="content">
+        {/* Every page but Inicio, where the app starts. */}
+        {view.name !== 'home' ? (
+          <button type="button" className="back-button" onClick={back}>
+            <IconBack />
+            Atrás
+          </button>
+        ) : null}
         {viewRequest ? (
           <div className="notice notice-info view-request" role="status">
             Te llegó un aviso para <strong>{VIEW_LABELS[viewRequest]}</strong>. Ábrelo cuando termines lo que estás haciendo.{' '}

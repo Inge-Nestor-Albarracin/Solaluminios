@@ -38,6 +38,9 @@ export const IconKey = (p: P) => (
 export const IconArrow = (p: P) => (
   <Icon {...p}><path d="M4 12h15m-6-6 6 6-6 6" /></Icon>
 )
+export const IconBack = (p: P) => (
+  <Icon {...p}><path d="M20 12H4M10 6l-6 6 6 6" /></Icon>
+)
 export const IconSearch = (p: P) => (
   <Icon {...p}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></Icon>
 )

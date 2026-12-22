@@ -7110,3 +7110,36 @@ despacho y la lectura masiva.
 - Prueba del usuario con la pistola.
 - Commit y push, junto con la corrección de accesorios sin chip, que también
   está sin commit.
+
+## Botón «Atrás» en todas las páginas (22/12/2026)
+
+**Pedido.** Un botón de atrás en todas las páginas.
+
+**Cambio (solo web).**
+- `lib/viewHistory.ts` guarda cada página visitada en el historial del
+  navegador. `App.tsx` muestra «← Atrás» encima de todas las pantallas,
+  menos en Inicio.
+- El botón del navegador y el gesto de atrás del celular hacen lo mismo;
+  antes salían de la aplicación.
+- Sin página anterior (por ejemplo, abierta desde un acceso directo), va a
+  Inicio.
+- Después de guardar un formulario nuevo (cotización, solicitud, canasta,
+  comprobante, devolución), atrás vuelve a la página previa, no al
+  formulario vacío.
+- Otro usuario en la misma pestaña no hereda las páginas del anterior.
+
+**Límites.**
+- Al volver a una lista, sus filtros y su página se reinician, como ya
+  pasaba.
+- Las secciones internas de Administración y las pestañas de Ventas no
+  cuentan como páginas.
+- Salir de un formulario sin guardar no pide confirmación, igual que con el
+  menú.
+- Los botones «Volver a …» que ya existían siguen igual.
+
+**Pruebas.** Tipos, lint y build web correctos. En el navegador, con la base
+de pruebas: varias páginas y un detalle, atrás y adelante del navegador,
+doble clic, recarga, guardar una solicitud nueva y vista de celular (375 px).
+Sin probar en un celular real. Datos `ZMR-` y usuario QA borrados.
+
+**Pendiente.** Validación del usuario, commit y push.
