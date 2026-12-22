@@ -319,57 +319,6 @@ describe('Material requests (e2e)', () => {
     expect(await active({ materialRequestLine: { requestId: s.b } })).toBe(30);
   });
 
-  it('an incomplete bundle leaves the request: reservation released, line short, a task to the reviewer; not assigned again until reviewed', async () => {
-    const key = 'materialRequest.incompleteReviewerId';
-    const previous = await prisma.setting.findUnique({ where: { key } });
-    await prisma.setting.upsert({ where: { key }, create: { key, value: U.SALES2 }, update: { value: U.SALES2 } });
-    try {
-      const closed = () => http().get(`/material-requests/closed-stock?sourceLocationId=${ids.bodega}&referenceId=${ids.ref}&finishId=${ids.finishA}&origin=NATIONAL`).set(as('SALES'));
-      expect((await closed().expect(200)).body).toEqual({ bundles: 1, profiles: 50 });
-      const req = (await send({ lines: [line(10)] }).expect(201)).body as RequestBody;
-      expect(req.lines[0].bundles.map((b) => b.bundleId)).toEqual([s.a4]);
-      const worker = req.assignee.id === U.W1 ? 'W1' : 'W2';
-      const other = worker === 'W1' ? 'W2' : 'W1';
-      const report = (body: object, who = worker) => http().post(`/material-requests/${req.id}/bundles/${s.a4}/incomplete`).set(as(who)).send(body);
-      await report({ countedQuantity: 32 }, other).expect(403);
-      expect((await report({ countedQuantity: 50 }).expect(400)).body.message).toMatch(/si tiene 50 o más, está completo/);
-      await report({ countedQuantity: -1 }).expect(400);
-      // Read first: the reading is undone too.
-      await pick(req.id, { epc: s.epc4 }, worker).expect(200);
-      const done = (await report({ countedQuantity: 32, note: 'Faltan 18, vendidos antes del sistema' }).expect(200)).body as { message: string; request: RequestBody & { lines: { removed: { epc: string; systemQuantity: number; countedQuantity: number; reviewed: boolean }[] }[] } };
-      expect(done.message).toMatch(/quitado de la solicitud por incompleto \(32 de 50 perfiles\)/);
-      expect(done.request).toMatchObject({ status: 'SENT', totals: { prepared: 0, bundles: 0 } });
-      expect(done.request.lines[0]).toMatchObject({ bundles: [], assigned: 0, unassigned: 0 });
-      expect(done.request.lines[0].removed).toEqual([expect.objectContaining({ epc: s.epc4, systemQuantity: 50, countedQuantity: 32, reviewed: false })]);
-      expect(done.request.can.ship).toBe(false);
-      // Nothing about the stock changes here.
-      expect(await active({ bundleId: s.a4 })).toBe(0);
-      expect(await prisma.bundle.findUniqueOrThrow({ where: { id: s.a4 } })).toMatchObject({ quantity: 50, inventoryLocationId: ids.bodega, openedAt: null });
-      const task = await prisma.task.findFirstOrThrow({ where: { kind: 'INCOMPLETE_BUNDLE', description: { contains: s.epc4 } } });
-      expect(task).toMatchObject({ assigneeId: U.SALES2, completedAt: null });
-      expect(task.description).toMatch(/El sistema tiene 50 perfiles y bodega contó 32\. Nota: Faltan 18/);
-      expect(await prisma.notificationOutbox.count({ where: { userId: U.SALES2, kind: 'material-request-incomplete' } })).toBe(1);
-      await report({ countedQuantity: 30 }).expect(404);
-      // Blocked for requests until reviewed; the line is not filled again.
-      expect((await closed().expect(200)).body).toEqual({ bundles: 0, profiles: 0 });
-      expect((await send({ lines: [line(5)] }).expect(409)).body.message).toMatch(/no hay paquetes cerrados disponibles/);
-      expect(((await http().post(`/material-requests/${req.id}/assign`).set(as(worker)).expect(200)).body as RequestBody).lines[0].bundles).toEqual([]);
-      // Only the reviewer marks it reviewed; then the bundle can be assigned again.
-      await http().patch(`/tasks/${task.id}/complete`).set(as('SALES')).expect(404);
-      await http().patch(`/tasks/${task.id}/complete`).set(as('SALES2')).expect(200);
-      expect(await prisma.incompleteBundleReport.findFirstOrThrow({ where: { taskId: task.id } })).toMatchObject({ reviewedById: U.SALES2 });
-      expect((await closed().expect(200)).body).toEqual({ bundles: 1, profiles: 50 });
-      // The database refuses a count that is not fewer.
-      await expect(
-        prisma.incompleteBundleReport.create({ data: { materialRequestId: req.id, materialRequestLineId: req.lines[0].id, bundleId: s.a4, systemQuantity: 5, countedQuantity: 5, reportedById: U.W1 } }),
-      ).rejects.toThrow();
-      s.incomplete = req.id;
-    } finally {
-      if (previous) await prisma.setting.update({ where: { key }, data: { value: previous.value } });
-      else await prisma.setting.deleteMany({ where: { key } });
-    }
-  });
-
   it('a line is taken out only without closed bundles (material in bundles without chip); with every line out the request is cancelled', async () => {
     // Two colours of their own, so no other closed bundle of them exists.
     ids.finishC = (await prisma.finish.create({ data: { code: `MR-C-${S}`, description: 'Bronce' } })).id;
@@ -427,7 +376,7 @@ describe('Material requests (e2e)', () => {
     expect((await prisma.task.findFirstOrThrow({ where: { materialRequestId: s.c } })).cancelledAt).not.toBeNull();
     await pick(s.c, { epc: bundle.epc }, 'W1').expect(409);
     await http().post(`/material-requests/${s.a}/cancel`).set(as('SALES')).send({ reason: 'Tarde' }).expect(409);
-    for (const id of [s.b, s.two, s.incomplete]) await http().post(`/material-requests/${id}/cancel`).set(as('SALES')).send({ reason: 'Fin de la prueba' }).expect(200);
+    for (const id of [s.b, s.two]) await http().post(`/material-requests/${id}/cancel`).set(as('SALES')).send({ reason: 'Fin de la prueba' }).expect(200);
     // The database refuses a reservation without a need or with two.
     await expect(prisma.stockReservation.create({ data: { bundleId: bundle.bundleId, quantity: 1, createdById: U.ADMIN } })).rejects.toThrow();
   });

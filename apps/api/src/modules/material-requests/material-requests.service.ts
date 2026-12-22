@@ -15,7 +15,6 @@ import { chooseBundles } from '../sales/reservations.service.js';
 import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
 import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { enqueue } from '../notifications/outbox.js';
-import { aisleLabel, UNLOCATED } from '../locations/aisle-rack.js';
 import { SETTING_KEYS } from '../supply/settings.service.js';
 import type {
   AssigneeDto,
@@ -26,7 +25,6 @@ import type {
   PickDto,
   ReceiveDto,
   RemoveLineDto,
-  ReportIncompleteDto,
   ShipDto,
 } from './dto/material-request.dto.js';
 
@@ -369,7 +367,8 @@ export class MaterialRequestsService {
         pending: Math.max(0, line.quantity - prepared),
         bundles,
         assigned,
-        // Bundles taken out as incomplete (the line stays short).
+        // Bundles taken out as incomplete on 18/12/2026, when it was possible
+        // (the line stays short).
         removed: incomplete.map((report) => ({
           epc: report.bundle.epc,
           systemQuantity: report.systemQuantity,
@@ -442,8 +441,6 @@ export class MaterialRequestsService {
         basket: false,
         lot: { origin: line.origin, ...(line.supplierId ? { supplierId: line.supplierId } : {}) },
         reservations: { none: { status: 'ACTIVE' } },
-        // Reported incomplete and not reviewed yet: not for requests.
-        incompleteReports: { none: { reviewedAt: null } },
       },
       orderBy: [{ quantity: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       select: { id: true, quantity: true, rackId: true },
@@ -624,82 +621,7 @@ export class MaterialRequestsService {
     return { message, request: await this.get(id, user) };
   }
 
-  // An assigned bundle that is incomplete (e.g. sold in part before the
-  // system): it leaves the request, its reservation is released and the line
-  // stays short. The reviewer of the setting (without one, the requester)
-  // gets a task to validate it and adjust the stock by hand; until then the
-  // bundle is not assigned to other requests. No quantity changes here.
-  async reportIncomplete(id: string, bundleId: string, dto: ReportIncompleteDto, user: SafeUser) {
-    const message = await this.run(async (tx) => {
-      const request = await this.lockRequest(tx, id, user);
-      this.requirePreparer(request, user);
-      await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ${bundleId} FOR UPDATE`;
-      const reservation = await tx.stockReservation.findFirst({
-        where: { bundleId, status: 'ACTIVE', materialRequestLine: { requestId: id } },
-        include: { materialRequestLine: true },
-      });
-      const line = reservation?.materialRequestLine;
-      if (!reservation || !line) throw new NotFoundException('Ese paquete no está asignado a esta solicitud');
-      const bundle = await tx.bundle.findUniqueOrThrow({
-        where: { id: bundleId },
-        include: { inventoryLocation: true, rack: { include: { aisle: true } } },
-      });
-      if (dto.countedQuantity >= bundle.quantity) {
-        throw new BadRequestException(`El sistema dice que el paquete tiene ${bundle.quantity} perfiles: si tiene ${bundle.quantity} o más, está completo. Escribe cuántos tiene realmente.`);
-      }
-      const now = new Date();
-      await tx.materialRequestPick.deleteMany({ where: { requestId: id, bundleId } });
-      await tx.stockReservation.update({ where: { id: reservation.id }, data: { status: 'RELEASED', closedAt: now } });
-      if (request.status === 'PREPARING' && (await tx.materialRequestPick.count({ where: { requestId: id } })) === 0) {
-        await tx.materialRequest.update({ where: { id }, data: { status: 'SENT' } });
-      }
-      const reviewer = await this.reviewerOf(tx, request);
-      const reviewerId = reviewer.id;
-      const place = bundle.rack
-        ? `${bundle.inventoryLocation.name} · ${aisleLabel(bundle.rack.aisle.number)}${bundle.rack.aisle.number === UNLOCATED ? '' : ` · Burro ${bundle.rack.number}`}`
-        : bundle.inventoryLocation.name;
-      const material = `${line.referenceCode} · ${line.finishDescription ?? line.finishCode}`;
-      const task = await tx.task.create({
-        data: {
-          title: `Paquete incompleto en ${request.number}`,
-          description:
-            `Chip ${bundle.epc}: ${material} en ${place}. El sistema tiene ${bundle.quantity} perfiles y bodega contó ${dto.countedQuantity}.` +
-            `${dto.note ? ` Nota: ${dto.note}.` : ''} Salió de la solicitud ${request.number} (renglón ${line.lineNo}). ` +
-            'Valídalo y ajusta el inventario a mano; al marcar esta tarea como revisada, el paquete vuelve a poder asignarse en solicitudes.' +
-            (reviewer.configured ? '' : ' (No hay quien revise paquetes incompletos en Administración: llegó a quien creó la solicitud.)'),
-          dueAt: new Date(now.getTime() + 24 * 3_600_000),
-          assigneeId: reviewerId,
-          createdById: user.id,
-          kind: 'INCOMPLETE_BUNDLE',
-        },
-      });
-      await tx.incompleteBundleReport.create({
-        data: {
-          materialRequestId: id,
-          materialRequestLineId: line.id,
-          bundleId,
-          systemQuantity: bundle.quantity,
-          countedQuantity: dto.countedQuantity,
-          note: dto.note || null,
-          reportedById: user.id,
-          taskId: task.id,
-        },
-      });
-      await enqueue(tx, [{ userId: reviewerId, kind: 'material-request-incomplete', dedupeKey: `material-request-incomplete:${task.id}` }]);
-      await audit(tx, {
-        entity: 'MaterialRequest',
-        entityId: id,
-        action: 'BUNDLE_INCOMPLETE',
-        userId: user.id,
-        reason: dto.note || null,
-        data: { bundleId, epc: bundle.epc, systemQuantity: bundle.quantity, countedQuantity: dto.countedQuantity, reviewerId },
-      });
-      return `Paquete ${bundle.epc} quitado de la solicitud por incompleto (${dto.countedQuantity} de ${bundle.quantity} perfiles). Se avisó para validarlo.`;
-    });
-    return { message, request: await this.get(id, user) };
-  }
-
-  // Who reviews incomplete bundles (setting); without an active one, the
+  // Who reviews the lines taken out (setting); without an active one, the
   // requester.
   private async reviewerOf(tx: Tx, request: MaterialRequest) {
     const configured = await tx.setting.findUnique({ where: { key: SETTING_KEYS.incompleteReviewerId } });
@@ -707,8 +629,7 @@ export class MaterialRequestsService {
     return reviewer?.active ? { id: reviewer.id, configured: true } : { id: request.createdById, configured: false };
   }
 
-  // A line with no bundle assigned (no closed bundles in the warehouse, or
-  // all of them taken out as incomplete) leaves the request (user,
+  // A line with no bundle assigned (no closed bundles in the warehouse) leaves the request (user,
   // 18/12/2026): the reviewer gets a task for the history. With every line
   // out there is nothing to ship: the request is cancelled and the requester
   // is told.

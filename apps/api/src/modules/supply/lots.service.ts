@@ -24,14 +24,12 @@ export class LotsService {
   ) {}
 
   // The configured Chinese supplier, active and able to supply China material.
-  async requireChinaSupplier(tx: Tx, language: 'es' | 'en' = 'es') {
+  async requireChinaSupplier(tx: Tx) {
     const id = await this.settings.get(SETTING_KEYS.chinaSupplierId, tx);
     const supplier = id ? await tx.supplier.findUnique({ where: { id } }) : null;
     if (!supplier || !supplier.active || !supplier.origins.includes('CHINA')) {
       throw new ConflictException(
-        language === 'en'
-          ? 'The Chinese supplier is not configured. Ask the administrator to configure it before registering bundles.'
-          : 'El proveedor de China no está configurado (Administración → Proveedores). No se guardó nada.',
+        'El proveedor de China no está configurado (Administración → Proveedores). No se guardó nada.',
       );
     }
     return supplier;
@@ -55,25 +53,6 @@ export class LotsService {
       );
     }
     return { origin, supplierId: supplier.id };
-  }
-
-  async findOrCreateShipmentLot(tx: Tx, shipment: { id: string; supplierId: string }, referenceId: string, finishId: string, userId: string) {
-    const existing = await tx.stockLot.findUnique({
-      where: { shipmentId_referenceId_finishId: { shipmentId: shipment.id, referenceId, finishId } },
-    });
-    if (existing) return existing;
-    return tx.stockLot.create({
-      data: {
-        code: await nextNumber(tx, 'stock_lot_code_seq', 'LOT'),
-        kind: 'CHINA_SHIPMENT',
-        referenceId,
-        finishId,
-        origin: 'CHINA',
-        supplierId: shipment.supplierId,
-        shipmentId: shipment.id,
-        createdById: userId,
-      },
-    });
   }
 
   // One lot per entry group (registration list), reference and finish: the
@@ -120,7 +99,7 @@ export class LotsService {
       // Pending: a lot left empty (its bundles moved to a container lot, docs/
       // bitacora.md#compra-de-contenedor) has nothing left to cost.
       ...(query.costPending === 'true'
-        ? { unitCost: null, OR: [{ bundles: { some: {} } }, { preRegistrations: { some: {} } }] }
+        ? { unitCost: null, bundles: { some: {} } }
         : query.costPending === 'false'
           ? { unitCost: { not: null } }
           : {}),
@@ -135,7 +114,7 @@ export class LotsService {
           supplier: { select: { id: true, code: true, name: true } },
           shipment: { select: { id: true, code: true } },
           purchaseLine: { select: { id: true, lineNo: true, purchase: { select: { id: true, documentNumber: true } } } },
-          _count: { select: { bundles: true, preRegistrations: true } },
+          _count: { select: { bundles: true } },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * pageSize,
@@ -146,12 +125,12 @@ export class LotsService {
   }
 
   // What each lot holds, to match it with a purchase document: profiles that
-  // came in (its bundles' registration movement, unaffected by later exits),
-  // profiles still in stock and, for China, what is announced but not received.
+  // came in (its bundles' registration movement, unaffected by later exits)
+  // and profiles still in stock.
   private async withTotals<T extends { id: string }>(lots: T[]) {
     const ids = lots.map((lot) => lot.id);
     if (ids.length === 0) return [];
-    const [entered, current, pending] = await Promise.all([
+    const [entered, current] = await Promise.all([
       this.prisma.$queryRaw<{ lotId: string; bundles: number; profiles: number }[]>`
         SELECT b."lotId", COUNT(*)::int AS bundles, COALESCE(SUM(m.quantity), 0)::int AS profiles
         FROM "bundles" b
@@ -159,24 +138,15 @@ export class LotsService {
         WHERE b."lotId" = ANY(${ids}::text[])
         GROUP BY b."lotId"`,
       this.prisma.bundle.groupBy({ by: ['lotId'], where: { lotId: { in: ids } }, _sum: { quantity: true } }),
-      this.prisma.inboundPreRegistration.groupBy({
-        by: ['lotId'],
-        where: { lotId: { in: ids }, status: 'PENDING' },
-        _count: { _all: true },
-        _sum: { expectedQuantity: true },
-      }),
     ]);
     const enteredBy = new Map(entered.map((row) => [row.lotId, row]));
     const currentBy = new Map(current.map((row) => [row.lotId, row._sum.quantity ?? 0]));
-    const pendingBy = new Map(pending.map((row) => [row.lotId, row]));
     return lots.map((lot) => ({
       ...lot,
       totals: {
         bundles: enteredBy.get(lot.id)?.bundles ?? 0,
         profiles: enteredBy.get(lot.id)?.profiles ?? 0,
         inStock: currentBy.get(lot.id) ?? 0,
-        pendingBundles: pendingBy.get(lot.id)?._count._all ?? 0,
-        pendingProfiles: pendingBy.get(lot.id)?._sum.expectedQuantity ?? 0,
       },
     }));
   }

@@ -440,17 +440,6 @@ export class InventoryService {
     if (existing) {
       throw new ConflictException('Ya existe un paquete con ese EPC');
     }
-    // A chip announced from China goes through its reception (which keeps
-    // its provenance and expected quantity), never through manual entry.
-    const announced = await tx.inboundPreRegistration.findFirst({
-      where: { epc, status: 'PENDING' },
-      select: { shipment: { select: { code: true } } },
-    });
-    if (announced) {
-      throw new ConflictException(
-        `Este chip tiene un prerregistro de China (envío ${announced.shipment.code}): regístralo desde Recepción`,
-      );
-    }
   }
 
   private async requireActiveReference(tx: Tx, id: string) {

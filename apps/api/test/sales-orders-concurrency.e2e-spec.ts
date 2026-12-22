@@ -264,37 +264,6 @@ describe('Quotes, orders and reservations under concurrency (e2e)', () => {
     console.info('confirm vs manual exit outcomes:', [...outcomes].join(', '));
   });
 
-  it('changing the required supplier while the order is confirmed: reservations always match the line', async () => {
-    const outcomes = new Set<string>();
-    for (let round = 0; round < ROUNDS; round += 1) {
-      const from1 = await register(10, ids.finishA, ids.supplier1);
-      const from2 = await register(10, ids.finishA, ids.supplier2);
-      const o = await order([line(4)]);
-      const [confirmed, changed] = await together([
-        () => confirm(o.id),
-        () =>
-          http()
-            .patch(`/sales-orders/${o.id}/lines/${o.lines[0].id}`)
-            .set(as('SALES'))
-            .send({ origin: 'NATIONAL', supplierId: ids.supplier2, reason: 'El cliente exige el proveedor 2' }),
-      ]);
-      const orderLine = await prisma.salesOrderLine.findUniqueOrThrow({ where: { id: o.lines[0].id } });
-      const reservations = await prisma.stockReservation.findMany({ where: { salesOrderLineId: orderLine.id, status: 'ACTIVE' }, include: { bundle: { include: { lot: true } } } });
-      expect(confirmed.status).toBe(200);
-      expect(reservations.reduce((total, r) => total + r.quantity, 0)).toBe(4);
-      // Every reserved bundle satisfies the line as it is now.
-      if (orderLine.supplierId) expect(reservations.every((r) => r.bundle.lot?.supplierId === orderLine.supplierId)).toBe(true);
-      // Change first (reserved from supplier 2) or confirmation first (change refused).
-      const outcome = `${changed.status}:${orderLine.supplierId === ids.supplier2 ? 'proveedor2' : 'cualquiera'}`;
-      expect(['200:proveedor2', '409:cualquiera']).toContain(outcome);
-      outcomes.add(outcome);
-      await cancelOrder(o.id).expect(200);
-      await retire(from1.id);
-      await retire(from2.id);
-    }
-    console.info('supplier change vs confirm outcomes:', [...outcomes].join(', '));
-  });
-
   it('two orders with the same two materials in opposite order: no deadlock, nothing over-committed', async () => {
     const outcomes: string[] = [];
     for (let round = 0; round < ROUNDS; round += 1) {

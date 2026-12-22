@@ -34,7 +34,6 @@ import {
   SaveCustomerDto,
   SaveQuoteDto,
   SetBillingDto,
-  UpdateOrderLineDto,
   UpdatePaymentStatusDto,
   AddOrderPaymentDto,
   EditOrderPaymentDto,
@@ -291,17 +290,6 @@ export class SalesController {
   @Get('sales-orders/:id/pdf')
   async orderPdf(@Param('id') id: string, @Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
     return pdfResponse(response, await this.sales.orderPdf(id, sessionUser(request)));
-  }
-
-  @Roles('ADMIN', 'SALES', 'ACCESSORIES')
-  @Patch('sales-orders/:id/lines/:lineId')
-  updateOrderLine(
-    @Param('id') id: string,
-    @Param('lineId') lineId: string,
-    @Body() dto: UpdateOrderLineDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.sales.updateOrderLine(id, lineId, dto, sessionUser(request));
   }
 
   // The warehouse user of the delivery task (or ADMIN) marks the lines sold

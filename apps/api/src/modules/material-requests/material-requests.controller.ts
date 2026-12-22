@@ -10,7 +10,6 @@ import {
   PickDto,
   ReceiveDto,
   RemoveLineDto,
-  ReportIncompleteDto,
   ShipDto,
   WorkersQueryDto,
 } from './dto/material-request.dto.js';
@@ -68,15 +67,6 @@ export class MaterialRequestsController {
   @HttpCode(HttpStatus.OK)
   pick(@Param('id') id: string, @Body() dto: PickDto, @Req() request: AuthenticatedRequest) {
     return this.requests.pick(id, dto, sessionUser(request));
-  }
-
-  // An assigned bundle found incomplete: it leaves the request and the
-  // reviewer of the setting gets a task (docs/bitacora.md#solicitud-de-materiales).
-  @Roles('ADMIN', 'WAREHOUSE')
-  @Post(':id/bundles/:bundleId/incomplete')
-  @HttpCode(HttpStatus.OK)
-  reportIncomplete(@Param('id') id: string, @Param('bundleId') bundleId: string, @Body() dto: ReportIncompleteDto, @Req() request: AuthenticatedRequest) {
-    return this.requests.reportIncomplete(id, bundleId, dto, sessionUser(request));
   }
 
   // A line without closed bundles leaves the request; the reviewer gets a

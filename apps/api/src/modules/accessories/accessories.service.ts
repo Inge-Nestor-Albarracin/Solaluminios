@@ -235,8 +235,6 @@ export class AccessoriesService {
                 : 'Ese chip ya es de un paquete de perfiles; usa otro chip para la canasta',
             );
           }
-          const announced = await tx.inboundPreRegistration.findFirst({ where: { epc: dto.epc, status: 'PENDING' }, select: { id: true } });
-          if (announced) throw new ConflictException('Ese chip tiene un prerregistro de China; usa otro chip para la canasta');
 
           const reference = await tx.reference.findUnique({ where: { id: dto.referenceId }, include: withFamilyKind });
           if (!reference || !isAccessory(reference)) throw new BadRequestException('Elige un accesorio del catálogo');

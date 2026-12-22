@@ -19,7 +19,6 @@ export type View =
   // `section` / `purchaseId`: opened from a pending-price task (Precios de venta).
   | { name: 'admin'; section?: 'pricing'; purchaseId?: string }
   | { name: 'bundle'; id: string }
-  | { name: 'receive' }
   | { name: 'sales'; tab?: 'quotes' | 'orders' | 'returns' }
   | { name: 'quote'; id?: string }
   | { name: 'order'; id: string }

@@ -10,9 +10,8 @@ export async function setLockTimeout(tx: Tx) {
 }
 
 // One identity lock per chip shared by every flow that can create a record
-// for that EPC (China pre-registration, reception, manual registration):
-// the unique indexes of each table cannot see the other table, this lock
-// serialises them. Released at the end of the transaction.
+// for that EPC (packages and accessory baskets): it serialises them, so the
+// second one gets a clear message instead of a unique-index error. Released at the end of the transaction.
 export async function lockEpc(tx: Tx, epc: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'epc:' + epc}, 0))`;
 }

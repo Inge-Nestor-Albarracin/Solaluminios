@@ -37,16 +37,14 @@ export class SerialBatchService {
     const rackId = dto.aisleId ? await (dto.rackId ? rackOfAisle(this.prisma, dto.aisleId, dto.rackId) : aisleRack(this.prisma, dto.aisleId)) : undefined;
     const ownKey = `bundle-batch:${dto.operationKey}:`;
 
-    const [decoded, existing, savedHere, announced] = await Promise.all([
+    const [decoded, existing, savedHere] = await Promise.all([
       this.serial.decodeMany(epcs),
       this.prisma.bundle.findMany({ where: { epc: { in: epcs } }, include: bundleListInclude }),
       this.prisma.inventoryMovement.findMany({ where: { operationKey: { startsWith: ownKey } }, select: { bundle: { select: { epc: true } } } }),
-      this.prisma.inboundPreRegistration.findMany({ where: { epc: { in: epcs }, status: 'PENDING' }, select: { epc: true } }),
     ]);
     const byEpc = new Map(decoded.map((d) => [d.epc, d]));
     const mine = new Set(savedHere.map((m) => m.bundle.epc));
     const registered = new Map(existing.filter((b) => !mine.has(b.epc)).map((b) => [b.epc, b]));
-    const pendingChina = new Set(announced.map((a) => a.epc));
     const references = await this.prisma.reference.findMany({
       where: { id: { in: decoded.map((d) => d.reference?.id).filter((id): id is string => Boolean(id)) } },
       include: withFamilyKind,
@@ -64,7 +62,7 @@ export class SerialBatchService {
         continue;
       }
       const chip = byEpc.get(epc);
-      const reason = this.problem(chip, pendingChina.has(epc), chip?.reference ? referenceById.get(chip.reference.id) : undefined, thisMonth);
+      const reason = this.problem(chip, chip?.reference ? referenceById.get(chip.reference.id) : undefined, thisMonth);
       if (reason || !chip?.reference || !chip.finish || !chip.origin) {
         rejected.push({ epc, reason: reason ?? 'El chip no está completo' });
         continue;
@@ -96,13 +94,11 @@ export class SerialBatchService {
   // Why a chip cannot be registered by itself (null: it can).
   private problem(
     chip: Awaited<ReturnType<EpcSerialService['decodeMany']>>[number] | undefined,
-    announced: boolean,
     reference: { active: boolean; family: { kind: string } | null } | undefined,
     thisMonth: string,
   ): string | null {
     if (!chip) return 'No es un chip serializado (de fábrica o mal grabado): regístralo a mano';
     if (chip.problems.length > 0) return chip.problems.join('; ');
-    if (announced) return 'Tiene prerregistro de China: recíbelo en Recepción China';
     if (!chip.reference?.active || !reference?.active) return `La referencia ${chip.reference?.code ?? ''} está inactiva en el catálogo`;
     if (isAccessory(reference)) return `${chip.reference.code} es un accesorio: va en su canasta de la bodega de accesorios`;
     if (!chip.finish?.active) return `El color ${chip.finish?.code ?? ''} está inactivo en el catálogo`;

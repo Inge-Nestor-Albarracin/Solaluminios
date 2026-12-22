@@ -8,7 +8,7 @@ import { operatesAccessories } from './accessory-access.js';
 import { COST_ACCESS_MESSAGE, hasCostAccess } from './cost-access.js';
 
 // Roles that only reach routes naming them explicitly, not even for reading:
-// China (never inventory, costs, sales or users), billing (its tasks and the
+// China (retired on 22/12/2026: no route names it any more), billing (its tasks and the
 // orders sent to billing) and accessories (its own screens, built in stages;
 // never profiles, costs nor users).
 const RESTRICTED_ROLES: readonly UserRole[] = ['CHINA_OPERATOR', 'BILLING', 'ACCESSORIES'];

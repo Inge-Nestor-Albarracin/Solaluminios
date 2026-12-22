@@ -12,7 +12,7 @@ import { Field, Notice } from '../ui'
 interface Lot {
   id: string
   code: string
-  kind: 'CHINA_SHIPMENT' | 'MANUAL_ENTRY' | 'OPENING'
+  kind: 'CHINA_SHIPMENT' | 'MANUAL_ENTRY' | 'OPENING' | 'CONTAINER'
   origin: MaterialOrigin
   unitCost: string | null
   reference: { code: string }
@@ -20,8 +20,7 @@ interface Lot {
   supplier: { name: string } | null
   shipment: { code: string } | null
   purchaseLine: { purchase: { documentNumber: string } } | null
-  _count: { bundles: number; preRegistrations: number }
-  totals: { bundles: number; profiles: number; inStock: number; pendingBundles: number; pendingProfiles: number }
+  totals: { bundles: number; profiles: number; inStock: number }
 }
 
 interface UnclassifiedGroup {
@@ -32,7 +31,7 @@ interface UnclassifiedGroup {
   profiles: number
 }
 
-const KIND_LABEL = { CHINA_SHIPMENT: 'Envío China', MANUAL_ENTRY: 'Ingreso', OPENING: 'Apertura' } as const
+const KIND_LABEL = { CHINA_SHIPMENT: 'Envío China', MANUAL_ENTRY: 'Ingreso', OPENING: 'Apertura', CONTAINER: 'Contenedor' } as const
 
 // Lots: canonical provenance and cost. Historical stock without origin is
 // classified here into an opening lot (no new stock, audited). Nothing is
@@ -157,7 +156,6 @@ export function LotsAdmin() {
                   {lot.shipment ? ` · envío ${lot.shipment.code}` : ''}
                   {lot.purchaseLine ? ` · compra ${lot.purchaseLine.purchase.documentNumber}` : ''} · {lot.totals.bundles} paquetes ·{' '}
                   {lot.totals.profiles} perfiles ingresados ({lot.totals.inStock} en existencia)
-                  {lot.totals.pendingBundles > 0 ? ` · por recibir ${lot.totals.pendingBundles} paquetes · ${lot.totals.pendingProfiles} perfiles` : ''}
                 </small>
               </span>
               <span className="doc-side">{lot.unitCost ? `${formatUnitCost(lot.unitCost)} / perfil` : <span className="badge badge-warning">Costo pendiente</span>}</span>

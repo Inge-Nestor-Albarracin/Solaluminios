@@ -17,31 +17,21 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { CostAccess, Roles } from '../auth/auth.metadata.js';
-import { withAisleRack } from '../locations/aisle-rack.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import {
   AssignBundlesDto,
   CreateOpeningLotDto,
   CreateSalePriceDto,
-  CreateShipmentDto,
   CreateSupplierDto,
-  LinkLotsDto,
   LotQueryDto,
-  PreRegisterDto,
-  PreRegistrationQueryDto,
   PurchaseQueryDto,
-  ReceiveDto,
   SalePriceQueryDto,
   SavePurchaseDto,
   SupplierQueryDto,
   UpdateSettingsDto,
   UpdateSupplierDto,
 } from './dto/supply.dto.js';
-import { CreateListPriceDto, ListPriceQueryDto, UpdateListPriceDto } from './dto/list-prices.dto.js';
-import { InboundService } from './inbound.service.js';
-import { ListPricesService } from './list-prices.service.js';
 import { LotsService } from './lots.service.js';
 import { PurchaseImportService } from './purchase-import.service.js';
 import { PurchasesService } from './purchases.service.js';
@@ -69,7 +59,6 @@ export class SupplyController {
     private readonly purchases: PurchasesService,
     private readonly purchaseImport: PurchaseImportService,
     private readonly salePrices: SalePricesService,
-    private readonly listPrices: ListPricesService,
   ) {}
 
   @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
@@ -139,29 +128,6 @@ export class SupplyController {
   @HttpCode(HttpStatus.OK)
   disableSalePrice(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.salePrices.disable(id, sessionUser(request));
-  }
-
-  // Price list of the profiles sold without inventory: ADMIN only. Sales
-  // receive the price through GET /sales/price.
-  @Roles('ADMIN')
-  @CostAccess()
-  @Get('list-prices')
-  listListPrices(@Query() query: ListPriceQueryDto) {
-    return this.listPrices.list(query);
-  }
-
-  @Roles('ADMIN')
-  @CostAccess()
-  @Post('list-prices')
-  createListPrice(@Body() dto: CreateListPriceDto, @Req() request: AuthenticatedRequest) {
-    return this.listPrices.create(dto, sessionUser(request));
-  }
-
-  @Roles('ADMIN')
-  @CostAccess()
-  @Patch('list-prices/:id')
-  updateListPrice(@Param('id') id: string, @Body() dto: UpdateListPriceDto, @Req() request: AuthenticatedRequest) {
-    return this.listPrices.update(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
@@ -252,83 +218,5 @@ export class SupplyController {
   @HttpCode(HttpStatus.OK)
   confirmPurchase(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.purchases.confirm(id, sessionUser(request));
-  }
-
-  @Roles('ADMIN')
-  @CostAccess()
-  @Post('purchases/:id/link-lots')
-  @HttpCode(HttpStatus.OK)
-  linkLots(@Param('id') id: string, @Body() dto: LinkLotsDto, @Req() request: AuthenticatedRequest) {
-    return this.purchases.linkAfterConfirmation(id, dto, sessionUser(request));
-  }
-}
-
-// China operator (English UI) and shipment administration.
-@Controller('china')
-export class ChinaController {
-  constructor(private readonly inbound: InboundService) {}
-
-  @Roles('CHINA_OPERATOR', 'ADMIN')
-  @Get('context')
-  context() {
-    return this.inbound.chinaContext();
-  }
-
-  @Roles('CHINA_OPERATOR', 'ADMIN')
-  @Get('catalog')
-  catalog() {
-    return this.inbound.chinaCatalog();
-  }
-
-  @Roles('CHINA_OPERATOR')
-  @Post('pre-registrations')
-  preRegister(@Body() dto: PreRegisterDto, @Req() request: AuthenticatedRequest) {
-    return this.inbound.preRegister(dto, sessionUser(request));
-  }
-
-  @Roles('CHINA_OPERATOR', 'ADMIN')
-  @Get('pre-registrations')
-  listPreRegistrations(@Query() query: PreRegistrationQueryDto, @Req() request: AuthenticatedRequest) {
-    return this.inbound.listPreRegistrations(query, sessionUser(request));
-  }
-
-  @Roles('ADMIN')
-  @Get('shipments')
-  listShipments() {
-    return this.inbound.listShipments();
-  }
-
-  @Roles('ADMIN')
-  @Post('shipments')
-  openShipment(@Body() dto: CreateShipmentDto, @Req() request: AuthenticatedRequest) {
-    return this.inbound.openShipment(dto, sessionUser(request));
-  }
-
-  @Roles('ADMIN')
-  @Post('shipments/:id/close')
-  @HttpCode(HttpStatus.OK)
-  closeShipment(@Param('id') id: string) {
-    return this.inbound.closeShipment(id);
-  }
-}
-
-// Reception in Colombia of pre-registered bundles.
-@Controller('inbound')
-export class InboundController {
-  constructor(
-    private readonly inbound: InboundService,
-    private readonly prisma: PrismaService,
-  ) {}
-
-  @Roles('ADMIN', 'WAREHOUSE')
-  @Get('pre-registrations/epc/:epc')
-  find(@Param('epc') epc: string) {
-    return this.inbound.findForReception(epc.trim().toUpperCase());
-  }
-
-  @Roles('ADMIN', 'WAREHOUSE')
-  @Post('receive')
-  async receive(@Body() dto: ReceiveDto, @Req() request: AuthenticatedRequest) {
-    return this.inbound.receive(await withAisleRack(this.prisma, dto), sessionUser(request));
   }
 }

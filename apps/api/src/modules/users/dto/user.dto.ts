@@ -1,6 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
-  IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString,
+  IsBoolean, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString,
   Matches, Max, MaxLength, Min, MinLength, ValidateIf,
 } from 'class-validator';
 import { LoginEventType, UserRole } from '../../../generated/prisma/client.js';
@@ -8,6 +8,11 @@ import { ID_NUMBER_MESSAGE, ID_NUMBER_PATTERN, USERNAME_MESSAGE, USERNAME_PATTER
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const toInt = ({ value }: { value: unknown }) => (typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value);
+
+// «Operador China» was retired on 22/12/2026: accounts that have it keep it,
+// but nobody receives it any more.
+const ASSIGNABLE_ROLES: UserRole[] = ['ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'BILLING', 'ACCESSORIES'];
+const ROLE_MESSAGE = `role debe ser ${ASSIGNABLE_ROLES.join(', ')}`;
 
 // New user: name, user name («pedro.alvarez») and the ID number as initial
 // password (to be changed at the first login). E-mail optional.
@@ -37,7 +42,7 @@ export class CreateUserDto {
   email?: string;
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
-  @IsEnum(UserRole)
+  @IsIn(ASSIGNABLE_ROLES, { message: ROLE_MESSAGE })
   role?: UserRole;
 
   // SALES only: «Ventas y accesorios».
@@ -84,7 +89,7 @@ export class UpdateUserLocationDto {
 }
 
 export class UpdateUserRoleDto {
-  @IsEnum(UserRole, { message: 'role debe ser ADMIN, WAREHOUSE, SALES, READ_ONLY, CHINA_OPERATOR, BILLING o ACCESSORIES' })
+  @IsIn(ASSIGNABLE_ROLES, { message: ROLE_MESSAGE })
   role!: UserRole;
 
   // SALES only: «Ventas y accesorios». Sent with the role (absent = false).

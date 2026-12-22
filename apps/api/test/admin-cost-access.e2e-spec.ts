@@ -123,15 +123,14 @@ describe('Limited administrator without access to costs (e2e)', () => {
     expect((await http().get('/auth/me').set(as('LIMITED')).expect(200)).body.costAccess).toBe(false);
   });
 
-  it('purchases, sale prices, list prices and lots are for the owner only', async () => {
-    for (const path of ['/purchases', '/sale-prices', '/list-prices', '/lots', '/lots/unclassified']) {
+  it('purchases, sale prices and lots are for the owner only', async () => {
+    for (const path of ['/purchases', '/sale-prices', '/lots', '/lots/unclassified']) {
       await http().get(path).set(as('OWNER')).expect(200);
       const refused = await http().get(path).set(as('LIMITED')).expect(403);
       expect(refused.body.message).toMatch(/acceso a costos/);
     }
     await http().post('/purchases').set(as('LIMITED')).send({}).expect(403);
     await http().post('/sale-prices').set(as('LIMITED')).send({}).expect(403);
-    await http().post('/list-prices').set(as('LIMITED')).send({}).expect(403);
     // Still an administrator for everything else.
     await http().get('/users').set(as('LIMITED')).expect(200);
     await http().get('/sales-orders/summary').set(as('LIMITED')).expect(200);

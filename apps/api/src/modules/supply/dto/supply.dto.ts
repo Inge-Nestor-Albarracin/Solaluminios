@@ -11,7 +11,6 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -22,7 +21,6 @@ import {
 import { MaterialOrigin } from '../../../generated/prisma/client.js';
 import { DECIMAL_PATTERN } from '../../../shared/money.js';
 import { PaginationQueryDto } from '../../inventory/dto/inventory-query.dto.js';
-import { EPC_PATTERN, normalizeEpc } from '../../inventory/dto/register-bundle.dto.js';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
@@ -171,110 +169,6 @@ export class SalePriceQueryDto {
   @IsString()
   @MaxLength(50)
   purchaseId?: string;
-}
-
-// --- China shipments and pre-registration (English messages) ---------------
-
-export class CreateShipmentDto {
-  @Transform(upper)
-  @IsString()
-  @Matches(/^[A-Z0-9._-]{1,40}$/, { message: 'El código del envío admite letras, números, punto, guion y guion bajo' })
-  code!: string;
-
-  @Transform(trim)
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  notes?: string;
-}
-
-export class PreRegisterDto {
-  @Transform(({ value }: { value: unknown }) => normalizeEpc(value))
-  @IsString()
-  @IsNotEmpty({ message: 'EPC is required' })
-  @MaxLength(128)
-  @Matches(EPC_PATTERN, { message: 'EPC may only contain letters and digits' })
-  epc!: string;
-
-  @IsString()
-  @IsNotEmpty({ message: 'Reference is required' })
-  @MaxLength(50)
-  referenceId!: string;
-
-  @IsString()
-  @IsNotEmpty({ message: 'Finish / color is required' })
-  @MaxLength(50)
-  finishId!: string;
-
-  @IsInt({ message: 'Quantity must be a whole number of profiles' })
-  @Min(1, { message: 'Quantity must be at least 1 profile' })
-  @Max(1000000)
-  quantity!: number;
-
-  // Optional: the server uses the open shipment of the Chinese supplier and
-  // opens one automatically when there is none. When sent (older clients) it
-  // must still be the open shipment, never re-routed.
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  shipmentId?: string;
-
-  @IsUUID('4', { message: 'operationKey must be a UUID' })
-  operationKey!: string;
-}
-
-export class PreRegistrationQueryDto extends PaginationQueryDto {}
-
-export class ReceiveDto {
-  @Transform(({ value }: { value: unknown }) => normalizeEpc(value))
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(128)
-  @Matches(EPC_PATTERN, { message: 'El EPC solo puede contener letras y números' })
-  epc!: string;
-
-  // Profiles physically received (may differ from the expected quantity).
-  @IsInt({ message: 'La cantidad debe ser un número entero de perfiles' })
-  @Min(1)
-  @Max(1000000)
-  quantity!: number;
-
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  inventoryLocationId!: string;
-
-  // Only warehouses (bodegas) use racks; retail stores (almacenes) refuse
-  // one. Required or refused by the location type, not here.
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() || undefined : value,
-  )
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  rackId?: string;
-
-  // The aisle: the screens send it instead of the rack (racks are hidden);
-  // the bundle goes to the aisle's rack (docs/bitacora.md#pasillos-y-almacen).
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() || undefined : value,
-  )
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  aisleId?: string;
-
-  @Transform(trim)
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  discrepancyReason?: string;
-
-  @IsUUID('4')
-  operationKey!: string;
 }
 
 // --- Lots -------------------------------------------------------------------
@@ -478,22 +372,3 @@ export class SavePurchaseDto {
   lines!: PurchaseLineDto[];
 }
 
-export class LinkLotsDto {
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  lineId!: string;
-
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(50)
-  @ArrayUnique()
-  @IsString({ each: true })
-  lotIds!: string[];
-
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: 'Indica el motivo de la asociación posterior' })
-  @MaxLength(500)
-  reason!: string;
-}

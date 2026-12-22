@@ -2,13 +2,10 @@ import { useEffect, useEffectEvent, useState, type ComponentType, type SVGProps 
 import './App.css'
 import { BrandLogo } from './components/brand/BrandLogo'
 import { IconBack, IconBulk, IconChart, IconHome, IconKey, IconList, IconLogout, IconRegister, IconScan, IconSearch, IconSettings, IconTasks } from './components/icons'
-import { ChinaView } from './views/ChinaView'
 import { DispatchesView } from './views/DispatchesView'
 import { DispatchView } from './views/DispatchView'
 import { OrderView } from './views/OrderView'
 import { QuoteView } from './views/QuoteView'
-import { ReceiveView } from './views/ReceiveView'
-import { CHINA_RECEPTION } from './lib/features'
 import { SalesView } from './views/SalesView'
 import { LogoutDialog } from './components/LogoutDialog'
 import { forgetView, lastView, onOpenView, rememberView, takeLaunchView, type LaunchView } from './pwa/launchView'
@@ -62,7 +59,7 @@ function App() {
       ) : user.mustChangePassword ? (
         <ChangePasswordView forced key={user.id} />
       ) : user.role === 'CHINA_OPERATOR' ? (
-        <ChinaWorkspace key={user.id} />
+        <RetiredRole key={user.id} />
       ) : (
         <Workspace key={user.id} />
       )}
@@ -79,39 +76,26 @@ interface NavTab {
 }
 
 
-// Supplier operator in China: one screen (English), no internal menus.
-function ChinaWorkspace() {
+// «Operador China» was retired (22/12/2026): an account that still has the
+// role reaches nothing until an administrator changes it.
+function RetiredRole() {
   const { user, logout } = useSession()
   return (
-    <div className="china-shell">
-      <header className="topbar china-topbar">
-        <span className="topbar-brand">
-          <BrandLogo className="topbar-logo" variant="minimal" tone="negative" title="WeTracking" />
-          <span className="topbar-client">
-            <small>Solualuminios</small>
-            <strong>China</strong>
-          </span>
-        </span>
-        <div className="topbar-user">
-          <span className="topbar-user-text">
-            <strong>{user?.name}</strong>
-            <small>Supplier operator</small>
-          </span>
-          <button type="button" className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => logout()}>
-            <IconLogout />
-          </button>
+    <main className="content">
+      <section className="card">
+        <h1 className="subtitle">{user?.name}</h1>
+        <p>Tu usuario ya no tiene pantallas asignadas. Pídele al administrador que te cambie el rol.</p>
+        <p className="field-hint">Your account no longer has any screens. Ask the administrator to change its role.</p>
+        <div className="actions">
+          <button type="button" className="button" onClick={() => logout()}>Salir</button>
         </div>
-      </header>
-      <main className="content">
-        <ChinaView />
-      </main>
-    </div>
+      </section>
+    </main>
   )
 }
 
 const VIEW_LABELS: Record<LaunchView, string> = {
   home: 'Inicio',
-  receive: 'Recepción China',
   sales: 'Ventas',
   dispatches: 'Despachos',
   register: 'Registrar paquete',
@@ -175,7 +159,6 @@ function Workspace() {
     (!accessories || ['home', 'tasks', 'accessories', 'vouchers', 'sales', 'dispatches'].includes(name)) &&
     ((name !== 'accessories' && name !== 'vouchers') || accessoryScreens) &&
     (name !== 'register' || operator) &&
-    (name !== 'receive' || (operator && CHINA_RECEPTION)) &&
     (name !== 'sales' || canSell(user?.role)) &&
     (name !== 'dispatches' || canDispatch(user?.role)) &&
     (name !== 'admin' || user?.role === 'ADMIN')
@@ -268,7 +251,6 @@ function Workspace() {
     ...(user && ['ADMIN', 'SALES', 'WAREHOUSE'].includes(user.role)
       ? [{ name: 'requests' as const, label: 'Solicitudes a bodega', short: 'Solicitudes', icon: IconList, bottom: false as const }]
       : []),
-    ...(operator && CHINA_RECEPTION ? [{ name: 'receive' as const, label: 'Recepción China', short: 'Recepción', icon: IconScan, bottom: false as const }] : []),
     ...(accessoryScreens && !accessories ? [{ name: 'accessories' as const, label: 'Accesorios', short: 'Accesorios', icon: IconScan, bottom: false as const }] : []),
     // UI hint only: the API enforces ADMIN on every admin endpoint.
     ...(user?.role === 'ADMIN' ? [{ name: 'admin' as const, label: 'Administración', short: 'Admin', icon: IconSettings }] : []),
@@ -467,7 +449,6 @@ function Workspace() {
         ) : null}
         {view.name === 'requests' ? <MaterialRequestsView navigate={navigate} /> : null}
         {view.name === 'request' ? <MaterialRequestView key={view.id ?? 'new'} id={view.id} navigate={navigate} /> : null}
-        {view.name === 'receive' && operator && CHINA_RECEPTION ? <ReceiveView navigate={navigate} /> : null}
         {view.name === 'sales' && canSell(user?.role) ? <SalesView key={view.tab ?? 'quotes'} navigate={navigate} initialTab={view.tab} /> : null}
         {view.name === 'quote' ? <QuoteView key={view.id ?? 'new'} id={view.id} navigate={navigate} /> : null}
         {view.name === 'order' ? <OrderView key={view.id} id={view.id} navigate={navigate} onChanged={reloadTaskSummary} /> : null}

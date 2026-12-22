@@ -33,8 +33,8 @@ interface SaveResult {
 }
 
 // Why the screen already knows a chip cannot be registered by itself (the
-// API checks it again, with more: inactive references, China
-// pre-registrations, future arrivals).
+// API checks it again, with more: inactive references,
+// future arrivals).
 function problem(chip: UnregisteredChip): string | null {
   if (!chip.decoded) return 'No es un chip serializado (de fábrica o mal grabado): regístralo a mano'
   if (chip.decoded.problems.length > 0) return chip.decoded.problems.join('; ')

@@ -169,7 +169,8 @@ export function UsersAdmin() {
                                 setPending(role === choiceOf(user) ? null : { id: user.id, kind: 'role', role })
                               }}
                             >
-                              {roleOptions.map((role) => (
+                              {/* A retired role is shown until it is changed. */}
+                              {(roleOptions.includes(choiceOf(user)) ? roleOptions : [choiceOf(user), ...roleOptions]).map((role) => (
                                 <option key={role} value={role}>
                                   {choiceLabel(role)}
                                 </option>

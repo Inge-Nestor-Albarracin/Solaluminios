@@ -1,6 +1,5 @@
 import { useId, type ReactNode } from 'react'
 import { IconChevron } from '../components/icons'
-import { CHINA_RECEPTION } from '../lib/features'
 import { DevicePanel } from '../pwa/DevicePanel'
 import type { Navigate, View } from './navigation'
 
@@ -73,13 +72,6 @@ const TILE_ICONS: Record<Section, (stroke: string) => ReactNode> = {
     <g stroke={s}>
       <rect x="9" y="7" width="30" height="36" rx="4" />
       <path d="M18 7V4h12v3M15 18l3 3 5-5M15 30l3 3 5-5M27 19h6M27 31h6" />
-    </g>
-  ),
-  receive: (s) => (
-    <g stroke={s}>
-      <path d="M6 30h10l3 5h10l3-5h10" />
-      <path d="M6 30 11 14h26l5 16v10H6V30Z" />
-      <path d="M24 6v14M19 15l5 5 5-5" />
     </g>
   ),
   sales: (s) => (
@@ -188,7 +180,6 @@ export function HomeView({
       taskTile,
       ...(dispatcher ? [{ name: 'dispatches' as const, title: 'Despachos', subtitle: 'Preparar y confirmar salidas', icon: TILE_ICONS.dispatches }] : []),
       ...(seller || operator ? [{ name: 'requests' as const, title: 'Solicitudes', subtitle: 'Materiales a bodega y almacén', icon: TILE_ICONS.requests }] : []),
-      ...(operator && CHINA_RECEPTION ? [{ name: 'receive' as const, title: 'Recepción China', subtitle: 'Paquetes prerregistrados', icon: TILE_ICONS.receive }] : []),
       ...(seller && !salesFirst ? [salesTile] : []),
       ...(admin ? [{ name: 'accessories' as const, title: 'Accesorios', subtitle: 'Canastas y comprobantes', icon: TILE_ICONS.accessories }] : []),
       ...(admin ? [{ name: 'admin' as const, title: 'Administración', subtitle: 'Catálogo y usuarios', icon: TILE_ICONS.admin }] : []),

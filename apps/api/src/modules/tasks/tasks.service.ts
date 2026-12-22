@@ -213,19 +213,15 @@ export class TasksService {
     // pending instead of becoming incomplete).
     // A pending sale price closes by itself when every line has its price;
     // its assignee may also close it to keep the current prices.
-    // An incomplete bundle of a material request is validated by its
-    // reviewer at any time: marking it reviewed frees the bundle for other
-    // requests (docs/bitacora.md#solicitud-de-materiales).
+    // A line taken out of a material request (INCOMPLETE_BUNDLE) is marked
+    // reviewed at any time (docs/bitacora.md#solicitud-de-materiales).
     if (
       (task.kind === 'ACCESSORY_NOTICE' || task.kind === 'SALE_PRICE_PENDING' || task.kind === 'INCOMPLETE_BUNDLE') &&
       task.assigneeId === user.id &&
       !task.completedAt &&
       !task.cancelledAt
     ) {
-      await this.prisma.$transaction([
-        this.prisma.task.updateMany({ where: { id, completedAt: null }, data: { completedAt: now } }),
-        this.prisma.incompleteBundleReport.updateMany({ where: { taskId: id, reviewedAt: null }, data: { reviewedAt: now, reviewedById: user.id } }),
-      ]);
+      await this.prisma.task.updateMany({ where: { id, completedAt: null }, data: { completedAt: now } });
       task = await this.prisma.task.findUniqueOrThrow({ where: { id }, include: taskInclude });
       return withStatus(task, now);
     }

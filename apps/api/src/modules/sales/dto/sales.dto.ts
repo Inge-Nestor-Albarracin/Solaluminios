@@ -539,25 +539,6 @@ export class ConfirmOrderDto {
   accessoryLocationId?: string;
 }
 
-export class UpdateOrderLineDto {
-  // null or absent: any origin.
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null)
-  @IsEnum(MaterialOrigin)
-  origin?: MaterialOrigin | null;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null)
-  @IsString()
-  @MaxLength(50)
-  supplierId?: string | null;
-
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: 'Indica el motivo del cambio' })
-  @MaxLength(300)
-  reason!: string;
-}
 
 // Abono / credit orders: whether the customer already paid.
 export class UpdatePaymentStatusDto {

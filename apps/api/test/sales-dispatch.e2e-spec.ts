@@ -8,6 +8,7 @@ import { PrismaService } from '../src/infrastructure/database/prisma.service.js'
 import { OutboxService } from '../src/modules/notifications/outbox.service.js';
 import { PushDeliveryError, PushSender } from '../src/modules/push/push.sender.js';
 import { PUSH_RETRY_DELAYS_MS, VAPID_CONFIG } from '../src/modules/push/push.tokens.js';
+import { useChinaSupplierSetting } from './support/china-supplier.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
 // End-to-end acceptance of origin, purchases, quotes, orders, reservations,
@@ -25,9 +26,10 @@ class FakeSender extends PushSender {
   }
 }
 
-type Role = 'ADMIN' | 'SALES' | 'SALES2' | 'WAREHOUSE' | 'WAREHOUSE_B' | 'READ_ONLY' | 'CHINA' | 'CHINA2';
+type Role = 'ADMIN' | 'SALES' | 'SALES2' | 'WAREHOUSE' | 'WAREHOUSE_B' | 'READ_ONLY' | 'CHINA';
 
 describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
+  useChinaSupplierSetting();
   const S = uniqueSuffix();
   const sender = new FakeSender();
   let app: INestApplication<App>;
@@ -37,7 +39,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
   const ids = {
     branch: '', branchB: '', locA: '', locB: '', aisleA: '', aisleB: '', rackA: '', rackB: '',
     r1730: '', r1739: '', bm: '', np: '',
-    cn: '', n1: '', n2: '', n3: '', shipment: '', customer: '',
+    cn: '', n1: '', n2: '', n3: '', customer: '',
     purchaseF: '', lineF1730: '', lineF1739: '',
   };
   let epcCounter = 0;
@@ -96,7 +98,6 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     await user('WAREHOUSE_B', 'WAREHOUSE', `${S}B`);
     await user('READ_ONLY', 'READ_ONLY', S);
     await user('CHINA', 'CHINA_OPERATOR', S);
-    await user('CHINA2', 'CHINA_OPERATOR', `${S}2`);
 
     // A and B in different branches: a profile order takes stock from its
     // whole branch (docs/bitacora.md#ordenes-y-reservas), so B must be another one.
@@ -147,12 +148,10 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
         ['orders', () => prisma.salesOrder.deleteMany({ where: { id: { in: orders.map((o) => o.id) } } })],
         ['quotes', () => prisma.quote.deleteMany({ where: { createdById: { in: userIds } } })],
         ['customers', () => prisma.customer.deleteMany({ where: { createdById: { in: userIds } } })],
-        ['preRegistrations', () => prisma.inboundPreRegistration.deleteMany({ where: { referenceId: { in: refIds } } })],
         ['bundles', () => prisma.bundle.deleteMany({ where: { id: { in: bIds } } })],
         ['lots', () => prisma.stockLot.deleteMany({ where: { referenceId: { in: refIds } } })],
         ['salePrices', () => prisma.salePrice.deleteMany({ where: { referenceId: { in: refIds } } })],
         ['purchases', () => prisma.purchase.deleteMany({ where: { createdById: { in: userIds } } })],
-        ['shipments', () => prisma.inboundShipment.deleteMany({ where: { createdById: { in: userIds } } })],
         ['suppliers', () => prisma.supplier.deleteMany({ where: { code: { endsWith: `-${S}` } } })],
         ['settings', () => prisma.setting.deleteMany({ where: { updatedById: { in: userIds } } })],
         ['audit', () => prisma.auditEvent.deleteMany({ where: { userId: { in: userIds } } })],
@@ -173,9 +172,9 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     await app?.close();
   });
 
-  // --- 1. Suppliers, configuration and the China operator ----------------------
+  // --- 1. Suppliers and configuration ------------------------------------------
 
-  it('#1 China pre-registration: supplier and origin from configuration; no stock in Colombia', async () => {
+  it('#1 China entry: supplier from configuration; without it, a useful error and nothing saved', async () => {
     const supplier = (code: string, origins: string[]) =>
       http().post('/suppliers').set(as('ADMIN')).send({ code: `${code}-${S}`, name: `Proveedor ${code}`, origins }).expect(201);
     ids.cn = (await supplier('CN', ['CHINA'])).body.id;
@@ -184,49 +183,23 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     ids.n3 = (await supplier('N3', ['NATIONAL'])).body.id;
     await http().patch(`/suppliers/${ids.n3}`).set(as('ADMIN')).send({ active: false }).expect(200);
 
-    // Without configuration: useful error, nothing saved.
     const first = epc();
-    const unconfigured = await http()
-      .post('/china/pre-registrations')
-      .set(as('CHINA'))
-      .send({ epc: first, referenceId: ids.r1730, finishId: ids.bm, quantity: 25, shipmentId: 'none', operationKey: randomUUID() })
-      .expect(409);
-    expect(unconfigured.body.message).toMatch(/not configured/i);
+    const china = () => register('WAREHOUSE', { epc: first, referenceId: ids.r1730, finishId: ids.bm, quantity: 24, origin: 'CHINA' });
+    expect((await china().expect(409)).body.message).toMatch(/proveedor de China no está configurado/);
+    expect(await prisma.bundle.count({ where: { epc: first } })).toBe(0);
 
     await http().patch('/supply/settings').set(as('ADMIN')).send({ chinaSupplierId: ids.cn, dispatchSupervisorId: U.ADMIN }).expect(200);
-    ids.shipment = (await http().post('/china/shipments').set(as('ADMIN')).send({ code: `SHIP-${S}` }).expect(201)).body.id;
-    const context = await http().get('/china/context').set(as('CHINA')).expect(200);
-    expect(context.body).toMatchObject({ supplier: { code: `CN-${S}` }, shipment: { id: ids.shipment }, problem: null });
-
-    const key = randomUUID();
-    const body = { epc: first.toLowerCase(), referenceId: ids.r1730, finishId: ids.bm, quantity: 25, shipmentId: ids.shipment, operationKey: key };
-    const created = await http().post('/china/pre-registrations').set(as('CHINA')).send(body).expect(201);
-    expect(created.body.preRegistration).toMatchObject({ epc: first, quantity: 25, status: 'PENDING' });
-    expect(JSON.stringify(created.body)).not.toMatch(/cost|supplier|location|rack/i);
-    const replay = await http().post('/china/pre-registrations').set(as('CHINA')).send(body).expect(201);
-    expect(replay.body.replayed).toBe(true);
-    const pre = await prisma.inboundPreRegistration.findFirstOrThrow({ where: { epc: first }, include: { lot: true } });
-    expect(pre.lot).toMatchObject({ origin: 'CHINA', supplierId: ids.cn, kind: 'CHINA_SHIPMENT' });
-    expect(await prisma.bundle.count({ where: { epc: first } })).toBe(0);
-    // The lot shows what is announced and not yet received.
-    const lots = await http().get(`/lots?referenceId=${ids.r1730}&finishId=${ids.bm}&origin=CHINA&pageSize=50`).set(as('ADMIN')).expect(200);
-    expect(lots.body.items.find((lot: { id: string }) => lot.id === pre.lotId).totals).toEqual({ bundles: 0, profiles: 0, inStock: 0, pendingBundles: 1, pendingProfiles: 25 });
-    bundles.china = { id: '', epc: first };
+    const created = await china().expect(201);
+    expect(created.body.lot).toMatchObject({ origin: 'CHINA', supplier: { id: ids.cn } });
+    bundles.china = { id: created.body.id, epc: first };
   });
 
-  it('#2 China operator cannot override provenance nor read internal data', async () => {
-    const base = { referenceId: ids.r1730, finishId: ids.bm, quantity: 5, shipmentId: ids.shipment, operationKey: randomUUID() };
-    await http().post('/china/pre-registrations').set(as('CHINA')).send({ ...base, epc: epc(), supplierId: ids.n1 }).expect(400);
-    await http().post('/china/pre-registrations').set(as('CHINA')).send({ ...base, epc: epc(), origin: 'NATIONAL' }).expect(400);
-    const moved = await http().post('/china/pre-registrations').set(as('CHINA')).send({ ...base, epc: epc(), shipmentId: 'other' }).expect(409);
-    expect(moved.body.message).toMatch(/shipment changed/i);
+  it('#2 the retired «Operador China» role reaches nothing and cannot be assigned', async () => {
     for (const path of ['/inventory/bundles', '/lots', '/purchases', `/sales/availability?referenceId=${ids.r1730}&finishId=${ids.bm}`, '/tasks', '/quotes', '/suppliers', '/catalog/references', '/dispatches', '/users']) {
       await http().get(path).set(as('CHINA')).expect(403);
     }
-    expect((await http().get('/china/pre-registrations').set(as('CHINA2')).expect(200)).body.total).toBe(0);
-    expect((await http().get('/china/pre-registrations').set(as('CHINA')).expect(200)).body.total).toBe(1);
-    // Only the operator role pre-registers.
-    await http().post('/china/pre-registrations').set(as('WAREHOUSE')).send({ ...base, epc: epc() }).expect(403);
+    const refused = await http().patch(`/users/${U.READ_ONLY}/role`).set(as('ADMIN')).send({ role: 'CHINA_OPERATOR' }).expect(400);
+    expect(JSON.stringify(refused.body.message)).toMatch(/role debe ser/);
   });
 
   it('#3 national entry requires an active, admissible supplier; nothing partial is saved', async () => {
@@ -241,86 +214,6 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
       await register('WAREHOUSE', { epc: code, referenceId: ids.r1730, finishId: ids.bm, quantity: 3, ...extra }).expect(400);
       expect(await prisma.bundle.count({ where: { epc: code } })).toBe(0);
     }
-    // An announced Chinese chip goes through reception, not manual entry.
-    const manual = await register('WAREHOUSE', { epc: bundles.china.epc, referenceId: ids.r1730, finishId: ids.bm, quantity: 25, origin: 'CHINA' }).expect(409);
-    expect(manual.body.message).toMatch(/Recepción/);
-  });
-
-  it('#5 #6 reception: single, keeps expected vs received; a difference needs no explanation', async () => {
-    const found = await http().get(`/inbound/pre-registrations/epc/${bundles.china.epc}`).set(as('WAREHOUSE')).expect(200);
-    expect(found.body).toMatchObject({ expectedQuantity: 25, lot: { origin: 'CHINA', supplier: { id: ids.cn } } });
-    await http().get(`/inbound/pre-registrations/epc/${bundles.china.epc}`).set(as('CHINA')).expect(403);
-    const body = { epc: bundles.china.epc, quantity: 24, inventoryLocationId: ids.locA, rackId: ids.rackA, operationKey: randomUUID() };
-    const received = await http().post('/inbound/receive').set(as('WAREHOUSE')).send(body).expect(201);
-    expect(received.body.bundle).toMatchObject({ quantity: 24, lot: { origin: 'CHINA' } });
-    bundles.china.id = received.body.bundle.id;
-    const replay = await http().post('/inbound/receive').set(as('WAREHOUSE')).send(body).expect(201);
-    expect(replay.body.replayed).toBe(true);
-    const again = await http().post('/inbound/receive').set(as('WAREHOUSE')).send({ ...body, operationKey: randomUUID(), discrepancyReason: 'x' }).expect(409);
-    expect(again.body.message).toMatch(/ya fue recibido/);
-    const pre = await prisma.inboundPreRegistration.findFirstOrThrow({ where: { epc: bundles.china.epc } });
-    expect(pre).toMatchObject({ status: 'RECEIVED', expectedQuantity: 25, receivedQuantity: 24, receivedBundleId: bundles.china.id, discrepancyReason: 'Diferencia en recepción: 25 previstos, 24 recibidos' });
-    expect(await prisma.inventoryMovement.count({ where: { bundleId: bundles.china.id, type: 'ENTRY' } })).toBe(1);
-    expect(await prisma.auditEvent.count({ where: { entityId: pre.id, action: 'RECEIVED_WITH_DIFFERENCE' } })).toBe(1);
-  });
-
-  it('China pre-registration needs no shipment: one is opened automatically and shared', async () => {
-    await http().post(`/china/shipments/${ids.shipment}/close`).set(as('ADMIN')).expect(200);
-    const context = await http().get('/china/context').set(as('CHINA')).expect(200);
-    expect(context.body).toMatchObject({ shipment: null, problem: null });
-    const codes = [epc(), epc()];
-    const created = await Promise.all(
-      codes.map((code) => http().post('/china/pre-registrations').set(as('CHINA')).send({ epc: code, referenceId: ids.r1730, finishId: ids.bm, quantity: 3, operationKey: randomUUID() })),
-    );
-    expect(created.map((r) => r.status)).toEqual([201, 201]);
-    const rows = await prisma.inboundPreRegistration.findMany({ where: { epc: { in: codes } }, include: { shipment: true, lot: true } });
-    expect(new Set(rows.map((r) => r.shipmentId)).size).toBe(1);
-    expect(rows[0].shipment).toMatchObject({ status: 'OPEN', supplierId: ids.cn });
-    expect(rows[0].shipment.code).toMatch(/^AUTO-\d{8}/);
-    expect(rows[0].lot).toMatchObject({ origin: 'CHINA', supplierId: ids.cn });
-    ids.shipment = rows[0].shipmentId;
-  });
-
-  // Races that need the (global) China configuration run here, in sequence
-  // with the rest of this file, 20 rounds each with fresh chips.
-  const sorted = (results: { status: number }[]) => results.map((r) => r.status).sort((a, b) => a - b).join('/');
-
-  it('#5 the same pre-registered EPC received by two workers at once (20 rounds): one bundle, one ENTRY', async () => {
-    await prisma.user.update({ where: { id: U.WAREHOUSE_B }, data: { defaultInventoryLocationId: ids.locA } });
-    const outcomes: string[] = [];
-    for (let round = 0; round < 20; round += 1) {
-      const code = epc();
-      await http()
-        .post('/china/pre-registrations')
-        .set(as('CHINA'))
-        .send({ epc: code, referenceId: ids.r1739, finishId: ids.bm, quantity: 6, operationKey: randomUUID() })
-        .expect(201);
-      const results = await Promise.all(
-        (['WAREHOUSE', 'WAREHOUSE_B'] as const).map((who) =>
-          http().post('/inbound/receive').set(as(who)).send({ epc: code, quantity: 6, inventoryLocationId: ids.locA, rackId: ids.rackA, operationKey: randomUUID() }),
-        ),
-      );
-      const rows = await prisma.bundle.findMany({ where: { epc: code }, include: { _count: { select: { movements: true } } } });
-      outcomes.push(`${sorted(results)}:${rows.length}b${rows[0]?._count.movements ?? 0}m`);
-    }
-    await prisma.user.update({ where: { id: U.WAREHOUSE_B }, data: { defaultInventoryLocationId: ids.locB } });
-    expect(outcomes).toEqual(Array(20).fill('201/409:1b1m'));
-  });
-
-  it('#5 pre-registration and manual entry of the same chip at once (20 rounds): never both', async () => {
-    const outcomes: string[] = [];
-    for (let round = 0; round < 20; round += 1) {
-      const code = epc();
-      const results = await Promise.all([
-        http().post('/china/pre-registrations').set(as('CHINA')).send({ epc: code, referenceId: ids.r1739, finishId: ids.bm, quantity: 4, operationKey: randomUUID() }),
-        register('WAREHOUSE', { epc: code, referenceId: ids.r1739, finishId: ids.bm, quantity: 4, origin: 'NATIONAL', supplierId: ids.n1 }),
-      ]);
-      const total =
-        (await prisma.bundle.count({ where: { epc: code } })) +
-        (await prisma.inboundPreRegistration.count({ where: { epc: code, status: { not: 'CANCELLED' } } }));
-      outcomes.push(`${sorted(results)}:${total}`);
-    }
-    expect(outcomes).toEqual(Array(20).fill('201/409:1'));
   });
 
   it('#4 same reference and finish from China and National with several suppliers stay separate', async () => {
@@ -382,7 +275,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     // Lots pending cost show what they hold, for matching a purchase.
     const lotId = (await prisma.bundle.findUniqueOrThrow({ where: { id: bundles.n1a.id } })).lotId;
     const lots = await http().get(`/lots?referenceId=${ids.r1730}&finishId=${ids.bm}&origin=NATIONAL&costPending=true&pageSize=50`).set(as('ADMIN')).expect(200);
-    expect(lots.body.items.find((lot: { id: string }) => lot.id === lotId).totals).toEqual({ bundles: 1, profiles: 30, inStock: 30, pendingBundles: 0, pendingProfiles: 0 });
+    expect(lots.body.items.find((lot: { id: string }) => lot.id === lotId).totals).toEqual({ bundles: 1, profiles: 30, inStock: 30 });
   });
 
   // --- 2. Purchases and costs ---------------------------------------------------

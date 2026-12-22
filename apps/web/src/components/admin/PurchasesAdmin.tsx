@@ -112,18 +112,15 @@ interface LotOption {
   supplier: { name: string } | null
   reference: { code: string }
   finish: { code: string; description: string | null }
-  totals: { bundles: number; profiles: number; inStock: number; pendingBundles: number; pendingProfiles: number }
+  totals: { bundles: number; profiles: number; inStock: number }
 }
 
 const plural = (count: number, one: string, many: string) => `${count.toLocaleString('es-CO')} ${count === 1 ? one : many}`
 
 // What a lot holds: bundles and profiles that came in (an exit does not
-// change what the purchase documents) plus, for China, what is still announced.
-function lotContents(totals: LotOption['totals']) {
-  const parts = [`${plural(totals.bundles, 'paquete', 'paquetes')} · ${plural(totals.profiles, 'perfil', 'perfiles')}`]
-  if (totals.pendingBundles > 0) parts.push(`por recibir ${plural(totals.pendingBundles, 'paquete', 'paquetes')} · ${plural(totals.pendingProfiles, 'perfil', 'perfiles')}`)
-  return parts.join(' + ')
-}
+// change what the purchase documents).
+const lotContents = (totals: LotOption['totals']) =>
+  `${plural(totals.bundles, 'paquete', 'paquetes')} · ${plural(totals.profiles, 'perfil', 'perfiles')}`
 
 // `origin`: the supplier's, when it sells a single one (a China-only
 // supplier never gets a «Nacional» line by default).
@@ -142,9 +139,6 @@ const emptyLine = (origin: MaterialOrigin = 'NATIONAL'): LineDraft => ({
 })
 
 const dec = purchaseDecimal
-
-// Profiles a lot documents: what came in plus, for China, what is still announced.
-const lotProfiles = (lot: LotOption) => lot.totals.profiles + lot.totals.pendingProfiles
 
 // `onChange` receives the selected lots and their profiles, so the line can
 // take its quantity from them.
@@ -170,11 +164,11 @@ function LotPicker({
   const selected = items.filter((lot) => chosen.includes(lot.id))
   const sum = (key: keyof LotOption['totals']) => selected.reduce((total, lot) => total + lot.totals[key], 0)
   const lineProfiles = Number(line.quantity)
-  const selectedProfiles = sum('profiles') + sum('pendingProfiles')
+  const selectedProfiles = sum('profiles')
   const hint =
     selected.length === 0
       ? 'Lotes de ese material y origen con costo pendiente.'
-      : `Seleccionado: ${lotContents({ bundles: sum('bundles'), profiles: sum('profiles'), inStock: sum('inStock'), pendingBundles: sum('pendingBundles'), pendingProfiles: sum('pendingProfiles') })}` +
+      : `Seleccionado: ${lotContents({ bundles: sum('bundles'), profiles: sum('profiles'), inStock: sum('inStock') })}` +
         (Number.isInteger(lineProfiles) && lineProfiles > 0 && lineProfiles !== selectedProfiles
           ? `. El renglón dice ${plural(lineProfiles, 'perfil', 'perfiles')}: revisa que correspondan.`
           : '.')
@@ -211,7 +205,7 @@ function LotPicker({
                   checked={chosen.includes(lot.id)}
                   onChange={(e) => {
                     const next = e.target.checked ? [...chosen, lot.id] : chosen.filter((id) => id !== lot.id)
-                    onChange(next.join(','), items.filter((option) => next.includes(option.id)).reduce((total, option) => total + lotProfiles(option), 0))
+                    onChange(next.join(','), items.filter((option) => next.includes(option.id)).reduce((total, option) => total + option.totals.profiles, 0))
                   }}
                 />
                 <span>

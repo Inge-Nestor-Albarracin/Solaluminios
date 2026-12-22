@@ -66,7 +66,6 @@ const MESSAGES: Record<string, { body: string; view: View }> = {
   'material-request-shipped': { body: 'Salió de bodega una solicitud de materiales. Revísala en Tareas.', view: 'tasks' },
   'material-request-received': { body: 'El almacén recibió una solicitud de materiales.', view: 'home' },
   'material-request-cancelled': { body: 'Se canceló una solicitud de materiales que tenías asignada.', view: 'tasks' },
-  'material-request-incomplete': { body: 'Bodega encontró un paquete incompleto en una solicitud. Revísalo en Tareas.', view: 'tasks' },
   'material-request-line-removed': { body: 'Bodega quitó un renglón de una solicitud: el material está en paquetes sin chip. Revísalo en Tareas.', view: 'tasks' },
   'billing-requested': { body: 'Tienes una orden de venta por facturar. Ábrela en Tareas.', view: 'tasks' },
   'billing-cancelled': { body: 'Una orden que tenías por facturar ya no requiere factura.', view: 'tasks' },

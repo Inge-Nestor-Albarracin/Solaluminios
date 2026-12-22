@@ -50,9 +50,6 @@ export const IconFilter = (p: P) => (
 export const IconChevron = (p: P) => (
   <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>
 )
-export const IconTag = (p: P) => (
-  <Icon {...p}><path d="M3 12V4h8l9 9-8 8-9-9Z" /><circle cx="7.5" cy="8.5" r="1.2" /></Icon>
-)
 export const IconPin = (p: P) => (
   <Icon {...p}><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21Z" /><circle cx="12" cy="9.5" r="2.5" /></Icon>
 )

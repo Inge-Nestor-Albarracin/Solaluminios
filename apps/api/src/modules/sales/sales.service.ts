@@ -45,7 +45,6 @@ import type {
   SalePriceQueryDto,
   SaveCustomerDto,
   SaveQuoteDto,
-  UpdateOrderLineDto,
 } from './dto/sales.dto.js';
 import {
   GLOBAL_DISCOUNT_MIN,
@@ -1972,35 +1971,6 @@ export class SalesService {
     return { ...order, lines };
   }
 
-  async updateOrderLine(orderId: string, lineId: string, dto: UpdateOrderLineDto, user: SafeUser) {
-    await this.prisma.$transaction(async (tx) => {
-      const order = await this.lockOrder(tx, orderId, user);
-      if (!['DRAFT', 'PENDING_SUPPLY'].includes(order.status)) {
-        throw new ConflictException('El origen solo se cambia antes de confirmar la orden');
-      }
-      const line = await tx.salesOrderLine.findFirst({ where: { id: lineId, salesOrderId: orderId } });
-      if (!line) throw new NotFoundException('El renglón no pertenece a la orden');
-      let supplierName: string | null = null;
-      if (dto.supplierId) {
-        const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId } });
-        if (!supplier?.active || (dto.origin && !supplier.origins.includes(dto.origin))) {
-          throw new BadRequestException('El proveedor no está activo o no suministra ese origen');
-        }
-        supplierName = supplier.name;
-      }
-      await tx.salesOrderLine.update({ where: { id: lineId }, data: { origin: dto.origin ?? null, supplierId: dto.supplierId ?? null, supplierName } });
-      await audit(tx, {
-        entity: 'SalesOrderLine',
-        entityId: lineId,
-        action: 'PROVENANCE_CHANGED',
-        userId: user.id,
-        reason: dto.reason,
-        data: { from: { origin: line.origin, supplierId: line.supplierId }, to: { origin: dto.origin ?? null, supplierId: dto.supplierId ?? null } },
-      });
-    });
-    return this.getOrder(orderId, user);
-  }
-
   async lockOrder(tx: Tx, id: string, user: SafeUser) {
     await setLockTimeout(tx);
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "sales_orders" WHERE id = ${id} FOR UPDATE`;
@@ -2363,11 +2333,6 @@ export class SalesService {
 
   private customerContact(customer: { taxId: string | null; address: string | null; phone: string | null; email: string | null } | null) {
     return { taxId: customer?.taxId ?? null, address: customer?.address ?? null, phone: customer?.phone ?? null, email: customer?.email ?? null };
-  }
-
-  // SALES may act only on its own orders (BOLA). ADMIN on any.
-  assertOwner(order: { createdById: string }, user: SafeUser) {
-    if (user.role !== 'ADMIN' && order.createdById !== user.id) throw new ForbiddenException('No tienes permisos sobre esta orden');
   }
 }
 

@@ -71,13 +71,6 @@ export class SettingsService {
           if (!supplier.active || !supplier.origins.includes('CHINA')) {
             throw new BadRequestException('El proveedor de China debe estar activo y suministrar material de origen China');
           }
-          // Shipments are opened automatically per supplier: the previous
-          // supplier's open shipment is closed so provenances never mix. Its
-          // pre-registered bundles can still be received.
-          await tx.inboundShipment.updateMany({
-            where: { status: 'OPEN', supplierId: { not: supplier.id } },
-            data: { status: 'CLOSED', closedAt: new Date() },
-          });
         }
         await this.write(tx, SETTING_KEYS.chinaSupplierId, input.chinaSupplierId, userId);
       }

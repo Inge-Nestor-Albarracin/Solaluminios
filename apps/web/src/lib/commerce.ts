@@ -88,18 +88,6 @@ export function availableByBranch(groups: AvailabilityGroup[]): { id: string; na
   return [...places.values()].sort((a, b) => b.available - a.available || a.name.localeCompare(b.name))
 }
 
-export function availableByLocation(groups: AvailabilityGroup[]): { id: string; name: string; available: number }[] {
-  const places = new Map<string, { id: string; name: string; available: number }>()
-  for (const group of groups) {
-    for (const location of group.locations) {
-      const place = places.get(location.id) ?? { id: location.id, name: location.name, available: 0 }
-      place.available += location.available
-      places.set(location.id, place)
-    }
-  }
-  return [...places.values()].sort((a, b) => b.available - a.available || a.name.localeCompare(b.name))
-}
-
 export type PricingMethod = 'MARKUP_ON_COST' | 'GROSS_MARGIN' | 'MANUAL' | 'PRICE_LIST'
 
 export const PRICING_LABEL: Record<PricingMethod, string> = {
@@ -107,13 +95,6 @@ export const PRICING_LABEL: Record<PricingMethod, string> = {
   GROSS_MARGIN: 'Margen bruto sobre venta',
   MANUAL: 'Precio manual autorizado',
   PRICE_LIST: 'Precio de lista (sin inventario)',
-}
-
-export const PRICING_HELP: Record<PricingMethod, string> = {
-  MARKUP_ON_COST: 'Precio sin IVA = costo × (1 + %). Ej.: costo 9.700 con 30 % → 12.610.',
-  GROSS_MARGIN: 'Precio sin IVA = costo ÷ (1 − %). Ej.: costo 9.700 con 30 % → 13.857,14. No es la utilidad neta.',
-  MANUAL: 'Precio comercial autorizado; requiere motivo y queda auditado.',
-  PRICE_LIST: 'Precio que fija administración para los perfiles que se venden sin inventario.',
 }
 
 export interface QuoteLine {
@@ -624,7 +605,3 @@ export const SALE_TYPE_LABEL: Record<SaleType, string> = { RETAIL: 'Detal', WIND
 // Whether a quote / order charges labour (assembly or installation).
 export const hasLabour = (document: { assemblyAmount?: string; installationAmount?: string }) =>
   Number(document.assemblyAmount ?? 0) > 0 || Number(document.installationAmount ?? 0) > 0
-
-export function materialLabel(line: { referenceCode: string; finishCode: string; finishDescription?: string | null }) {
-  return `${line.referenceCode} · ${line.finishDescription ?? line.finishCode}`
-}

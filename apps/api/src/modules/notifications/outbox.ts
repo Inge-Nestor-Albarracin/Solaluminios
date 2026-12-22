@@ -27,8 +27,6 @@ export type NotificationKind =
   | 'material-request-shipped'
   | 'material-request-received'
   | 'material-request-cancelled'
-  // To the reviewer of incomplete bundles (setting).
-  | 'material-request-incomplete'
   | 'material-request-line-removed'
   // Billing: to the billing user (order to invoice / no longer to invoice /
   // invoiced order cancelled: void it) and to the seller (invoiced).

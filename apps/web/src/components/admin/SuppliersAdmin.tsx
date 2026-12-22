@@ -13,15 +13,6 @@ interface Settings {
   incompleteReviewer: { id: string; name: string } | null
 }
 
-interface Shipment {
-  id: string
-  code: string
-  status: 'OPEN' | 'CLOSED'
-  createdAt: string
-  supplier: { name: string }
-  _count: { preRegistrations: number }
-}
-
 // Real supplier names are entered here (none are invented). A supplier may
 // provide China and/or National material; the fixed Chinese supplier and
 // the dispatch supervisor are configured below.
@@ -30,9 +21,7 @@ export function SuppliersAdmin() {
   const suppliers = useLoad<Supplier[]>('/suppliers')
   const settings = useLoad<Settings>('/supply/settings')
   const users = useLoad<AdminUser[]>('/users')
-  const shipments = useLoad<Shipment[]>('/china/shipments')
   const [form, setForm] = useState({ code: '', name: '', taxId: '', origins: [] as MaterialOrigin[] })
-  const [shipmentCode, setShipmentCode] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const mutation = useMutation()
 
@@ -63,21 +52,6 @@ export function SuppliersAdmin() {
       setMessage('Configuración guardada.')
     })
 
-  const openShipment = async (event: FormEvent) => {
-    event.preventDefault()
-    const ok = await mutation.run(() => request('/china/shipments', { method: 'POST', body: { code: shipmentCode } }))
-    if (ok) {
-      setShipmentCode('')
-      shipments.reload()
-    }
-  }
-
-  const closeShipment = (id: string) =>
-    mutation.run(async () => {
-      await request(`/china/shipments/${encodeURIComponent(id)}/close`, { method: 'POST' })
-      shipments.reload()
-    })
-
   const chinaCandidates = (suppliers.data ?? []).filter((s) => s.active && s.origins.includes('CHINA'))
   const supervisors = (users.data ?? []).filter((u) => u.active && (u.role === 'ADMIN' || u.role === 'WAREHOUSE'))
   const reviewers = (users.data ?? []).filter((u) => u.active && (u.role === 'ADMIN' || u.role === 'WAREHOUSE' || u.role === 'SALES'))
@@ -91,7 +65,7 @@ export function SuppliersAdmin() {
         <h2 className="subtitle">Configuración</h2>
         {settings.loading && !settings.data ? <Loading /> : null}
         <div className="form-grid">
-          <Field label="Proveedor fijo de China" hint="Se asigna automáticamente a los prerregistros de los operadores de China.">
+          <Field label="Proveedor fijo de China" hint="Se asigna solo al registrar paquetes de origen China.">
             <select value={settings.data?.chinaSupplier?.id ?? ''} disabled={mutation.pending} onChange={(e) => void saveSetting({ chinaSupplierId: e.target.value || null })}>
               <option value="">Sin configurar</option>
               {chinaCandidates.map((s) => (
@@ -155,33 +129,6 @@ export function SuppliersAdmin() {
           </fieldset>
           <div className="actions">
             <button type="submit" className="button" disabled={mutation.pending || !form.code || !form.name || form.origins.length === 0}>Crear proveedor</button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card">
-        <h2 className="subtitle">Envíos de China</h2>
-        <p className="field-hint">Se abren solos con el primer prerregistro de China: no hace falta crearlos ni escribir un código. Opcionalmente puedes cerrar el abierto cuando salga el contenedor o abrir uno con un código propio.</p>
-        <ul className="doc-list">
-          {(shipments.data ?? []).map((shipment) => (
-            <li key={shipment.id} className="doc-row static">
-              <span className="doc-main">
-                <strong>{shipment.code}</strong>
-                <small>{shipment.supplier.name} · {shipment._count.preRegistrations} paquetes prerregistrados</small>
-              </span>
-              <span className="doc-side">
-                <span className={`badge ${shipment.status === 'OPEN' ? '' : 'badge-muted'}`}>{shipment.status === 'OPEN' ? 'Abierto' : 'Cerrado'}</span>
-                {shipment.status === 'OPEN' ? (
-                  <button type="button" className="text-button" disabled={mutation.pending} onClick={() => void closeShipment(shipment.id)}>Cerrar</button>
-                ) : null}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <form className="form-grid" onSubmit={(e) => void openShipment(e)}>
-          <Field label="Código del nuevo envío (opcional)"><input value={shipmentCode} onChange={(e) => setShipmentCode(e.target.value)} maxLength={40} /></Field>
-          <div className="actions">
-            <button type="submit" className="button button-secondary" disabled={mutation.pending || !shipmentCode.trim()}>Abrir envío</button>
           </div>
         </form>
       </section>

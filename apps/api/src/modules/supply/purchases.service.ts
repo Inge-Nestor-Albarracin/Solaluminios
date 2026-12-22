@@ -21,7 +21,7 @@ import {
 } from './container-purchase.js';
 import { assignChiplessCost, chiplessLotsFor } from './chipless-pricing.js';
 import { computePurchase } from './costing.js';
-import type { LinkLotsDto, PurchaseLineDto, PurchaseQueryDto, SavePurchaseDto } from './dto/supply.dto.js';
+import type { PurchaseLineDto, PurchaseQueryDto, SavePurchaseDto } from './dto/supply.dto.js';
 import { purchaseRows } from './purchase-rows.js';
 
 const purchaseInclude = {
@@ -365,34 +365,6 @@ export class PurchasesService {
             data: { purchaseId: id, lineNo: line.lineNo, unitCostCop: line.unitCostCop?.toString() ?? null },
           });
         }
-      }
-    });
-    return this.get(id);
-  }
-
-  // Links lots to a line of a CONFIRMED purchase (e.g. bundles received after
-  // the invoice). Audited; never overwrites a cost already confirmed.
-  async linkAfterConfirmation(id: string, dto: LinkLotsDto, user: SafeUser) {
-    await this.prisma.$transaction(async (tx) => {
-      await setLockTimeout(tx);
-      const purchase = await tx.purchase.findUnique({ where: { id } });
-      if (!purchase) throw new NotFoundException('La compra no existe');
-      if (purchase.status !== 'CONFIRMED') throw new BadRequestException('Para un borrador, asocia los lotes al guardar la compra');
-      const line = await tx.purchaseLine.findFirst({ where: { id: dto.lineId, purchaseId: id } });
-      if (!line) throw new NotFoundException('El renglón no pertenece a esta compra');
-      await tx.$queryRaw`SELECT id FROM "stock_lots" WHERE id = ANY(${[...dto.lotIds].sort()}::text[]) ORDER BY id FOR UPDATE`;
-      await this.linkLots(tx, line.id, dto.lotIds, purchase.supplierId);
-      const now = new Date();
-      await tx.stockLot.updateMany({ where: { id: { in: dto.lotIds } }, data: { unitCost: line.unitCostCop, costConfirmedAt: now } });
-      for (const lotId of dto.lotIds) {
-        await audit(tx, {
-          entity: 'StockLot',
-          entityId: lotId,
-          action: 'COST_LINKED_AFTER_CONFIRMATION',
-          userId: user.id,
-          reason: dto.reason,
-          data: { purchaseId: id, lineNo: line.lineNo, unitCostCop: line.unitCostCop?.toString() ?? null },
-        });
       }
     });
     return this.get(id);

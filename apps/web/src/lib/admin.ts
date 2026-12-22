@@ -1,11 +1,9 @@
 import type { UserRole } from '../api/types'
 
-export const ROLES: UserRole[] = ['ADMIN', 'WAREHOUSE', 'SALES', 'READ_ONLY', 'CHINA_OPERATOR', 'BILLING', 'ACCESSORIES']
-
 // What the administrator picks: a role, or «Ventas y accesorios» (SALES with
 // accessoryAccess in the API).
 export type RoleChoice = UserRole | 'SALES_ACCESSORIES'
-export const ROLE_CHOICES: RoleChoice[] = ['ADMIN', 'WAREHOUSE', 'SALES', 'SALES_ACCESSORIES', 'READ_ONLY', 'CHINA_OPERATOR', 'BILLING', 'ACCESSORIES']
+export const ROLE_CHOICES: RoleChoice[] = ['ADMIN', 'WAREHOUSE', 'SALES', 'SALES_ACCESSORIES', 'READ_ONLY', 'BILLING', 'ACCESSORIES']
 export const choiceOf = (user: { role: UserRole; accessoryAccess: boolean }): RoleChoice =>
   user.role === 'SALES' && user.accessoryAccess ? 'SALES_ACCESSORIES' : user.role
 export const roleBody = (choice: RoleChoice) =>
@@ -18,7 +16,7 @@ export const ROLE_DESCRIPTIONS: Record<RoleChoice, string> = {
   SALES: 'Clientes, cotizaciones y órdenes propias; generar despachos de sus órdenes. Consulta de inventario.',
   SALES_ACCESSORIES: 'Lo de Ventas y además lo de Accesorios: canastas, ingresos y compras de accesorios, y los despachos de accesorios.',
   READ_ONLY: 'Solo consulta de inventario, más sus propias tareas. Sin precios ni órdenes.',
-  CHINA_OPERATOR: 'Solo prerregistra paquetes del proveedor chino configurado (interfaz en inglés). Sin inventario ni costos.',
+  CHINA_OPERATOR: 'Rol retirado: no tiene pantallas. Cámbialo por otro.',
   BILLING: 'Recibe las órdenes que requieren facturación, descarga su PDF y registra el número de factura. Sin inventario, cotizaciones ni costos.',
   ACCESSORIES: 'Bodega de accesorios. Por ahora solo ve sus tareas; las canastas, ingresos, ventas de mostrador y despachos de accesorios llegan en las próximas entregas. Sin perfiles, costos ni usuarios.',
 }
@@ -74,22 +72,6 @@ export interface LoginEvent {
   at: string
   user: { id: string; name: string; username: string } | null
   actor: { id: string; name: string } | null
-}
-
-const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_'
-
-// Random initial password (16 chars, ~93 bits) from the browser CSPRNG.
-// Rejection sampling keeps every character equally likely.
-export function generatePassword(length = 16): string {
-  const size = PASSWORD_ALPHABET.length
-  const limit = 256 - (256 % size)
-  let out = ''
-  while (out.length < length) {
-    for (const byte of crypto.getRandomValues(new Uint8Array(length * 2))) {
-      if (byte < limit && out.length < length) out += PASSWORD_ALPHABET[byte % size]
-    }
-  }
-  return out
 }
 
 // Case- and accent-insensitive text match for client-side search.
