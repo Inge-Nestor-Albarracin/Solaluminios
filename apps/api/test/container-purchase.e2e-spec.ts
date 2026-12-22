@@ -164,6 +164,22 @@ describe('Container purchase (e2e)', () => {
     expect((await post(body({ packingListId: undefined, containerFortnights: undefined }))).body.message).toBe('Renglón 1: el precio público solo aplica a una compra de contenedor');
   });
 
+  it('a cost far too low for its price is refused, not a server error when confirming (22/12/2026)', async () => {
+    const low = body({ lines: [line('A', { quantity: 100, grossAmount: '500', publicPrice: '20000' })] });
+    const saved = await http().post('/purchases').set(as('ADMIN')).send(low);
+    expect(saved.status).toBe(400);
+    expect(saved.body.message).toMatch(/^Renglón 1: El costo \(.*\) es muy bajo para el precio \(20000\)/);
+    // A draft saved before that check: confirming it says why and changes nothing.
+    const draft = (await http().post('/purchases').set(as('ADMIN')).send(body({ lines: [line('A', { publicPrice: '23800' })] })).expect(201)).body as { id: string };
+    await prisma.purchaseLine.updateMany({ where: { purchaseId: draft.id }, data: { unitCostCop: '5' } });
+    const confirmed = await http().post(`/purchases/${draft.id}/confirm`).set(as('ADMIN'));
+    expect(confirmed.status).toBe(400);
+    expect(confirmed.body.message).toMatch(/^Renglón 1: El costo \(5\) es muy bajo/);
+    expect((await prisma.purchase.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe('DRAFT');
+    await prisma.purchaseLine.deleteMany({ where: { purchaseId: draft.id } });
+    await prisma.purchase.delete({ where: { id: draft.id } });
+  });
+
   it('saves the draft and says what confirming will do with each line', async () => {
     const saved = (await http().post('/purchases').set(as('ADMIN')).send(body()).expect(201)).body as Detail;
     ids.purchase = saved.id;

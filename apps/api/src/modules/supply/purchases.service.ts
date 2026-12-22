@@ -15,6 +15,7 @@ import {
   createContainerSalePrice,
   fortnightLabel,
   moveToContainer,
+  priceProblem,
   priceWithoutTax,
   type ContainerCandidate,
 } from './container-purchase.js';
@@ -193,6 +194,8 @@ export class PurchasesService {
       if (cost && !price.greaterThan(cost)) {
         throw new BadRequestException(`Renglón ${n}: el precio público sin IVA (${price.toFixed(2)}) no supera el costo por perfil (${cost.toFixed(2)})`);
       }
+      const problem = cost ? priceProblem(dec(line.publicPrice), cost) : null;
+      if (problem) throw new BadRequestException(`Renglón ${n}: ${problem}`);
     });
   }
 

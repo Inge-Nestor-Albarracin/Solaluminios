@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { MaterialOrigin, Prisma } from '../../generated/prisma/client.js';
 import { nextNumber, type Tx } from '../../shared/db.js';
 import { Decimal, HUNDRED, money } from '../../shared/money.js';
@@ -239,6 +240,10 @@ export async function createContainerSalePrice(
   options: { origin?: MaterialOrigin; source?: string } = {},
 ) {
   if (!line.publicPrice || !line.unitCostCop) return null;
+  // Drafts saved before the price was checked: a clear answer instead of a
+  // numeric overflow (500). Nothing of the confirmation is kept.
+  const problem = priceProblem(line.publicPrice, line.unitCostCop);
+  if (problem) throw new BadRequestException(`Renglón ${line.lineNo}: ${problem}`);
   const origin = options.origin ?? 'CHINA';
   const unitPrice = priceWithoutTax(line.publicPrice);
   // Same lock as SalePricesService: one enabled price per material.
