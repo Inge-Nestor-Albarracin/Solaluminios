@@ -877,7 +877,8 @@
 
 .notice-success { background: var(--success-bg); border-color: var(--success-border); }
 .notice-error { background: var(--error-bg); border-color: var(--error-border); }
-.notice-warning { background: var(--warning-bg); border-color: var(--warning-border); }
+/* Warnings in red too (user, 22/12/2026); blue and green stay. */
+.notice-warning { background: var(--error-bg); border-color: var(--error-border); }
 .notice-info { background: var(--info-bg); border-color: var(--info-border); }
 
 .confirm {
@@ -2427,8 +2428,14 @@ tr.subrow td:first-child {
 
 .task-card.completed h3 {
   color: var(--muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--line-strong);
+}
+
+/* Numbers of the dispatch, under its customer. */
+.task-subtitle {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 600;
 }
 
 .task-status {
@@ -3977,8 +3984,9 @@ button.doc-row:focus-visible {
 
 /* Stock of the line that the seller's own location cannot cover. */
 .quote-line-info > span.stock-warning {
-  background: var(--warning-bg);
-  box-shadow: inset 0 0 0 1px var(--warning-border);
+  background: var(--error-bg);
+  box-shadow: inset 0 0 0 1px var(--error-border);
+  color: var(--danger);
   font-size: 15px;
 }
 

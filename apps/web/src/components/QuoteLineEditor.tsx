@@ -104,7 +104,9 @@ export function LineEditor({
     .filter((p) => !myPlace || p.id === myPlace.id)
     .reduce((total, p) => total + p.available, 0)
   const wanted = Number(line.quantity)
-  const shortHere = myPlace && here !== null && Number.isInteger(wanted) && wanted > here ? wanted : null
+  const place = myPlace ? ` en ${myPlace.name}` : ''
+  // Not enough, or nothing at all (said before any quantity is typed).
+  const short = available === 0 || (Number.isInteger(wanted) && wanted > available)
   const elsewhereText = elsewhere.map((p) => `${p.name}: ${p.available.toLocaleString('es-CO')}`).join(' · ')
   // Kept from a saved quote (the API still accepts it); not chosen by sales.
   const requiredSupplier = line.supplierId ? suppliers.find((s) => s.id === line.supplierId)?.name ?? 'proveedor exigido' : null
@@ -133,7 +135,7 @@ export function LineEditor({
           value={line.catalog}
           onChange={(catalog) => set({ catalog })}
         />
-        <Field label={accessory ? 'Unidades' : retal ? 'Pedazos' : length ? 'Piezas' : 'Perfiles'}>
+        <Field label={accessory ? 'Unidades' : retal ? 'Pedazos' : length ? 'Cantidad' : 'Perfiles'}>
           <input type="number" inputMode="numeric" min={1} value={line.quantity} onChange={(e) => set({ quantity: e.target.value })} />
         </Field>
         {byLength ? (
@@ -231,10 +233,10 @@ export function LineEditor({
           </span>
         ) : null}
         {availability.data && !untracked && !retal && myPlace && elsewhere.length > 0 ? <span>En otras sucursales: {elsewhereText}</span> : null}
-        {availability.data && !untracked && !retal && shortHere && myPlace ? (
+        {availability.data && !untracked && !retal && short ? (
           <span className="stock-warning">
-            En {myPlace.name} no alcanza para {shortHere.toLocaleString('es-CO')} perfiles.{' '}
-            {elsewhere.length > 0
+            {available === 0 ? `No hay material disponible${place}.` : `No alcanza${place}: hay ${available.toLocaleString('es-CO')} y pides ${wanted.toLocaleString('es-CO')}.`}{' '}
+            {elsewhere.length > 0 && !accessory
               ? 'La orden se reserva en una sola sucursal: al confirmarla elige de cuál sale el material o pide un traslado.'
               : 'Si se confirma así, la orden queda pendiente de abastecimiento.'}
           </span>

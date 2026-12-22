@@ -29,7 +29,7 @@ const purchaseInclude = {
   lines: {
     orderBy: { lineNo: 'asc' },
     include: {
-      reference: { select: { id: true, code: true, description: true } },
+      reference: { select: { id: true, code: true, description: true, supplierCode: true, family: { select: { kind: true } } } },
       finish: { select: { id: true, code: true, description: true } },
       lots: { select: { id: true, code: true, unitCost: true, _count: { select: { bundles: true } } } },
       salePrices: { select: { id: true, unitPrice: true, enabled: true }, orderBy: { createdAt: 'asc' } },
@@ -73,6 +73,7 @@ export class PurchasesService {
     if (from && to && from > to) throw new BadRequestException('La fecha «desde» es posterior a la fecha «hasta»');
     const lineFilter: Prisma.PurchaseLineWhereInput = {
       ...(query.referenceId ? { referenceId: query.referenceId } : {}),
+      ...(query.finishId ? { finishId: query.finishId } : {}),
       ...(query.familyId ? { reference: { familyId: query.familyId } } : {}),
     };
     return this.prisma.purchase.findMany({

@@ -177,6 +177,9 @@ export function powerRange(model: string | null): { min: number; max: number } {
   return { min: 5, max: 30 }
 }
 
+// «Corta»: a third of the model's power, only what is close (H103: 12 dBm).
+export const shortPower = (range: { min: number; max: number }) => Math.max(range.min, Math.round(range.max * 0.35))
+
 // RFM_REPORT_KEYSTA: trigger pressed (true) or released (false).
 export function parseKey(frame: ChafonFrame): boolean | null {
   if (frame.cmd !== CMD_REPORT_KEY) return null

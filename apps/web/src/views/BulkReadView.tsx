@@ -18,7 +18,7 @@ import { IconScan } from '../components/icons'
 import { Empty, Field, Kpi, Notice, PageHeader } from '../components/ui'
 import { ReadRange } from '../components/ReadRange'
 import type { TagRead } from '../lib/chafon'
-import { bundlePlace, finishLabel, referenceLabel } from '../lib/format'
+import { bundlePlace, finishLabel, referenceLabel, referenceParts } from '../lib/format'
 import { useChafonReader } from '../lib/useChafonReader'
 import { useUnsavedWork } from '../pwa/workGuard'
 import { canAdjust, canOperate, useSession } from '../session/session-context'
@@ -272,7 +272,7 @@ export function BulkReadView({
     for (const chip of found) {
       const bundle = chip.bundle!
       const key = `${bundle.reference.id}|${bundle.finish.id}`
-      const group = map.get(key) ?? { reference: referenceLabel(bundle.reference), finish: finishLabel(bundle.finish), bundles: 0, profiles: 0 }
+      const group = map.get(key) ?? { reference: referenceLabel(bundle.reference, bundle.reference.family?.kind === 'ACCESSORY'), finish: finishLabel(bundle.finish), bundles: 0, profiles: 0 }
       group.bundles += 1
       group.profiles += bundle.quantity
       map.set(key, group)
@@ -587,7 +587,7 @@ export function BulkReadView({
                   {chip.bundle ? (
                     <>
                       <span className="bulk-ref">
-                        <strong>{chip.bundle.reference.code}</strong>
+                        <strong>{referenceParts(chip.bundle.reference).main}</strong>
                         {chip.bundle.reference.description ? ` · ${chip.bundle.reference.description}` : ''}
                       </span>
                       <small>

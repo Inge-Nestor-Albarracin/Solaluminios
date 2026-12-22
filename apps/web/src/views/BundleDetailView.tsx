@@ -85,7 +85,7 @@ export function BundleDetailView({ id, navigate }: { id: string; navigate: Navig
       <PageHeader
         eyebrow="Inventario · Paquete"
         title={<span className="mono">{data.epc}</span>}
-        description={`${referenceLabel(data.reference)} · ${finishLabel(data.finish)}`}
+        description={`${referenceLabel(data.reference, data.reference.family?.kind === 'ACCESSORY')} · ${finishLabel(data.finish)}`}
         actions={
           <>
             <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'find', epc: data.epc })}>
@@ -111,7 +111,7 @@ export function BundleDetailView({ id, navigate }: { id: string; navigate: Navig
       <div className="card detail-grid" aria-busy={bundle.loading}>
         <div>
           <span className="field-label">Referencia</span>
-          <p>{referenceLabel(data.reference)}</p>
+          <p>{referenceLabel(data.reference, data.reference.family?.kind === 'ACCESSORY')}</p>
         </div>
         <div>
           <span className="field-label">Acabado</span>

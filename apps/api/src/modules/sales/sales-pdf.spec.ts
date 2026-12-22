@@ -64,6 +64,13 @@ describe('sales PDF', () => {
     for (const word of ['origen', 'nacional', 'china']) expect(text.toLowerCase().includes(word), word).toBe(false);
   });
 
+  it('an accessory is named first, with its codes below', async () => {
+    const text = visibleText(await renderSalesPdf({ ...data, lines: [{ ...data.lines[0], accessory: true, referenceCode: 'ACC-077', referenceDescription: 'MANIJAS DE LUJO', supplierCode: '2009' }] }));
+    expect(text.indexOf('MANIJAS DE LUJO')).toBeGreaterThan(-1);
+    expect(text.indexOf('MANIJAS DE LUJO')).toBeLessThan(text.indexOf('ACC-077'));
+    expect(text).toContain('2009 · ACC-077');
+  });
+
   it('«Ventanería»: assembly and installation apart from the materials, only those charged', async () => {
     const both = visibleText(await renderSalesPdf({ ...data, services: { assembly: '150000', installation: '90000' }, total: '597140.42' }));
     for (const word of ['SERVICIOS DE VENTANERÍA (SIN IVA, SIN DESCUENTO)', 'Ensamble de la ventana en taller', 'Instalación', 'Materiales sin IVA', 'IVA de materiales', 'Ensamble (sin IVA)', 'Instalación (sin IVA)']) {

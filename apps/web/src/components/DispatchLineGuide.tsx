@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
+import { lineMaterial } from '../lib/format'
 import { leavesFrom, restrictionText, type DispatchDetail, type DispatchLine } from '../lib/commerce'
 import { placeText, shortage } from '../lib/dispatchGuide'
 import { uuid } from '../lib/uuid'
@@ -118,14 +119,14 @@ export function DispatchLineGuide({
       <header className="guide-head">
         <div>
           <p className="guide-material">
-            {line.referenceCode} · {colour}
+            {lineMaterial(line)} · {colour}
           </p>
           <p className="guide-sub">
-            {line.referenceDescription ?? ''}
+            {line.accessory ? '' : (line.referenceDescription ?? '')}
             {/* Nacional or China only when the line requires it (older lines). */}
             {restriction ? (
               <>
-                {line.referenceDescription ? ' · ' : ''}
+                {line.referenceDescription && !line.accessory ? ' · ' : ''}
                 <span className={`badge ${line.origin === 'CHINA' ? 'badge-china' : line.origin ? 'badge-national' : 'badge-muted'}`}>{restriction}</span>
               </>
             ) : null}

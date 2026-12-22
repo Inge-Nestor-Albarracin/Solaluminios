@@ -3,7 +3,7 @@ import { describeError } from '../../api/client'
 import type { Page } from '../../api/types'
 import { ORIGIN_LABEL, formatMoney, formatUnitCost, type MaterialOrigin, type Supplier } from '../../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../../lib/forms'
-import { todayIso } from '../../lib/format'
+import { referenceParts, todayIso } from '../../lib/format'
 import { chinaTaxIncluded, priceWithTaxPesos, publicPriceWithoutTax, purchaseDecimal, purchaseLineCost } from '../../lib/purchaseCost'
 import { queryString, useLoad } from '../../lib/useLoad'
 import { uuid } from '../../lib/uuid'
@@ -238,9 +238,10 @@ export function PurchasesAdmin() {
       dateTo: filters.dateTo,
       familyId: filters.catalog.familyId,
       referenceId: filters.catalog.referenceId,
+      finishId: filters.catalog.finishId,
     })}`,
   )
-  const activeFilters = [filters.supplierId, filters.dateFrom, filters.dateTo, filters.catalog.familyId, filters.catalog.referenceId].filter(Boolean).length
+  const activeFilters = [filters.supplierId, filters.dateFrom, filters.dateTo, filters.catalog.familyId, filters.catalog.referenceId, filters.catalog.finishId].filter(Boolean).length
   // Inactive suppliers too, for the filter (older purchases); the form only offers active ones.
   const suppliers = useLoad<Supplier[]>('/suppliers')
   const activeSuppliers = (suppliers.data ?? []).filter((supplier) => supplier.active)
@@ -418,7 +419,7 @@ export function PurchasesAdmin() {
             <Field label="Fecha hasta">
               <input type="date" value={filters.dateTo} min={filters.dateFrom || undefined} onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })} />
             </Field>
-            <CatalogSelectors mode="filter" showFinish={false} value={filters.catalog} onChange={(catalog) => setFilters({ ...filters, catalog })} />
+            <CatalogSelectors mode="filter" accessories="include" value={filters.catalog} onChange={(catalog) => setFilters({ ...filters, catalog })} />
           </FilterPanel>
           {purchases.error ? <Notice kind="error">{purchases.error}</Notice> : null}
           {purchases.data && purchases.data.length === 0 ? (
@@ -481,7 +482,7 @@ export function PurchasesAdmin() {
                 {purchase.lines.map((line) => (
                   <tr key={line.id}>
                     <td data-label="#">{line.lineNo}</td>
-                    <td data-label="Material">{line.reference.code} · {line.finish.description ?? line.finish.code}</td>
+                    <td data-label="Material">{referenceParts(line.reference).main} · {line.finish.description ?? line.finish.code}</td>
                     <td data-label="Origen">{ORIGIN_LABEL[line.origin]}</td>
                     <td className="num" data-label="Perfiles">{line.profiles}</td>
                     <td className="num" data-label={line.grossIncludesTax ? 'Valor bruto con IVA' : 'Valor bruto sin IVA'}>

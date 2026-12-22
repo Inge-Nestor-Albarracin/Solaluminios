@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { describeError } from '../api/client'
 import type { TagRead } from '../lib/chafon'
 import type { MaterialRequest } from '../lib/materialRequests'
-import { useChafonReader } from '../lib/useChafonReader'
+import { SHORT_RANGE, useChafonReader } from '../lib/useChafonReader'
 import { useUnsavedWork } from '../pwa/workGuard'
 import { useSession } from '../session/session-context'
 import { Notice } from './ui'
@@ -101,7 +101,7 @@ export function RequestReaderPanel({
     [drain],
   )
 
-  const reader = useChafonReader(onTag)
+  const reader = useChafonReader(onTag, SHORT_RANGE)
   const connected = reader.status === 'connected'
   const reading = reader.reading || reader.trigger
   useUnsavedWork(reading ? 'Lectura RFID de una solicitud en curso' : connected ? 'Pistola RFID conectada a una solicitud' : null)

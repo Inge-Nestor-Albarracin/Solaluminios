@@ -51,7 +51,7 @@ export interface Task {
   // Material request tasks: prepare and ship / mark received.
   materialRequest?: { id: string; number: string; status: string } | null
   dispatchId?: string | null
-  dispatch?: { id: string; number: string; status: 'OPEN' | 'CONFIRMED' | 'CANCELLED' } | null
+  dispatch?: { id: string; number: string; status: 'OPEN' | 'CONFIRMED' | 'CANCELLED'; salesOrder?: { number: string; customerName: string } } | null
   discountRequest?: {
     id: string
     status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'

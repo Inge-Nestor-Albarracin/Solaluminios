@@ -28,18 +28,19 @@ import {
   type SaleType,
   type Supplier,
 } from '../lib/commerce'
-import { formatDateTime } from '../lib/format'
+import { formatDateTime, lineMaterial } from '../lib/format'
 import { parseMoney } from '../lib/numbers'
 import { notifyRequestUpdatesChanged } from '../lib/requestUpdates'
 import { useMyBranch } from '../lib/myBranch'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
-import { hasCostAccess, operatesAccessories, useSession } from '../session/session-context'
+import { hasCostAccess, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 import {
   type LineDraft,
-  newLine,
+  isBlankLine,
+  withFreeLine,
   decimal,
   DECIMAL,
   pieceLength,
@@ -100,7 +101,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   const [notes, setNotes] = useState(quote?.notes ?? '')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | ''>(quote?.paymentMethod ?? '')
   const [paymentTerms, setPaymentTerms] = useState(quote?.paymentTerms ?? '')
-  const [lines, setLines] = useState<LineDraft[]>(() =>
+  const [drafts, setDrafts] = useState<LineDraft[]>(() => withFreeLine(
     quote
       ? quote.lines.map((line) => ({
           key: line.id,
@@ -118,8 +119,11 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           priceReason: line.priceReason ?? '',
           estimatedCost: line.estimatedUnitCost ? String(Number(line.estimatedUnitCost)) : '',
         }))
-      : [newLine()],
-  )
+      : [],
+  ))
+  // There is always a free line at the end; the empty ones do not count.
+  const typed = drafts.filter((line) => !isBlankLine(line))
+  const lines = typed.length > 0 ? typed : drafts.slice(0, 1)
   // «Detal» / «Ventanería» and its labour (assembly, installation).
   const [saleType, setSaleType] = useState<SaleType>(quote?.saleType ?? 'RETAIL')
   const [assembly, setAssembly] = useState(quote && Number(quote.assemblyAmount) > 0 ? String(Number(quote.assemblyAmount)) : '')
@@ -270,9 +274,9 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           total: (Number(materialTotals.total) + Number(assemblyValue) + Number(installationValue)).toFixed(2),
         }
       : materialTotals
-  const update = (index: number, line: LineDraft) => {
+  const update = (line: LineDraft) => {
     setDirty(true)
-    setLines((current) => current.map((item, i) => (i === index ? line : item)))
+    setDrafts((current) => withFreeLine(current.map((item) => (item.key === line.key ? line : item))))
   }
 
   const createCustomer = () => once(async () => {
@@ -458,10 +462,13 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       </select>
     </Field>
   ) : null
+  const incompleteLine = lines.find((line) => !line.catalog.referenceId || !line.catalog.finishId || !(Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0))
   // What is missing to save, shown next to the button (a tooltip is not
   // visible on phones).
   const blocker = !customerId
     ? 'Elige el cliente.'
+    : incompleteLine
+      ? `Completa el renglón ${drafts.indexOf(incompleteLine) + 1}: referencia, color y cantidad.`
     : !discountsValid
         ? 'Revisa el descuento de los renglones marcados.'
         : !lengthsValid
@@ -473,7 +480,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           : !manualValid
             ? 'Completa el precio manual y su justificación.'
             : unpricedLine >= 0
-              ? `El renglón ${unpricedLine + 1} no tiene precio: usa precio manual o espera a que administración lo fije.`
+              ? `El renglón ${drafts.indexOf(lines[unpricedLine]) + 1} no tiene precio: usa precio manual o espera a que administración lo fije.`
             : needsApprover && !approverId
               ? 'Elige el administrador que autoriza.'
               : null
@@ -567,25 +574,9 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                 setCustomer(picked)
                 setDirty(true)
               }}
+              // A NIT goes to its box; anything else is the name.
+              onCreate={(text) => setNewCustomer(/^[\d.\s-]+$/.test(text) ? { name: '', taxId: text } : { name: text, taxId: '' })}
             />
-            {/* Counter sale of accessories: the generic customer (billing needs a real one). */}
-            {editable && (operatesAccessories(user) || isAdmin) ? (
-              <button
-                type="button"
-                className="text-button"
-                onClick={async () => {
-                  try {
-                    const { data } = await request<Pick<Customer, 'id' | 'name' | 'taxId'>>('/sales/counter-customer')
-                    setCustomer(data)
-                    setDirty(true)
-                  } catch (err) {
-                    setError(describeError(err))
-                  }
-                }}
-              >
-                Cliente de mostrador
-              </button>
-            ) : null}
           </Field>
           <Field label="Válida hasta">
             <input type="date" value={validUntil} disabled={!editable} onChange={(e) => { setValidUntil(e.target.value); setDirty(true) }} />
@@ -627,7 +618,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
 
       {editable ? (
         <>
-          {lines.map((line, index) => (
+          {drafts.map((line, index) => (
             <LineEditor
               key={line.key}
               line={line}
@@ -639,14 +630,11 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
               discountAuthorisation={discountApprovals[line.key]}
               myBranch={myBranch}
               saleType={saleType}
-              onChange={(next) => update(index, next)}
+              onChange={update}
               onPrice={(price) => setPrices((current) => (current[line.key] === price ? current : { ...current, [line.key]: price }))}
-              onRemove={lines.length > 1 ? () => { setDirty(true); setLines((current) => current.filter((_, i) => i !== index)) } : null}
+              onRemove={index < drafts.length - 1 ? () => { setDirty(true); setDrafts((current) => withFreeLine(current.filter((item) => item.key !== line.key))) } : null}
             />
           ))}
-          <button type="button" className="button button-secondary" onClick={() => { setDirty(true); setLines((current) => [...current, newLine()]) }}>
-            + Agregar renglón
-          </button>
           {windows ? (
             <section className="card labour">
               <h2 className="subtitle">Mano de obra (Ventanería)</h2>
@@ -754,7 +742,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                   <tr key={line.id}>
                     <td data-label="#">{line.lineNo}</td>
                     <td data-label="Material">
-                      {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                      {lineMaterial(line)} · {line.finishDescription ?? line.finishCode}
                       {restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
                     </td>
                     <td className="num" data-label="Perfiles">{piecesText(line.quantity, line.lengthMeters)}</td>

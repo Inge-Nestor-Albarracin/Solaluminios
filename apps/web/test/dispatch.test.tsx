@@ -36,7 +36,7 @@ async function opened(detail: unknown, extra: Record<string, unknown> = {}, who 
   })
   const onChanged = vi.fn()
   const user = show(<DispatchView id="d-1" navigate={vi.fn()} onChanged={onChanged} />, who)
-  await screen.findByRole('heading', { name: 'DES-1' })
+  await screen.findByRole('heading', { name: 'Cliente de prueba' })
   return { api, user, onChanged }
 }
 const summary = () => textOf(document.querySelector('.guide-summary'))

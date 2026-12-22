@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { ORIGIN_LABEL, formatMoney, formatUnitCost, type MaterialOrigin } from '../../lib/commerce'
-import { useLoad } from '../../lib/useLoad'
+import { EMPTY_CATALOG, type CatalogValue } from '../../lib/forms'
+import { referenceParts } from '../../lib/format'
+import { queryString, useLoad } from '../../lib/useLoad'
 import { useMutation } from '../../lib/useMutation'
 import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { SearchPicker } from '../SearchPicker'
-import { Field, Notice } from '../ui'
+import { CatalogSelectors } from '../CatalogSelectors'
+import { Field, FilterPanel, Notice } from '../ui'
 import type { PurchaseDetail } from './PurchasesAdmin'
 
 interface PurchaseRow {
@@ -27,7 +30,7 @@ interface SalePrice {
   purchaseLine: {
     id: string
     lineNo: number
-    reference: { code: string; description: string | null }
+    reference: { code: string; description: string | null; supplierCode?: string | null; family?: { kind: string } | null }
     finish: { code: string; description: string | null }
     purchase: { id: string; documentNumber: string; documentDate: string; supplier: { name: string } }
   }
@@ -56,7 +59,9 @@ export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: str
   const { request } = useSession()
   const mutation = useMutation()
   const purchases = useLoad<PurchaseRow[]>('/purchases')
-  const prices = useLoad<SalePrice[]>('/sale-prices')
+  const [catalog, setCatalog] = useState<CatalogValue>(EMPTY_CATALOG)
+  const prices = useLoad<SalePrice[]>(`/sale-prices${queryString({ familyId: catalog.familyId, referenceId: catalog.referenceId, finishId: catalog.finishId })}`)
+  const filters = Object.values(catalog).filter(Boolean).length
   const [purchaseId, setPurchaseId] = useState(initialPurchaseId ?? '')
   const purchase = useLoad<PurchaseDetail>(purchaseId ? `/purchases/${encodeURIComponent(purchaseId)}` : null)
   const [lineId, setLineId] = useState('')
@@ -120,7 +125,7 @@ export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: str
               options={lines.map((l) => ({
                 id: l.id,
                 code: l.reference.code,
-                label: `${l.lineNo}. ${l.reference.code} · ${l.finish.description ?? l.finish.code} · ${ORIGIN_LABEL[l.origin]}`,
+                label: `${l.lineNo}. ${referenceParts(l.reference).main} · ${l.finish.description ?? l.finish.code} · ${ORIGIN_LABEL[l.origin]}`,
                 search: l.reference.description ?? '',
               }))}
             />
@@ -128,7 +133,7 @@ export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: str
           {line ? (
             <>
               <Field label="Proveedor"><input readOnly value={purchase.data?.supplier.name ?? ''} /></Field>
-              <Field label="Referencia y acabado"><input readOnly value={`${line.reference.code} · ${line.finish.description ?? line.finish.code}`} /></Field>
+              <Field label="Referencia y acabado"><input readOnly value={`${referenceParts(line.reference).main} · ${line.finish.description ?? line.finish.code}`} /></Field>
               <Field label="Origen"><input readOnly value={ORIGIN_LABEL[line.origin]} /></Field>
               <Field label="Costo de compra por unidad — IVA de compra incluido"><input readOnly value={formatUnitCost(line.unitCostCop)} /></Field>
               <Field label="Ganancia sobre el costo (%)">
@@ -157,6 +162,12 @@ export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: str
       <section className="card">
         <h2 className="subtitle">Precios de venta</h2>
         <p className="field-hint">Ventas recibe solo el precio habilitado de cada material y origen. Los demás se conservan con su compra.</p>
+        <FilterPanel activeCount={filters} onClear={() => setCatalog(EMPTY_CATALOG)}>
+          <CatalogSelectors mode="filter" accessories="include" value={catalog} onChange={setCatalog} />
+        </FilterPanel>
+        {prices.error ? <Notice kind="error">{prices.error}</Notice> : null}
+        {prices.data?.length === 0 ? <p className="field-hint">{filters > 0 ? 'No hay precios con estos filtros.' : 'Todavía no hay precios.'}</p> : null}
+        {(prices.data?.length ?? 0) >= 200 ? <p className="field-hint">Se muestran los primeros 200: filtra para ver el resto.</p> : null}
         <div className="table-wrap">
           <table>
             <thead>
@@ -168,7 +179,10 @@ export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: str
             <tbody>
               {(prices.data ?? []).map((price) => (
                 <tr key={price.id}>
-                  <td data-label="Perfil">{price.purchaseLine.reference.code} · {price.purchaseLine.finish.description ?? price.purchaseLine.finish.code}</td>
+                  <td data-label="Material">
+                    {referenceParts(price.purchaseLine.reference).main} · {price.purchaseLine.finish.description ?? price.purchaseLine.finish.code}
+                    {referenceParts(price.purchaseLine.reference).sub ? <span className="cell-sub"> {referenceParts(price.purchaseLine.reference).sub}</span> : null}
+                  </td>
                   <td data-label="Origen">{ORIGIN_LABEL[price.origin]}</td>
                   <td data-label="Compra">{price.purchaseLine.purchase.documentNumber} · {price.purchaseLine.purchase.supplier.name} (renglón {price.purchaseLine.lineNo})</td>
                   <td className="num" data-label="Costo">{formatUnitCost(price.unitCost)}</td>

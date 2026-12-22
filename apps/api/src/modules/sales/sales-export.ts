@@ -197,7 +197,7 @@ const LINE_COLUMNS: Column[] = [
   { header: 'Descripción del color', key: 'finishDescription', width: 18 },
   { header: 'Origen', key: 'origin', width: 10 },
   { header: 'Proveedor', key: 'supplierName', width: 20 },
-  { header: 'Cantidad (piezas)', key: 'quantity', width: 11 },
+  { header: 'Cantidad', key: 'quantity', width: 11 },
   { header: 'Medida (m)', key: 'lengthMeters', width: 10 },
   { header: 'Precio del perfil de 6 m', key: 'unitPrice', width: 15, style: { numFmt: MONEY } },
   { header: 'Precio manual', key: 'manualPrice', width: 9 },

@@ -331,7 +331,7 @@ export class DispatchService {
           const summary = dto.lines
             .map((input) => {
               const line = byId.get(input.salesOrderLineId)!;
-              return `${input.quantity} ${accessoryDispatch ? 'unid.' : 'perfiles'} ${line.referenceCode} ${line.finishCode}${line.origin ? ` (${originLabel(line.origin)})` : ''}`;
+              return `${input.quantity} ${accessoryDispatch ? 'unid.' : 'perfiles'} ${accessoryDispatch ? (line.referenceDescription ?? line.referenceCode) : line.referenceCode} ${line.finishCode}${line.origin ? ` (${originLabel(line.origin)})` : ''}`;
             })
             .join('; ');
           await tx.task.create({
@@ -429,6 +429,7 @@ export class DispatchService {
               select: {
                 id: true,
                 lineNo: true,
+                referenceId: true,
                 referenceCode: true,
                 referenceDescription: true,
                 finishCode: true,
@@ -482,6 +483,7 @@ export class DispatchService {
     });
     if (!dispatch) throw new NotFoundException('El despacho no existe');
     const asked = await this.asksUntrackedLoose(this.prisma, dispatch.inventoryLocationId);
+    const accessories = await accessoryReferenceIds(this.prisma, dispatch.lines.map((line) => line.salesOrderLine.referenceId));
     const lines = dispatch.lines
       .sort((a, b) => a.salesOrderLine.lineNo - b.salesOrderLine.lineNo)
       .map((line) => {
@@ -500,6 +502,8 @@ export class DispatchService {
           lineNo: line.salesOrderLine.lineNo,
           referenceCode: line.salesOrderLine.referenceCode,
           referenceDescription: line.salesOrderLine.referenceDescription,
+          accessory: accessories.has(line.salesOrderLine.referenceId),
+          supplierCode: accessories.get(line.salesOrderLine.referenceId) ?? null,
           finishCode: line.salesOrderLine.finishCode,
           finishDescription: line.salesOrderLine.finishDescription,
           origin: line.salesOrderLine.origin,

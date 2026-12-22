@@ -8,14 +8,15 @@ export const withFamilyKind = { family: { select: { kind: true } } } as const;
 
 export const isAccessory = (reference: { family: { kind: string } | null } | null) => reference?.family?.kind === 'ACCESSORY';
 
-// Which of these references are accessories.
+// Which of these references are accessories, each with its supplier's code
+// (screens and PDF write «name · supplier's code · ACC-000»).
 export async function accessoryReferenceIds(
-  client: { reference: { findMany: (args: { where: { id: { in: string[] }; family: { kind: 'ACCESSORY' } }; select: { id: true } }) => Promise<{ id: string }[]> } },
+  client: { reference: { findMany: (args: { where: { id: { in: string[] }; family: { kind: 'ACCESSORY' } }; select: { id: true; supplierCode: true } }) => Promise<{ id: string; supplierCode: string | null }[]> } },
   ids: string[],
 ) {
-  if (ids.length === 0) return new Set<string>();
-  const rows = await client.reference.findMany({ where: { id: { in: [...new Set(ids)] }, family: { kind: 'ACCESSORY' } }, select: { id: true } });
-  return new Set(rows.map((row) => row.id));
+  if (ids.length === 0) return new Map<string, string | null>();
+  const rows = await client.reference.findMany({ where: { id: { in: [...new Set(ids)] }, family: { kind: 'ACCESSORY' } }, select: { id: true, supplierCode: true } });
+  return new Map(rows.map((row) => [row.id, row.supplierCode]));
 }
 
 // Colours with accessoriesOnly (Anolok, N/A).

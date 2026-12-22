@@ -123,6 +123,9 @@ export interface QuoteLine {
   manualApprovedAt: string | null
   manualApprovedBy: { id: string; name: string } | null
   unitPrice: string
+  // Accessories: shown by name, then their codes.
+  accessory?: boolean
+  supplierCode?: string | null
   discountPercent: string
   // Enabled price with a discount above the seller's 3 %: the administrator
   // who authorised it (null = not authorised; see the API's rule).
@@ -458,6 +461,8 @@ export interface DispatchPick {
 }
 
 export interface DispatchLine {
+  accessory?: boolean
+  supplierCode?: string | null
   pieces?: { lengthMeters: string; total: number; offcut: number | null; decided: boolean }
   // Loose profiles without inventory taken from the store (null = not answered).
   untracked: { asked: boolean; quantity: number | null }

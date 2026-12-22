@@ -26,7 +26,7 @@ const rackSelect = {
 export const bundleListInclude = {
   reference: {
     include: {
-      family: { select: { id: true, code: true, name: true, active: true } },
+      family: { select: { id: true, code: true, name: true, kind: true, active: true } },
     },
   },
   finish: true,

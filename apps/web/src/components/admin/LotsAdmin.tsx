@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Bundle, Page } from '../../api/types'
 import { ORIGIN_LABEL, formatUnitCost, type MaterialOrigin, type Supplier } from '../../lib/commerce'
+import { referenceParts } from '../../lib/format'
 import { EMPTY_CATALOG, type CatalogValue } from '../../lib/forms'
 import { useLoad } from '../../lib/useLoad'
 import { useMutation } from '../../lib/useMutation'
@@ -15,7 +16,7 @@ interface Lot {
   kind: 'CHINA_SHIPMENT' | 'MANUAL_ENTRY' | 'OPENING' | 'CONTAINER'
   origin: MaterialOrigin
   unitCost: string | null
-  reference: { code: string }
+  reference: { code: string; description: string | null; supplierCode?: string | null; family?: { kind: string } | null }
   finish: { code: string; description: string | null }
   supplier: { name: string } | null
   shipment: { code: string } | null
@@ -150,7 +151,7 @@ export function LotsAdmin() {
           {(lots.data?.items ?? []).map((lot) => (
             <li key={lot.id} className="doc-row static">
               <span className="doc-main">
-                <strong>{lot.code} · {lot.reference.code} {lot.finish.description ?? lot.finish.code}</strong>
+                <strong>{lot.code} · {referenceParts(lot.reference).main} {lot.finish.description ?? lot.finish.code}</strong>
                 <small>
                   {KIND_LABEL[lot.kind]} · {ORIGIN_LABEL[lot.origin]}{lot.supplier ? ` · ${lot.supplier.name}` : ''}
                   {lot.shipment ? ` · envío ${lot.shipment.code}` : ''}

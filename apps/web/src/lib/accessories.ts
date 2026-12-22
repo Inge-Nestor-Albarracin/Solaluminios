@@ -1,3 +1,4 @@
+import { accessoryText } from './format'
 // Accessories warehouse (docs/bitacora.md#canastas-de-accesorios): baskets with one chip,
 // entries (IA-…) and exits without a sale (SS-…).
 
@@ -112,9 +113,9 @@ export const MOVEMENT_LABEL: Record<BasketMovement['type'], string> = {
 }
 
 // How people name an accessory: the supplier's code (if any) and description.
+// Name · supplier's code · internal code.
 export function accessoryLabel(reference: Pick<AccessoryReference, 'code' | 'description' | 'supplierCode'>): string {
-  const name = reference.description ?? reference.code
-  return reference.supplierCode ? `${reference.supplierCode} · ${name}` : name
+  return accessoryText(reference)
 }
 
 export function basketLabel(basket: { reference: AccessoryReference; finish: AccessoryFinish }): string {

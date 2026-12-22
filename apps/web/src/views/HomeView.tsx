@@ -176,7 +176,7 @@ export function HomeView({
       { name: 'find', title: 'Buscar chip', subtitle: 'Frío o caliente', icon: TILE_ICONS.find },
       ...(operator ? [{ name: 'packingLists' as const, title: 'Packing list', subtitle: 'Qué falta del contenedor', icon: TILE_ICONS.packingLists }] : []),
       { name: 'bundles', title: 'Paquetes', subtitle: 'Listado y filtros', icon: TILE_ICONS.bundles },
-      { name: 'summary', title: 'Resumen', subtitle: 'Existencias', icon: TILE_ICONS.summary },
+      { name: 'summary', title: 'Inventario', subtitle: 'Existencias', icon: TILE_ICONS.summary },
       taskTile,
       ...(dispatcher ? [{ name: 'dispatches' as const, title: 'Despachos', subtitle: 'Preparar y confirmar salidas', icon: TILE_ICONS.dispatches }] : []),
       ...(seller || operator ? [{ name: 'requests' as const, title: 'Solicitudes', subtitle: 'Materiales a bodega y almacén', icon: TILE_ICONS.requests }] : []),

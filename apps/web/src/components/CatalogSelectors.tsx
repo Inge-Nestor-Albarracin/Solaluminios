@@ -77,6 +77,7 @@ export function CatalogSelectors({
   // family) is chosen, or where only accessories are sold.
   const forAccessory = ({ referenceId, familyId }: CatalogValue) =>
     accessories === 'only' ||
+    (mode === 'filter' && accessories === 'include') ||
     (accessories === 'include' && accessoryFamilies.has((referenceId ? references.data?.find((r) => r.id === referenceId)?.familyId : familyId) ?? ''))
   const finishOptions = onlyActive(finishes.data).filter((f) => !f.accessoriesOnly || forAccessory(value))
   // A colour of accessories does not stay when the choice becomes a profile.
@@ -99,7 +100,8 @@ export function CatalogSelectors({
   const reference = references.data?.find((r) => r.id === value.referenceId)
   const finish = finishes.data?.find((f) => f.id === value.finishId)
   const familyText = family ? `${family.code} — ${family.name}` : ''
-  const referenceText = reference ? referenceLabel(reference) : ''
+  const isAccessory = (r: Reference) => r.familyId !== null && accessoryFamilies.has(r.familyId)
+  const referenceText = reference ? referenceLabel(reference, isAccessory(reference)) : ''
   const finishText = finish ? finishLabel(finish) : ''
   useEffect(() => {
     onDescribe?.({ family: familyText, reference: referenceText, finish: finishText })
@@ -192,7 +194,7 @@ export function CatalogSelectors({
             options={referenceOptions.map((reference) => ({
               id: reference.id,
               code: reference.code,
-              label: `${referenceLabel(reference)}${reference.active ? '' : ' (inactiva)'}`,
+              label: `${referenceLabel(reference, isAccessory(reference))}${reference.active ? '' : ' (inactiva)'}`,
               search: `${reference.supplierCode ?? ''} ${reference.brand ?? ''}`,
             }))}
           />

@@ -9,10 +9,13 @@ export function CustomerPicker({
   selected,
   disabled,
   onSelect,
+  onCreate,
 }: {
   selected: Pick<Customer, 'id' | 'name' | 'taxId'> | null
   disabled: boolean
   onSelect: (customer: Customer | null) => void
+  // Not registered: opens the form with what was typed.
+  onCreate?: (text: string) => void
 }) {
   const [text, setText] = useState('')
   const [term, setTerm] = useState('')
@@ -76,7 +79,10 @@ export function CustomerPicker({
       {results.error ? <p className="field-error">{results.error}</p> : null}
       {pending && shown.length === 0 ? <p className="field-hint">Buscando…</p> : null}
       {!pending && shown.length === 0 && !results.error ? (
-        <p className="field-hint">{term ? `Ningún cliente coincide con «${term}». Puedes crearlo con «+ Cliente nuevo».` : 'Aún no hay clientes.'}</p>
+        <p className="field-hint">
+          {term ? `Ningún cliente coincide con «${term}».` : 'Aún no hay clientes.'}{' '}
+          {term && onCreate ? <button type="button" className="text-button" onClick={() => onCreate(term)}>Crear cliente con «{term}»</button> : null}
+        </p>
       ) : null}
       {shown.length > 0 ? (
         <ul className="customer-results" role="listbox" aria-label="Clientes encontrados">

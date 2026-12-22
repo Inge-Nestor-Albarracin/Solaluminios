@@ -19,6 +19,7 @@ export const gun = {
   },
 }
 
+export const SHORT_RANGE = { startShort: true }
 export const bluetoothSupported = () => false
 
 export function useChafonReader(onTag: (tag: TagRead) => void) {

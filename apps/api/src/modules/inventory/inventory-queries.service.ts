@@ -124,7 +124,8 @@ export class InventoryQueriesService {
           code: true,
           description: true,
           active: true,
-          family: { select: { id: true, code: true, name: true } },
+          supplierCode: true,
+          family: { select: { id: true, code: true, name: true, kind: true } },
         },
       }),
       this.prisma.finish.findMany({

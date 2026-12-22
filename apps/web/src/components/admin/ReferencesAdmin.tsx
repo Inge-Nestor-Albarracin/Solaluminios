@@ -35,6 +35,7 @@ export function ReferencesAdmin() {
   const [search, setSearch] = useState('')
   const [familyFilter, setFamilyFilter] = useState('')
   const [stateFilter, setStateFilter] = useState('')
+  const [kindFilter, setKindFilter] = useState('')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [confirmToggle, setConfirmToggle] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -50,6 +51,7 @@ export function ReferencesAdmin() {
     (r) =>
       matches(`${r.code} ${r.supplierCode ?? ''} ${r.description ?? ''} ${r.brand ?? ''}`, search) &&
       (familyFilter === '' || (familyFilter === 'none' ? r.familyId === null : r.familyId === familyFilter)) &&
+      (kindFilter === '' || isAccessory(r) === (kindFilter === 'ACCESSORY')) &&
       (stateFilter === '' || String(r.active) === stateFilter),
   )
   const rows = filtered.slice(0, MAX_ROWS)
@@ -117,11 +119,18 @@ export function ReferencesAdmin() {
           <Field label="Buscar referencia">
             <input type="search" placeholder="Código, descripción o marca" value={search} onChange={(e) => setSearch(e.target.value)} />
           </Field>
+          <Field label="Categoría">
+            <select value={kindFilter} onChange={(e) => { setKindFilter(e.target.value); setFamilyFilter('') }}>
+              <option value="">Perfiles y accesorios</option>
+              <option value="PROFILE">Perfiles</option>
+              <option value="ACCESSORY">Accesorios</option>
+            </select>
+          </Field>
           <Field label="Familia">
             <select value={familyFilter} onChange={(e) => setFamilyFilter(e.target.value)}>
               <option value="">Todas</option>
               <option value="none">Sin familia</option>
-              {(families.data ?? []).map((f) => (
+              {(families.data ?? []).filter((f) => kindFilter === '' || (f.kind === 'ACCESSORY') === (kindFilter === 'ACCESSORY')).map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.code} — {f.name}
                 </option>

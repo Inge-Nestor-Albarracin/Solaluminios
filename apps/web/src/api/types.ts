@@ -129,7 +129,7 @@ export interface Bundle {
   createdAt: string
   inventoryLocationId: string
   rackId: string | null
-  reference: Reference & { family: Pick<Family, 'id' | 'code' | 'name'> | null }
+  reference: Reference & { family: (Pick<Family, 'id' | 'code' | 'name'> & Partial<Pick<Family, 'kind'>>) | null }
   finish: Finish
   inventoryLocation: InventoryLocation & { branch: Branch }
   rack: (Rack & { aisle: Aisle }) | null
@@ -187,7 +187,7 @@ export interface SummaryLocation {
 
 export interface SummaryGroup {
   reference: Pick<Reference, 'id' | 'code' | 'description' | 'active'> & {
-    family: Pick<Family, 'id' | 'code' | 'name'> | null
+    family: (Pick<Family, 'id' | 'code' | 'name'> & Partial<Pick<Family, 'kind'>>) | null
   }
   finish: Finish
   profiles: number

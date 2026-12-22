@@ -12,7 +12,7 @@ import { createInventoryFixtures } from './support/inventory-fixtures.js';
 // and dispatched apart (profiles → warehouse, accessories → Accesorios).
 interface QuoteBody {
   id: string;
-  lines: { accessory: boolean; unitPrice: string }[];
+  lines: { referenceId: string; accessory: boolean; unitPrice: string }[];
 }
 interface OrderBody {
   id: string;
@@ -162,6 +162,12 @@ describe('Accessory sales (e2e)', () => {
         .expect(201)
     ).body as DispatchBody;
     expect(dispatch.lines[0].suggested[0]).toMatchObject({ basket: true, needsOpening: false });
+    // Shown by its name and codes; its task says whose material it is.
+    const { code, description, supplierCode } = await prisma.reference.findUniqueOrThrow({ where: { id: quote.lines[0].referenceId } });
+    expect(dispatch.lines[0]).toMatchObject({ accessory: true, supplierCode, referenceDescription: description, referenceCode: code });
+    const task = ((await http().get('/tasks').set(as('ACCESSORIES')).expect(200)).body as { items: { dispatchId: string; description: string; dispatch: object }[] }).items.find((t) => t.dispatchId === dispatch.id)!;
+    expect(task.dispatch).toMatchObject({ salesOrder: { customerName: 'Mostrador' } });
+    expect(task.description).toContain(`2 unid. ${description ?? code}`);
 
     const done = await confirmDispatch('ACCESSORIES', dispatch.id, ids.basketEpc);
     expect(done.status).toBe('CONFIRMED');
@@ -170,6 +176,28 @@ describe('Accessory sales (e2e)', () => {
     expect(basket).toMatchObject({ quantity: 4, openedAt: null });
     expect(basket.movements.some((mv) => mv.type === 'OPENING')).toBe(false);
     expect((await http().get(`/sales-orders/${orderId}`).set(as('ACCESSORIES')).expect(200)).body.status).toBe('COMPLETED');
+  });
+
+  it('prices and purchases are filtered by family, reference and colour', async () => {
+    const accessory = (await prisma.bundle.findUniqueOrThrow({ where: { id: ids.basket }, include: { reference: true } }));
+    const profileFamily = (await prisma.reference.findUniqueOrThrow({ where: { id: fx.ids.referenceA } })).familyId!;
+    const prices = async (query: string) => ((await http().get(`/sale-prices?${query}`).set(as('OWNER')).expect(200)).body as { referenceId: string }[]).map((p) => p.referenceId);
+    expect(new Set(await prices(`familyId=${accessory.reference.familyId}`))).toEqual(new Set([accessory.referenceId]));
+    expect(new Set(await prices(`familyId=${profileFamily}&finishId=${fx.ids.finishA}`))).toEqual(new Set([fx.ids.referenceA]));
+    expect(await prices(`familyId=${profileFamily}&finishId=${fx.ids.finishB}`)).toEqual([]);
+    const purchases = async (query: string) => ((await http().get(`/purchases?${query}`).set(as('OWNER')).expect(200)).body as { documentNumber: string }[]).map((p) => p.documentNumber);
+    expect(await purchases(`referenceId=${fx.ids.referenceA}&finishId=${fx.ids.finishA}`)).toEqual([`ASL-FP-${S}`]);
+    expect(await purchases(`referenceId=${fx.ids.referenceA}&finishId=${fx.ids.finishB}`)).toEqual([]);
+  });
+
+  it('«Mostrador» is found by its name like any customer, never among the first', async () => {
+    const names = async (path: string) => ((await http().get(path).set(as('ACCESSORIES')).expect(200)).body as { name: string; counter: boolean }[]);
+    expect((await names('/customers?search=mostrador')).some((c) => c.counter)).toBe(true);
+    const later = (await prisma.customer.create({ data: { name: `Mostrador Zeta ${S}`, createdById: U.SALES } })).id;
+    const found = await names('/customers?search=mostrador');
+    expect(found.at(-1)!.counter).toBe(true);
+    expect(found.length).toBeGreaterThan(1);
+    await prisma.customer.delete({ where: { id: later } });
   });
 
   it('sales of profiles and accessories: all or nothing in two places, two dispatches', async () => {

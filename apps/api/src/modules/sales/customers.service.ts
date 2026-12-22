@@ -6,6 +6,10 @@ import type { SafeUser } from '../auth/auth.types.js';
 import type { CustomerBillingDataDto, CustomerQueryDto, SaveCustomerDto } from './dto/sales.dto.js';
 import { customerCredit } from './order-payments.js';
 
+// «Mostrador» is found like any other customer, but never offered first
+// (user, 22/12/2026: everything would be sold to it).
+const CUSTOMER_ORDER = [{ counter: 'asc' as const }, { name: 'asc' as const }, { id: 'asc' as const }];
+
 // Customers of the sales documents, and the generic counter customer.
 @Injectable()
 export class CustomersService {
@@ -18,7 +22,7 @@ export class CustomersService {
   // («900123456» finds «900.123.456-7»).
   async listCustomers(query: CustomerQueryDto) {
     const term = query.search?.trim() ?? '';
-    if (!term) return this.prisma.customer.findMany({ where: { active: true }, orderBy: { name: 'asc' }, take: 100 });
+    if (!term) return this.prisma.customer.findMany({ where: { active: true }, orderBy: CUSTOMER_ORDER, take: 100 });
     const text = foldAccents(term);
     const code = term.replace(/[^0-9a-z]/gi, '').toLowerCase();
     const matches = await this.prisma.$queryRaw<{ id: string }[]>`
@@ -28,9 +32,9 @@ export class CustomersService {
           translate(lower(name), ${ACCENT_FOLD_FROM}, ${ACCENT_FOLD_TO}) LIKE ${`%${escapeLike(text)}%`}
           OR (${code} <> '' AND lower(regexp_replace(coalesce("taxId", ''), '[^0-9A-Za-z]', '', 'g')) LIKE ${`%${escapeLike(code)}%`})
         )
-      ORDER BY name, id
+      ORDER BY counter, name, id
       LIMIT 50`;
-    return this.prisma.customer.findMany({ where: { id: { in: matches.map((m) => m.id) } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
+    return this.prisma.customer.findMany({ where: { id: { in: matches.map((m) => m.id) } }, orderBy: CUSTOMER_ORDER });
   }
 
   async createCustomer(dto: SaveCustomerDto, user: SafeUser) {

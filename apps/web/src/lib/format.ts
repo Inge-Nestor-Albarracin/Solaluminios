@@ -64,14 +64,27 @@ export function formatArrival(bundle: Arrival): string {
 // `accessory`: the reference belongs to an accessory family, whose code is
 // internal: it shows the supplier's code (when there is one), the
 // description and the brand instead.
+// An accessory, as people know it: «MANIJAS DE LUJO · 2009 · ACC-077» (name,
+// supplier's code, internal code).
+export const accessoryText = (reference: { code: string; description: string | null; supplierCode?: string | null }) =>
+  [...new Set([reference.description || reference.code, reference.supplierCode, reference.code])].filter(Boolean).join(' · ')
+
+// Material of a line of a document: accessories by their name, profiles by
+// their reference.
+export const lineMaterial = (line: { referenceCode: string; referenceDescription?: string | null; supplierCode?: string | null; accessory?: boolean }) =>
+  line.accessory ? accessoryText({ code: line.referenceCode, description: line.referenceDescription ?? null, supplierCode: line.supplierCode }) : line.referenceCode
+
+// The two lines of a reference in a list: what people look for, then the rest.
+export function referenceParts(reference: { code: string; description: string | null; supplierCode?: string | null; family?: { kind?: string; name?: string } | null }) {
+  if (reference.family?.kind !== 'ACCESSORY' || !reference.description) return { main: reference.code, sub: reference.description }
+  return { main: reference.description, sub: [reference.supplierCode, reference.code].filter(Boolean).join(' · ') }
+}
+
 export function referenceLabel(
   reference: { code: string; description: string | null; supplierCode?: string | null; brand?: string | null },
   accessory = false,
 ): string {
-  if (accessory) {
-    const text = [reference.supplierCode, reference.description ?? reference.code].filter(Boolean).join(' — ')
-    return reference.brand ? `${text} · ${reference.brand}` : text
-  }
+  if (accessory) return accessoryText(reference)
   return reference.description ? `${reference.code} — ${reference.description}` : reference.code
 }
 

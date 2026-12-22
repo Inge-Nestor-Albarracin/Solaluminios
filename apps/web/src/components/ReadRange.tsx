@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import { shortPower } from '../lib/chafon'
 import type { ReaderPower } from '../lib/useChafonReader'
 
 // Quick choices as a share of the model's maximum power (H103: 12 / 21 / 33
 // dBm). Less power, shorter range: fewer neighbouring bundles read by mistake.
 function rangePresets(min: number, max: number) {
   return [
-    { label: 'Corta', hint: 'Solo lo cercano', value: Math.max(min, Math.round(max * 0.35)) },
+    { label: 'Corta', hint: 'Solo lo cercano', value: shortPower({ min, max }) },
     { label: 'Media', hint: 'Uso general', value: Math.max(min, Math.round(max * 0.65)) },
     { label: 'Larga', hint: 'Máximo alcance', value: max },
   ]

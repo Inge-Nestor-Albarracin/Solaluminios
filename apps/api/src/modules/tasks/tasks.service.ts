@@ -28,7 +28,7 @@ const taskInclude = {
   assignee: personSelect,
   createdBy: personSelect,
   // Dispatch tasks: link only; requirements come from the dispatch itself.
-  dispatch: { select: { id: true, number: true, status: true } },
+  dispatch: { select: { id: true, number: true, status: true, salesOrder: { select: { number: true, customerName: true } } } },
   // Discount approval tasks: the request and its quote (no prices here).
   discountRequest: { select: { id: true, kind: true, status: true, requestedPercent: true, quote: { select: { id: true, number: true } } } },
   // Material request tasks (prepare / receive): link only.

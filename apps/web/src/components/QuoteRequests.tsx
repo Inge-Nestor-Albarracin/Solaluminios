@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { describeError } from '../api/client'
 import { Field, Notice } from './ui'
 import { DISCOUNT_REQUEST_STATUS_LABEL, formatMoney, formatPercent, formatUnitCost, type DiscountRequest, type Quote } from '../lib/commerce'
-import { formatDateTime } from '../lib/format'
+import { formatDateTime, lineMaterial } from '../lib/format'
 import { useSession } from '../session/session-context'
 import { metres, priceWithoutTax, priceWithTax, MONEY_HINT, marginText } from '../lib/quoteDraft'
 
@@ -115,7 +115,7 @@ function ManualPriceRequest({ quote, pending, onChanged }: { quote: Quote; pendi
               <tr key={item.lineNo}>
                 <td data-label="#">{item.lineNo}</td>
                 <td data-label="Material">
-                  {item.referenceCode} · {item.finishDescription ?? item.finishCode}
+                  {lineMaterial(quote.lines.find((line) => line.lineNo === item.lineNo && line.referenceCode === item.referenceCode) ?? item)} · {item.finishDescription ?? item.finishCode}
                   {item.lengthMeters ? <span className="cell-sub"> Piezas de {metres(Number(item.lengthMeters))} m (precios por perfil de 6 m)</span> : null}
                 </td>
                 <td className="num" data-label="Perfiles">{item.quantity}</td>

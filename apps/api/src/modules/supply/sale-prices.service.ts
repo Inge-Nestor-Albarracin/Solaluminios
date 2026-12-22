@@ -20,7 +20,7 @@ const salePriceInclude = {
       profiles: true,
       grossAmount: true,
       lineDiscountValue: true,
-      reference: { select: { id: true, code: true, description: true } },
+      reference: { select: { id: true, code: true, description: true, supplierCode: true, family: { select: { kind: true } } } },
       finish: { select: { id: true, code: true, description: true } },
       purchase: {
         select: { id: true, documentNumber: true, documentDate: true, supplier: { select: { id: true, code: true, name: true } } },
@@ -51,7 +51,7 @@ export class SalePricesService {
         ...(query.finishId ? { finishId: query.finishId } : {}),
         ...(query.origin ? { origin: query.origin } : {}),
         // Prices of voided purchases are history: never offered again.
-        purchaseLine: { purchase: { status: { not: 'VOIDED' } }, ...(query.purchaseId ? { purchaseId: query.purchaseId } : {}) },
+        purchaseLine: { purchase: { status: { not: 'VOIDED' } }, ...(query.purchaseId ? { purchaseId: query.purchaseId } : {}), ...(query.familyId ? { reference: { familyId: query.familyId } } : {}) },
       },
       include: salePriceInclude,
       orderBy: [{ enabled: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],

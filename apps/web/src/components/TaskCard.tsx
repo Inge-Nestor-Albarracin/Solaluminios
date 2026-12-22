@@ -56,6 +56,7 @@ export function TaskCard({
   const notice = task.kind === 'ACCESSORY_NOTICE' || pricing || incomplete
   const canComplete = (!isDispatch || notice) && status === 'pending' && task.assigneeId === user?.id
   const dueSoon = status === 'pending' && new Date(task.dueAt).getTime() - now < 3 * 3_600_000
+  const customer = task.kind === 'DISPATCH' ? task.dispatch?.salesOrder?.customerName : task.kind === 'UNTRACKED_DELIVERY' ? task.salesOrder?.customerName : undefined
   const assignedByOther = task.createdById !== task.assigneeId
 
   // Sale without inventory: its assignee (or an administrator) marks the
@@ -101,9 +102,11 @@ export function TaskCard({
     <article className={`task-card ${status}${dueSoon ? ' due-soon' : ''}`}>
       <div className="task-main">
         <div className="task-title-row">
-          <h3>{task.title}</h3>
+          {/* Whose material it is comes first: the numbers go below. */}
+          <h3>{customer ?? task.title}</h3>
           <span className={`task-status ${status}${overdue ? ' overdue' : ''}`}>{expiredLocally ? 'Vencida' : overdue ? 'Atrasada' : STATUS_LABEL[status]}</span>
         </div>
+        {customer ? <p className="task-subtitle">{task.title}</p> : null}
         {task.description ? <p className="task-description">{task.description}</p> : null}
         <p className="task-meta">
           <span>

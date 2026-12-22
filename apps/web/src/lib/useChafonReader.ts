@@ -18,6 +18,7 @@ import {
   parseTag,
   powerRange,
   setPowerCommand,
+  shortPower,
   startInventoryCommand,
   stopInventoryCommand,
   type ChafonFrame,
@@ -61,13 +62,17 @@ export const bluetoothSupported = () =>
 // Direct connection to a Chafon handheld in "transparent" Bluetooth mode.
 // Tags arrive while the trigger is held or after `start()`; read-only: the
 // app never writes, locks or kills tags.
-export function useChafonReader(onTag: (tag: TagRead) => void) {
+// SHORT_RANGE: where material is taken out (dispatches, requests), the gun
+// starts in «Corta» each time it connects; it can be changed afterwards.
+export const SHORT_RANGE = { startShort: true }
+export function useChafonReader(onTag: (tag: TagRead) => void, { startShort = false }: { startShort?: boolean } = {}) {
   const [status, setStatus] = useState<ReaderStatus>(() => (bluetoothSupported() ? 'idle' : 'unsupported'))
   const [deviceName, setDeviceName] = useState<string | null>(null)
   const [reading, setReading] = useState(false)
   const [trigger, setTrigger] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [power, setPowerState] = useState<ReaderPower>(initialPower)
+  const range = useRef(powerRange(null))
   const [canReconnect, setCanReconnect] = useState(() => rememberedDevice !== null)
   const connection = useRef<Connection | null>(null)
   const onTagRef = useRef(onTag)
@@ -146,8 +151,9 @@ export function useChafonReader(onTag: (tag: TagRead) => void) {
     }
     const found = await readParams()
     params.current = found
+    range.current = powerRange(model)
     setPowerState({
-      ...powerRange(model),
+      ...range.current,
       model,
       value: found?.power ?? null,
       busy: false,
@@ -244,7 +250,11 @@ export function useChafonReader(onTag: (tag: TagRead) => void) {
       rememberedDevice = device
       setCanReconnect(true)
       setStatus('connected')
-      void loadPower()
+      void (async () => {
+        await loadPower()
+        const current = params.current
+        if (startShort && current && current.power !== shortPower(range.current)) await setPower(shortPower(range.current))
+      })()
     } catch (err) {
       release()
       if (device.gatt?.connected) device.gatt.disconnect()
@@ -255,7 +265,7 @@ export function useChafonReader(onTag: (tag: TagRead) => void) {
           : 'No se pudo conectar con el lector. Verifica que esté encendido, cerca y sin otra app conectada.',
       )
     }
-  }, [loadPower, release])
+  }, [loadPower, release, setPower, startShort])
 
   const connect = useCallback(async () => {
     if (!navigator.bluetooth || connection.current) return

@@ -154,6 +154,11 @@ export class SalePriceQueryDto {
   @IsOptional()
   @IsString()
   @MaxLength(50)
+  familyId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
   referenceId?: string;
 
   @IsOptional()
@@ -307,6 +312,12 @@ export class PurchaseQueryDto {
   @IsString()
   @MaxLength(50)
   referenceId?: string;
+
+  // In this colour (the same line as the reference, when both are given).
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  finishId?: string;
 
   // Document date range, both ends included.
   @IsOptional()

@@ -9,7 +9,7 @@ import type { TagRead } from '../lib/chafon'
 import { DISPATCH_STATUS_LABEL, leavesFrom, type DispatchDetail } from '../lib/commerce'
 import { pendingWork } from '../lib/dispatchGuide'
 import { formatDateTime } from '../lib/format'
-import { useChafonReader } from '../lib/useChafonReader'
+import { SHORT_RANGE, useChafonReader } from '../lib/useChafonReader'
 import { useLoad } from '../lib/useLoad'
 import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
@@ -118,7 +118,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
   )
 
   const onTag = useCallback((tag: TagRead) => submitEpc(tag.epc), [submitEpc])
-  const reader = useChafonReader(onTag)
+  const reader = useChafonReader(onTag, SHORT_RANGE)
 
   useUnsavedWork(
     reader.reading || reader.trigger
@@ -227,8 +227,8 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
     <>
       <PageHeader
         eyebrow={`Despacho · ${DISPATCH_STATUS_LABEL[data.status]}`}
-        title={data.number}
-        description={`Orden ${data.salesOrder.number} · ${data.salesOrder.customerName} · sale de la ${leavesFrom(data.inventoryLocation)} · responsable ${data.assignee.name} · plazo ${formatDateTime(data.dueAt)}`}
+        title={data.salesOrder.customerName}
+        description={`${data.number} · orden ${data.salesOrder.number} · sale de la ${leavesFrom(data.inventoryLocation)} · responsable ${data.assignee.name} · plazo ${formatDateTime(data.dueAt)}`}
         actions={
           <button type="button" className="button button-secondary" onClick={() => navigate({ name: 'dispatches' })}>
             Despachos

@@ -114,7 +114,7 @@ export const EXIT_TYPE_LABELS: Record<AccessoryExitType, string> = {
 // How people name an accessory: the supplier's code (if any) and description.
 export function accessoryLabel(reference: { code: string; description: string | null; supplierCode: string | null }) {
   const name = reference.description ?? reference.code;
-  return reference.supplierCode ? `${reference.supplierCode} · ${name}` : name;
+  return reference.supplierCode ? `${name} · ${reference.supplierCode}` : name;
 }
 
 const basketName = (row: { reference: { code: string; description: string | null; supplierCode: string | null }; finish: { code: string } }) =>

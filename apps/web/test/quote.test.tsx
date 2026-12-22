@@ -81,6 +81,55 @@ describe('Cotización nueva', () => {
     ])
   })
 
+  it('al llenar un renglón aparece otro libre, que no estorba para guardar y no se envía', async () => {
+    const { api, navigate, user } = await filled()
+    expect(screen.getByRole('group', { name: 'Renglón 2' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Renglón 3' })).toBeNull()
+    await waitFor(() => expect(blocker()).toBe(''))
+    // Filling the free one brings the next; the one removed is not sent.
+    const line2 = within(screen.getByRole('group', { name: 'Renglón 2' }))
+    await user.type(line2.getByLabelText(/^Perfiles/), '7')
+    expect(screen.getByRole('group', { name: 'Renglón 3' })).toBeTruthy()
+    expect(within(screen.getByRole('group', { name: 'Renglón 3' })).queryByRole('button', { name: 'Quitar renglón' })).toBeNull()
+    expect(saveButton()).toHaveProperty('disabled', true)
+    await user.click(line2.getByRole('button', { name: 'Quitar renglón' }))
+    expect(screen.queryByRole('group', { name: 'Renglón 3' })).toBeNull()
+    await user.click(saveButton())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(api.sent('POST /quotes')[0].lines).toHaveLength(1)
+  })
+
+  it('con medida la casilla se llama Cantidad', async () => {
+    const { user } = await filled()
+    await user.type(line1().getByLabelText(/^Medida por pieza/), '3,5')
+    expect(line1().getByLabelText<HTMLInputElement>(/^Cantidad/).value).toBe('2')
+  })
+
+  it('avisa en rojo si no hay material o no alcanza', async () => {
+    const { user } = await filled()
+    const warning = () => textOf(document.querySelector('.stock-warning'))
+    await waitFor(() => expect(textOf(document.querySelector('.quote-line-info'))).toContain('Disponible: 50'))
+    expect(document.querySelector('.stock-warning')).toBeNull()
+    await retype(user, line1().getByLabelText(/^Perfiles/), '51')
+    expect(warning()).toContain('No alcanza: hay 50 y pides 51.')
+  })
+  it('sin existencias lo dice de una vez', async () => {
+    await filled({ 'GET /sales/availability': [] })
+    await waitFor(() => expect(textOf(document.querySelector('.stock-warning'))).toContain('No hay material disponible.'))
+  })
+
+  it('Mostrador no tiene botón propio; un NIT sin registrar abre el cliente nuevo con ese NIT', async () => {
+    const api = fakeApi({ ...routes, 'GET /customers': ({ query }: { query: URLSearchParams }) => (query.get('search') ? [] : routes['GET /customers']), 'POST /customers': { id: 'cus-9', name: 'Vidrios Uno', taxId: '900123456-7' } })
+    const user = show(<QuoteView navigate={vi.fn()} />, person('ADMIN'))
+    await screen.findByRole('option', { name: 'Cliente de prueba' })
+    expect(screen.queryByText(/mostrador/i)).toBeNull()
+    await user.type(screen.getByLabelText('Buscar cliente por nombre o NIT'), '900123456-7')
+    await user.click(await screen.findByRole('button', { name: 'Crear cliente con «900123456-7»' }))
+    await user.type(screen.getByLabelText(/^Nombre del cliente nuevo/), 'Vidrios Uno')
+    await user.click(screen.getByRole('button', { name: 'Crear cliente' }))
+    await waitFor(() => expect(api.sent('POST /customers')).toEqual([{ name: 'Vidrios Uno', taxId: '900123456-7' }]))
+  })
+
   it('dice qué falta: el cliente', async () => {
     fakeApi(routes)
     show(<QuoteView navigate={vi.fn()} />, seller)

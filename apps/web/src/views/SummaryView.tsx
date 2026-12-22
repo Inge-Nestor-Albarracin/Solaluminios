@@ -5,7 +5,7 @@ import { IconPin } from '../components/icons'
 import { LocationSelectors } from '../components/LocationSelectors'
 import { Empty, FilterPanel, Kpi, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { EMPTY_CATALOG, EMPTY_LOCATION, type CatalogValue, type LocationValue } from '../lib/forms'
-import { aisleLabel } from '../lib/format'
+import { aisleLabel, referenceParts } from '../lib/format'
 import { queryString, useLoad } from '../lib/useLoad'
 import type { Navigate } from './navigation'
 
@@ -47,8 +47,8 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
   return (
     <>
       <PageHeader
-        eyebrow="Inventario · Existencias"
-        title="Resumen de inventario"
+        eyebrow="Existencias"
+        title="Inventario"
         description="Perfiles disponibles por referencia y acabado, calculados desde los paquetes actuales. Los paquetes agotados no se cuentan."
       />
 
@@ -74,6 +74,7 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
       >
         <CatalogSelectors
           mode="filter"
+          accessories="include"
           value={catalog}
           onChange={(value) => {
             setCatalog(value)
@@ -124,8 +125,8 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
                     <Fragment key={key}>
                       <tr>
                         <td className="card-title" data-label="Referencia">
-                          <span className="cell-main">{group.reference.code}</span>
-                          {group.reference.description ? <span className="cell-sub">{group.reference.description}</span> : null}
+                          <span className="cell-main">{referenceParts(group.reference).main}</span>
+                          {referenceParts(group.reference).sub ? <span className="cell-sub">{referenceParts(group.reference).sub}</span> : null}
                         </td>
                         <td data-label="Familia">{group.reference.family ? group.reference.family.name : '—'}</td>
                         <td data-label="Acabado">

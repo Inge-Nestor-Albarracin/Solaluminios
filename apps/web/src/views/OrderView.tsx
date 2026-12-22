@@ -22,7 +22,7 @@ import {
   type Shortage,
 } from '../lib/commerce'
 import { EMPTY_LOCATION, type LocationValue } from '../lib/forms'
-import { formatDateTime, todayIso } from '../lib/format'
+import { formatDateTime, lineMaterial, todayIso } from '../lib/format'
 import { RETURN_STATUS_BADGE, RETURN_STATUS_LABEL } from '../lib/returns'
 import { useMyBranch } from '../lib/myBranch'
 import { useLoad } from '../lib/useLoad'
@@ -241,7 +241,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                 <tr key={line.id}>
                   <td data-label="#">{line.lineNo}</td>
                   <td data-label="Material">
-                    {line.referenceCode} · {line.finishDescription ?? line.finishCode}
+                    {lineMaterial(line)} · {line.finishDescription ?? line.finishCode}
                     {restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
                     {line.accessory ? <span className="cell-sub"> Accesorio (unidades)</span> : null}
                     {line.manualPrice ? (
@@ -386,7 +386,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
               {data.lines.filter((line) => line.unauthorisedQuantity > 0 && Boolean(line.accessory) === dispatchForm.accessories).map((line) => (
                 <Field
                   key={line.id}
-                  label={`Renglón ${line.lineNo}: ${line.referenceCode}${line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}`}
+                  label={`Renglón ${line.lineNo}: ${lineMaterial(line)}${line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}`}
                   hint={`Hasta ${line.unauthorisedQuantity} ${line.accessory ? 'unidades' : 'perfiles'}`}
                 >
                   <input

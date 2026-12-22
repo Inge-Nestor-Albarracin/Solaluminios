@@ -53,6 +53,15 @@ estado, funcionamiento, servidor e historia.
 
 - **Cotizar no reserva.** Confirmar la orden reserva todo en **una sucursal**, o
   nada: si falta algo queda «Pendiente de abastecimiento».
+- La cotización tiene siempre un renglón libre al final; los vacíos se ignoran.
+- «Mostrador» se busca como cualquier cliente: sin botón propio y nunca de
+  primero. Un NIT sin registrar abre el cliente nuevo con ese NIT.
+- Un accesorio se muestra «nombre · código del proveedor · ACC-000», también en el
+  PDF. Un perfil, por su referencia.
+- Las advertencias van en rojo; información en azul y éxito en verde.
+- En despachos y solicitudes la pistola arranca en alcance corto; ella guarda ese
+  alcance, así que en Buscar chip o Lectura masiva puede haber que subirlo.
+- La tarea y la pantalla de un despacho llevan de título al cliente.
 - El vendedor escoge referencia y color, no el origen. Se vende al precio
   habilitado más caro entre China y Nacional.
 - El precio más caro queda habilitado y **no baja solo**.
@@ -149,11 +158,13 @@ devoluciones).
 
 ### En el servidor (lo hace el usuario)
 
-- Desplegar la última versión (respaldo antes: hay 2 migraciones nuevas).
 - Antes de subir los accesorios, el cliente confirma si VALOR NETO lleva IVA (hoy
-  es costo × 1,3) y el precio de los 21 rollos (viene por metro).
+  es costo × 1,3). Los rollos no se cargan por ahora (usuario, 22/12): no se sabe
+  cuánto hay.
 - Deshacer el cargue de accesorios del 19/12 y subir el Excel corregido. Hasta
   entonces, no vender accesorios ni subir otro archivo.
+- Producción quedó en `78c0524` el 22/12. El servidor no tiene llave de GitHub:
+  se descargó con `git pull --ff-only https://github.com/Inge-Nestor-Albarracin/Solaluminios.git main`.
 - Crear la llave de lectura de GitHub y después volver **privado** el
   repositorio. Hoy es público.
 - Probar una restauración y llevar una copia del respaldo fuera del servidor.
@@ -167,7 +178,7 @@ devoluciones).
 - **En campo:** pistola real en despacho y solicitudes, avisos en Android,
   teclados en celular real, lector fijo (no hay equipo). En pausa: lector Chafon
   W90H.
-- **Manuales:** falta el de Administración y las capturas con celular o pistola.
+- **Manuales:** aún dicen «Resumen» (ahora «Inventario»); falta el de Administración y las capturas con celular o pistola.
   Los de Ventas y Bodega aún pueden decir que se ingresa con el correo.
 - **Por confirmar con el cliente:** Retal de cualquier medida menor de 6 m;
   marca «Se vende por metros» editable; decisiones por defecto de
@@ -278,7 +289,7 @@ Código del API en `apps/api/src/modules`, pantallas en `apps/web/src/views` y
 - **Traslado:** a bodega exige pasillo **y burro**; a almacén, solo el almacén.
   Se pueden trasladar hasta 200 paquetes juntos (1.000 el administrador), todo o
   nada.
-- **Resumen:** `bundles` cuenta solo cerrados; los sueltos van aparte y el total
+- **Inventario** (antes «Resumen»; vista `summary`): `bundles` cuenta solo cerrados; los sueltos van aparte y el total
   se cuenta una vez. Se filtra por familia, referencia, color y lugar.
 - **Buscar referencia:** en todas las pantallas se escribe código, nombre o marca
   y debajo quedan solo las que coinciden (primero el código exacto y los que
@@ -741,7 +752,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (22/12):** 389 e2e, 137 unitarias, 85 de
+- **Última corrida completa local (22/12):** 393 e2e, 150 unitarias, 96 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1108,7 +1119,10 @@ no es confirmada y una lectura de antena no es un movimiento.
   chip: el del 19/12 en producción (`SIN-CHIP-20261219-869B61E7`, 100 registros,
   13.132 unidades) quedó con proveedores, lados y colores mal escritos. El Excel
   corregido se ensayó completo (117 accesorios, 13.139 unidades): fallaba por
-  precios con centavos y sugería 4MM por 6MM; corregido.
+  precios con centavos y sugería 4MM por 6MM; corregido. Lote ligero terminado
+  (21, 22, 34, 35, 37, 42, 44, 48): ver «Reglas vigentes»; filtros de color en
+  Compras, de familia, referencia y color en Precios de venta, y de categoría en
+  Referencias.
 
 ---
 

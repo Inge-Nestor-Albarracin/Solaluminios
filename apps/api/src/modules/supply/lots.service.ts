@@ -109,7 +109,7 @@ export class LotsService {
       this.prisma.stockLot.findMany({
         where,
         include: {
-          reference: { select: { id: true, code: true, description: true } },
+          reference: { select: { id: true, code: true, description: true, supplierCode: true, family: { select: { kind: true } } } },
           finish: { select: { id: true, code: true, description: true } },
           supplier: { select: { id: true, code: true, name: true } },
           shipment: { select: { id: true, code: true } },

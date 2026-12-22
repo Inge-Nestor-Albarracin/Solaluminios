@@ -54,6 +54,14 @@ export const newLine = (): LineDraft => ({
   estimatedCost: '',
 })
 
+// Nothing typed in it yet (a family alone only narrows the list).
+export const isBlankLine = (line: LineDraft) =>
+  !line.catalog.referenceId && !line.catalog.finishId && !line.quantity.trim() && !line.lengthMeters.trim() && !line.manual
+
+// A free line always waits at the end (user, 22/12/2026): filling it brings
+// the next one, and it is ignored when saving.
+export const withFreeLine = (lines: LineDraft[]): LineDraft[] => (lines.length > 0 && isBlankLine(lines[lines.length - 1]) ? lines : [...lines, newLine()])
+
 export const decimal = (value: string) => value.trim().replace(',', '.')
 // Cents as people type them here: «3453» or «3453,11» (read back by parseMoney).
 const typedPesos = (cents: number) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2).replace('.', ','))

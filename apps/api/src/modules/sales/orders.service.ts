@@ -220,7 +220,7 @@ export class OrdersService {
     const withLines = this.withFulfilment(order);
     // Accessory lines: counted in units and dispatched by Accesorios.
     const accessories = await accessoryReferenceIds(this.prisma, order.lines.map((line) => line.referenceId));
-    return { ...withLines, lines: withLines.lines.map((line) => ({ ...line, accessory: accessories.has(line.referenceId) })) };
+    return { ...withLines, lines: withLines.lines.map((line) => ({ ...line, accessory: accessories.has(line.referenceId), supplierCode: accessories.get(line.referenceId) ?? null })) };
   }
 
   // Derived fulfilment per line (single source of truth: reservations and

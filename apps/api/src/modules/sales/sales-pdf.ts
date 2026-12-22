@@ -15,6 +15,9 @@ export interface SalesPdfLine {
   lineNo: number;
   referenceCode: string;
   referenceDescription: string | null;
+  // Accessories: the name goes first; their codes, small, below.
+  accessory?: boolean;
+  supplierCode?: string | null;
   finishCode: string;
   finishDescription: string | null;
   quantity: number;
@@ -161,10 +164,12 @@ export function renderSalesPdf(data: SalesPdfData): Promise<Buffer> {
   data.lines.forEach((line, index) => {
     const finish = line.finishDescription ?? line.finishCode;
     const piece = pieceOf(line);
-    const description = [line.referenceDescription, finish, piece.text].filter(Boolean).join(' · ');
+    const named = line.accessory && line.referenceDescription;
+    const item = named ? line.referenceDescription! : line.referenceCode;
+    const description = [...(named ? [line.supplierCode, line.referenceCode] : [line.referenceDescription]), finish, piece.text].filter(Boolean).join(' · ');
     const cells: Record<(typeof COLUMNS)[number]['key'], string> = {
       no: String(line.lineNo),
-      item: line.referenceCode,
+      item,
       qty: line.quantity.toLocaleString('es-CO'),
       price: money(piece.price),
       disc: percent(line.discountPercent),
@@ -173,7 +178,7 @@ export function renderSalesPdf(data: SalesPdfData): Promise<Buffer> {
     };
     doc.font('Helvetica').fontSize(8.5);
     const itemWidth = COLUMNS[1].width - 8;
-    const height = Math.max(20, 8 + doc.heightOfString(line.referenceCode, { width: itemWidth }) + (description ? doc.fontSize(7.5).heightOfString(description, { width: itemWidth }) + 2 : 0));
+    const height = Math.max(20, 8 + doc.heightOfString(item, { width: itemWidth }) + (description ? doc.fontSize(7.5).heightOfString(description, { width: itemWidth }) + 2 : 0));
     if (y + height > BOTTOM) {
       doc.addPage();
       y = header(40);

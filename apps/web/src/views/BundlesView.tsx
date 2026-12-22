@@ -4,7 +4,7 @@ import { CatalogSelectors } from '../components/CatalogSelectors'
 import { LocationSelectors } from '../components/LocationSelectors'
 import { Empty, Field, FilterPanel, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { ORIGIN_LABEL, type Supplier } from '../lib/commerce'
-import { formatDateTime, rackLabel } from '../lib/format'
+import { formatDateTime, rackLabel, referenceParts } from '../lib/format'
 import { EMPTY_CATALOG, EMPTY_LOCATION, type CatalogValue, type LocationValue } from '../lib/forms'
 import { queryString, useLoad } from '../lib/useLoad'
 import type { Navigate } from './navigation'
@@ -77,7 +77,7 @@ export function BundlesView({
       />
 
       <FilterPanel activeCount={activeCount} onClear={clear}>
-        <CatalogSelectors mode="filter" value={catalog} onChange={filter(setCatalog)} />
+        <CatalogSelectors mode="filter" accessories="include" value={catalog} onChange={filter(setCatalog)} />
         <LocationSelectors mode="filter" value={location} onChange={filter(setLocation)} />
         <Field label="Estado">
           <select value={available} onChange={(e) => filter(setAvailable)(e.target.value)}>
@@ -159,9 +159,9 @@ export function BundlesView({
                       </button>
                     </td>
                     <td data-label="Referencia">
-                      <span className="cell-main">{bundle.reference.code}</span>
+                      <span className="cell-main">{referenceParts(bundle.reference).main}</span>
                       <span className="cell-sub">
-                        {bundle.reference.description ?? 'Sin descripción'}
+                        {referenceParts(bundle.reference).sub ?? 'Sin descripción'}
                         {bundle.reference.family ? ` · ${bundle.reference.family.name}` : ''}
                       </span>
                     </td>

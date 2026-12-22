@@ -158,7 +158,7 @@ export class QuotesService {
     }));
     // Manual lines (and whether their price is authorised) for every role.
     const accessories = await accessoryReferenceIds(this.prisma, quote.lines.map((line) => line.referenceId));
-    const lines = quote.lines.map((line) => ({ ...line, manualPrice: line.pricingMethod === 'MANUAL', accessory: accessories.has(line.referenceId) }));
+    const lines = quote.lines.map((line) => ({ ...line, manualPrice: line.pricingMethod === 'MANUAL', accessory: accessories.has(line.referenceId), supplierCode: accessories.get(line.referenceId) ?? null }));
     const withRequests = { ...quote, lines, discountRequests, globalDiscountLimit: limit.toString() };
     if (hasCostAccess(user)) return withRequests;
     // SALES and the limited administrator: no pricing rule nor cost (the
