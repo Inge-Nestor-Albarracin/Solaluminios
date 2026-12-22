@@ -117,9 +117,9 @@ completa lugar por lugar, los más grandes primero.
 
 ### Apagado, retirado o fuera de alcance
 
-- Recepción China está oculta (`CHINA_RECEPTION = false` en
-  `apps/web/src/lib/features.ts`) y no se documenta en los manuales.
-- «Paquete incompleto» existe en el API y no se ofrece en pantalla.
+- Recepción China, los precios de lista y «Paquete incompleto» se retiraron el
+  22/12/2026. Sus tablas siguen en la base por la historia; China como origen y
+  proveedor sigue igual. El rol «Operador China» ya no se asigna.
 - La venta sin inventario se retiró el 16/12/2026.
 - No existen `RfidTag`, `Product`, SKU ni código de longitud: agregarlos exige
   un cambio de alcance explícito.
@@ -133,26 +133,23 @@ terminarla. Todo está en `main`, último commit de código `8587d965`.
 
 **Hecho:** respaldo diario instalado en el servidor; pruebas automáticas en
 GitHub; librerías con correcciones de seguridad; error 500 de compras corregido;
-38 pruebas de pantalla (cotización, despacho y solicitudes).
+73 pruebas de pantalla (cotización, orden, pagos, despacho, solicitudes y
+devoluciones).
 
 ### Próximos pasos
 
-1. **Prueba inestable en GitHub.** La corrida de `8587d965` falló en
-   «Integración 3/3»: `accessories-inventory` y la limpieza de
-   `sales-orders-concurrency`. Los dos errores coinciden con esto: el aviso de
-   accesorios va al administrador más antiguo y, en una base vacía, ese puede ser
-   el de otra prueba que corre a la vez y borra sus datos. Es de las pruebas, no
-   de la aplicación; en local no sale porque la base ya tiene administradores.
-2. Pruebas de pantalla de orden de venta y devoluciones.
-3. Proponer qué código sin uso retirar (Recepción China, paquete incompleto). No
-   borrar sin visto bueno.
-4. Dividir `sales.service.ts` y `QuoteView.tsx` solo cuando un cambio los toque,
-   con pruebas antes.
-5. Enterarse cuando el sistema se cae: hoy nadie recibe aviso.
+1. **Aplazado por el usuario (22/12):** aviso si el sistema se cae o falla el
+   respaldo, con UptimeRobot. Está programado y probado en un `git stash` del
+   equipo local («Aviso de caidas»); no está en `main`. Para retomarlo, traer de
+   ahí solo `database.controller.ts`, `health.e2e-spec.ts` y
+   `respaldo-diario.sh`.
+2. Siguen grandes y se dividen cuando un cambio los toque: el editor de
+   `QuoteView.tsx` (900 líneas en un componente), `dispatch.service.ts` y
+   `returns.service.ts`.
 
 ### En el servidor (lo hace el usuario)
 
-- Desplegar `8587d965` (solo cambia un texto visible).
+- Desplegar la última versión.
 - Crear la llave de lectura de GitHub y después volver **privado** el
   repositorio. Hoy es público.
 - Probar una restauración y llevar una copia del respaldo fuera del servidor.
@@ -174,7 +171,8 @@ GitHub; librerías con correcciones de seguridad; error 500 de compras corregido
   referencias de accesorios «por metro»; las 9 referencias por validar (177,
   413, 1122, 1123, 840, 3709, T166, 315, T237); cuándo se deja de aceptar el
   correo para ingresar.
-- **Sin construir:** devolución de accesorios, paso de accesorios sin chip a
+- **Sin construir:** pantalla para corregir un cliente (el API ya lo permite),
+  devolución de accesorios, paso de accesorios sin chip a
   canasta, traslado parcial, tareas recurrentes, plazo para las reservas (hoy no
   vencen), comisión calculada, destino para material dañado, revocar un token
   sin cambiar la clave.
@@ -221,7 +219,7 @@ en pantalla va el del proveedor.
 | `ACCESSORIES` | Accesorios | Canastas, compras de accesorios, salidas sin venta, venta de mostrador y sus despachos |
 | `BILLING` | Facturación | Inicio, Facturación y Tareas; solo órdenes que requieren factura |
 | `READ_ONLY` | Solo lectura | Consultas y sus propias tareas |
-| `CHINA_OPERATOR` | Operador China | Prerregistro, en inglés. Sin uso |
+| `CHINA_OPERATOR` | Operador China | Retirado: no entra a nada ni se asigna |
 
 - `BILLING`, `ACCESSORIES` y `CHINA_OPERATOR` solo entran a rutas que los
   nombran. Los demás pueden leer toda ruta sin `@Roles`; una escritura sin
@@ -231,7 +229,7 @@ en pantalla va el del proveedor.
 
 ### Administrador limitado
 
-No ve ni toca compras, costos, precios de venta, lista de precios ni lotes. No
+No ve ni toca compras, costos, precios de venta ni lotes. No
 autoriza precios manuales (los suyos los pide, como un vendedor) y no gestiona
 cuentas de administrador. Sí autoriza descuentos y hace lo demás.
 
@@ -540,8 +538,8 @@ De una bodega a un almacén (tabla `material_requests`, número `SM-`).
 - Las anteriores al 18/12 asignan paquetes al abrirlas.
 - **Quitar renglón:** avisa a quien «Revisa paquetes incompletos»; si nadie está
   elegido, a quien la creó.
-- **Paquete incompleto (solo API):** quita el paquete, avisa y lo bloquea para
-  otras solicitudes hasta revisarlo. No ajusta cantidades.
+- Las solicitudes del 18/12 pueden mostrar paquetes quitados por incompletos: esa
+  opción ya no existe.
 
 ### Devoluciones
 
@@ -604,9 +602,46 @@ recibe y cuenta bueno y dañado → dinero.
 
 ### Lectores fijos
 
-Preparado y apagado (`READER_CAPTURE_ENABLED`). Solo monitorea: nunca prepara,
-descuenta ni infiere salidas. Contrato y simulador en
-`README-VENTAS-DESPACHOS.md`, sección 8.
+Para un portal o antena fija. **Preparado y apagado:** no hay equipo y solo se
+ha probado con el simulador. Solo monitorea: nunca prepara, reserva ni
+descuenta, y no deduce si algo entró o salió. La salida la confirma una persona.
+
+**Activarlo:** `READER_CAPTURE_ENABLED=true` en el API; Administración →
+Lectores fijos → registrar (el secreto se muestra una sola vez y se guarda
+cifrado); en el despacho, bodega abre la sesión en «Lector fijo / portal
+(monitoreo)». Cada lector tiene una sola sesión abierta, con un despacho de su
+sucursal.
+
+**Contrato:** falta escribir el programa que conecte el lector real. Corre en un
+PC o gateway, no en el navegador, y envía a `POST /reader/observations`:
+
+- Cabeceras `X-Reader-Id: <código>` y `Authorization: Reader <secreto>`.
+- Hasta 500 eventos por envío. Se rechazan los de más de 5 minutos en el futuro.
+- Un `eventId` repetido se ignora: reenviar es seguro.
+- Sin `sessionId` usa la sesión abierta del lector. `antenna` (0 a 64) y `rssi`
+  (−150 a 50) son enteros opcionales.
+- Pasa por la misma validación que la pistola: una incidencia por chip y tipo,
+  con contador.
+- Errores: 503 apagado, 401 credencial, 409 sin sesión o despacho abierto.
+
+```json
+{ "sessionId": "<opcional>", "events": [ { "eventId": "<único por lector>", "epc": "E280…", "observedAt": "<ISO-8601>", "antenna": 1, "rssi": -55 } ] }
+```
+
+Responde:
+
+```json
+{ "mode": "MONITOR", "simulator": true, "sessionId": "…", "dispatch": "DES-…", "accepted": 0, "duplicates": 0, "rejected": 0, "results": [ { "epc": "…", "detections": 0, "result": "MATCH", "message": "…" } ] }
+```
+
+**Simulador**, desde `apps/api`. Prueba reglas y credenciales, no cobertura ni
+interferencias:
+
+```powershell
+$env:READER_SECRET = '<secreto mostrado al registrar el lector>'
+node scripts/reader-simulator.mjs --api http://localhost:3000 --reader SIM-01 --epcs E2801170...,E2801170... --repeat 20 --batch 25 --resend
+Remove-Item Env:READER_SECRET
+```
 
 ### Clientes
 
@@ -631,6 +666,10 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 - **Módulos:** accessories, auth, catalog, dispatch, inventory, locations,
   material-requests, notifications, packing-lists, push, readers, returns, sales,
   supply, tasks, users.
+- **Ventas** (`modules/sales`): `customers`, `prices`, `quotes`, `quote-requests`
+  (autorizaciones), `quote-conversion`, `orders`, `orders-report` (Excel) y
+  `sales-documents` (PDF). En la web, los cálculos de la cotización están en
+  `lib/quoteDraft.ts`.
 - Nombres heredados: `InventoryLocation` es la tabla `warehouses`;
   `Aisle.inventoryLocationId` es la columna `warehouseId`.
 - **La base también protege:** CHECK, índices únicos parciales y triggers
@@ -647,9 +686,20 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 | `solaluminios_dev_isolated_test` | Prueba del último administrador |
 | `solaluminios_ensayo_manual` | Capturas de los manuales; se crea y se borra |
 
-Los `.env` de `apps/api` no están en Git y nunca se muestran; `.env.example`
-dice qué variables hay. Servidores en `.claude/launch.json`: `api` 3000, `web`
-5173, `api-test` 3101 y `web-alt` 5174.
+Los `.env` de `apps/api` no están en Git y nunca se muestran. Servidores en
+`.claude/launch.json`: `api` 3000, `web` 5173, `api-test` 3101 y `web-alt` 5174.
+
+| Variable | Para qué |
+| --- | --- |
+| `DATABASE_URL`, `JWT_SECRET` | Base de datos y firma de las sesiones. Obligatorias |
+| `PORT`, `HOST` | Dónde escucha el API (3000 y `0.0.0.0`) |
+| `CORS_ORIGIN` | Direcciones web permitidas, separadas por coma |
+| `TRUST_PROXY` | Cuántos proxies hay delante (nginx = 1). Sin ella, los límites por IP cuentan a todos como uno |
+| `DATABASE_POOL_MAX` | Conexiones a la base: 10, máximo 50 |
+| `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Avisos push. Sin ellas no se envían y lo demás funciona |
+| `OUTBOX_WORKER` | `off` apaga el envío de avisos en esa instancia |
+| `READER_CAPTURE_ENABLED` | `true` enciende los lectores fijos |
+| `VITE_API_URL` | Web, al compilar: dirección del API. Es pública |
 
 ```powershell
 # apps/api
@@ -665,7 +715,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (22/12):** 385 e2e, 130 unitarias, 38 de
+- **Última corrida completa local (22/12):** 379 e2e, 130 unitarias, 73 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -703,7 +753,7 @@ date» sin aplicar cambios: `--config.optimistic-repeat-install=false`.
 
 Cada noche a las 2:00, comprobado, y conserva 14. Script:
 `docs/deploy/respaldo-diario.sh`. **Queda en el mismo servidor** y nadie recibe
-aviso si falla.
+aviso si falla. Si el script cambia, hay que volver a instalarlo.
 
 ```bash
 # Instalar (una vez)
@@ -820,6 +870,11 @@ iniciar. Conservar la base vieja y el respaldo al menos un mes.
   «Cannot POST», un API viejo sin reiniciar.
 - e2e sin `--maxWorkers=4` agota conexiones (P2037). Con carga puede salir un
   503 intermitente: repetir el archivo solo.
+- **Pruebas e2e en paralelo:** comparten base. No borrar ni cambiar datos de todo
+  el sistema: el administrador más antiguo lo crea `global-setup.ts`; quien
+  cambie el «proveedor de China» usa `useChinaSupplierSetting`; los códigos de
+  chip de dos letras se reparten (D_ y E_). La base local, con datos viejos,
+  esconde estos choques: probar con una vacía.
 - La base de pruebas tiene de más `packing_lists.extraChipDates` y datos viejos:
   no afectan.
 - `pg` avisa «client.query() when the client is already executing»: viene de
@@ -1014,7 +1069,12 @@ no es confirmada y una lectura de antena no es un movimiento.
   librerías de 28 a 4 avisos, pruebas en GitHub, respaldo diario instalado, 38
   pruebas de pantalla (14 reglas dañadas a propósito, 14 detectadas) y texto
   falso corregido en «Nueva solicitud». Toda la documentación de `docs/` queda en
-  este archivo.
+  este archivo, con lo vigente de `README-VENTAS-DESPACHOS.md`. Corregidas tres causas
+  de fallas intermitentes en las pruebas de GitHub. Retirados unos 2.700
+  renglones sin uso (producción tenía 0 chips prerregistrados sin recibir). `sales.service.ts`
+  (2.338 líneas) y `QuoteView.tsx` (1.755) divididos sin cambiar su código. Otras 34 pruebas de pantalla
+  (orden y devoluciones; 29 reglas dañadas, 29 detectadas) y texto falso
+  corregido al cancelar una orden.
 
 ---
 
@@ -1056,3 +1116,4 @@ git show 8587d965:docs/devoluciones.md
 | `deploy/base-limpia` | [Base limpia](#base-limpia) |
 | `deploy/respaldo-diario` | [Respaldo diario](#respaldo-diario) |
 | `manual/README`, `manual/herramientas/README` | [Manuales](#manuales) |
+| `README-VENTAS-DESPACHOS` (en la raíz) | [Lectores fijos](#lectores-fijos), [Entornos](#entornos-y-comandos) |
