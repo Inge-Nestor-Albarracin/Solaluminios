@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MaterialRequest, MaterialRequestBundle, MaterialRequestLine } from '../src/lib/materialRequests'
 import { MaterialRequestView } from '../src/views/MaterialRequestView'
-import { LOST, Refusal, catalogRoutes, fakeApi, inOrder, person, show, textOf } from './support'
+import { chooseReference, LOST, Refusal, catalogRoutes, fakeApi, inOrder, person, show, textOf } from './support'
 import { gun } from './gun'
 
 vi.mock('../src/lib/useChafonReader', () => import('./gun'))
@@ -54,9 +54,8 @@ describe('Nueva solicitud a bodega', () => {
     const api = fakeApi({ ...routes, ...extra })
     const navigate = vi.fn()
     const user = show(<MaterialRequestView navigate={navigate} />, person('SALES'))
-    await screen.findByRole('option', { name: /^S100/ })
     await screen.findByRole('option', { name: 'Uno (turno)' })
-    await user.selectOptions(screen.getByLabelText(/^Referencia/), 'ref-1')
+    await chooseReference(user)
     await user.selectOptions(screen.getByLabelText(/^Acabado/), 'fin-1')
     await user.type(screen.getByLabelText(/^Perfiles/), '100')
     return { api, navigate, user, send: screen.getByRole('button', { name: 'Enviar a bodega' }) }

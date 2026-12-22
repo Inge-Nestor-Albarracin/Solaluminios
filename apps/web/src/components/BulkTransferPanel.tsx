@@ -10,6 +10,7 @@ import { Field, Notice } from './ui'
 
 // Same limit as the API (MAX_TRANSFER_BATCH): one transfer is one transaction.
 export const MAX_TRANSFER = 200
+const MAX_TRANSFER_ADMIN = 1000
 
 interface TransferResult {
   replayed: boolean
@@ -47,7 +48,8 @@ export function BulkTransferPanel({
   embedded?: boolean
   fromReading?: boolean
 }) {
-  const { request } = useSession()
+  const { request, user } = useSession()
+  const limit = user?.role === 'ADMIN' ? MAX_TRANSFER_ADMIN : MAX_TRANSFER
   const [open, setOpen] = useState(embedded)
   const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
   const [description, setDescription] = useState('')
@@ -70,7 +72,7 @@ export function BulkTransferPanel({
   const already = ready ? bundles.filter((bundle) => bundle.quantity > 0 && atDestination(bundle)) : []
   const selected = bundles.filter((bundle) => bundle.quantity > 0 && !(ready && atDestination(bundle)))
   const profiles = selected.reduce((total, bundle) => total + bundle.quantity, 0)
-  const tooMany = selected.length > MAX_TRANSFER
+  const tooMany = selected.length > limit
   const valid = ready && selected.length > 0 && !tooMany
 
   const edit = (apply: () => void) => {
@@ -179,7 +181,7 @@ export function BulkTransferPanel({
         </div>
         {tooMany ? (
           <div className="field-wide">
-            <Notice kind="warning">Máximo {MAX_TRANSFER} paquetes por traslado. Quita algunos de la lista o hazlo en dos traslados.</Notice>
+            <Notice kind="warning">Máximo {limit.toLocaleString('es-CO')} paquetes por traslado. Quita algunos de la lista o hazlo en dos traslados.</Notice>
           </div>
         ) : null}
 

@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { onTestFinished, expect, vi } from 'vitest'
@@ -91,6 +91,14 @@ export function show(view: ReactElement, user: SessionUser) {
   }
   render(<SessionContext.Provider value={session}>{view}</SessionContext.Provider>)
   return userEvent.setup()
+}
+
+// Types in the reference box of a line and picks what the list shows.
+export async function chooseReference(user: ReturnType<typeof userEvent.setup>, text = 'S100', inside: Pick<typeof screen, 'getByRole'> = screen) {
+  const box = () => inside.getByRole('combobox', { name: 'Referencia' })
+  await waitFor(() => expect((box() as HTMLInputElement).disabled).toBe(false))
+  await user.type(box(), text)
+  await user.click(within(inside.getByRole('listbox', { name: 'Referencia' })).getAllByRole('option')[0])
 }
 
 // Text as read on screen: money uses non-breaking spaces.

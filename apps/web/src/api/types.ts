@@ -77,6 +77,8 @@ export interface Finish {
   active: boolean
   // Serialized chips: its 2-character code in the EPC (e.g. C1).
   epcCode?: string | null
+  // Anolok and N/A: never offered for profiles.
+  accessoriesOnly?: boolean
 }
 
 export interface Branch {

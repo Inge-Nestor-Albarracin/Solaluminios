@@ -7,6 +7,7 @@ import { useLoad } from '../../lib/useLoad'
 import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { DownloadButton } from '../DownloadPdfButton'
+import { SearchPicker } from '../SearchPicker'
 import { Field, Notice } from '../ui'
 
 // Purchase from Excel (docs/bitacora.md#compras-y-precios-de-venta): download the template, fill
@@ -285,6 +286,7 @@ export function PurchaseImport({
 
   // Every suggestion at once: the catalog entries proposed for the unknown
   // texts and the fixes proposed on each row.
+  const referenceOptions = useMemo(() => (preview?.catalog.references ?? []).map((option) => ({ id: option.id, code: option.code, label: optionLabel(option) })), [preview])
   const suggestions = useMemo(() => rows.reduce((count, row) => count + row.issues.filter((issue) => issue.suggestion !== undefined).length, 0), [rows])
   const applyAll = () =>
     setRows((current) =>
@@ -523,6 +525,18 @@ export function PurchaseImport({
                   {group.rows.length === 1 ? 'fila' : 'filas'} ({group.rows.slice(0, 8).join(', ')}{group.rows.length > 8 ? '…' : ''})
                 </small>
               </span>
+              {field === 'reference' ? (
+                <SearchPicker
+                  label={`${noun} para «${group.text}»`}
+                  value=""
+                  onChange={(id) => id && fixGroup(field, group.text, id)}
+                  placeholder={group.suggestions.length > 0 ? 'Escribe o elige: parecidas primero' : 'Escribe la referencia del catálogo'}
+                  options={[
+                    ...group.suggestions.map((option) => ({ id: option.id, code: option.code, label: `${optionLabel(option)}${option.id === group.suggested ? ' (sugerida)' : ' (parecida)'}` })),
+                    ...referenceOptions.filter((option) => !group.suggestions.some((s) => s.id === option.id)),
+                  ]}
+                />
+              ) : (
               <select aria-label={`${noun} para «${group.text}»`} value="" onChange={(e) => e.target.value && fixGroup(field, group.text, e.target.value)}>
                 <option value="">{group.suggestions.length > 0 ? 'Elige: parecidas primero…' : 'Elige del catálogo…'}</option>
                 {group.suggestions.length > 0 ? (
@@ -539,6 +553,7 @@ export function PurchaseImport({
                   {options.map((option) => <option key={option.id} value={option.id}>{optionLabel(option)}</option>)}
                 </optgroup>
               </select>
+              )}
             </div>
           ))}
         </section>
@@ -594,10 +609,13 @@ export function PurchaseImport({
                   <tr key={row.rowNumber} className={rowProblems.length > 0 ? 'import-bad' : undefined}>
                     <td data-label="Fila">{row.rowNumber}</td>
                     <td data-label="Referencia">
-                      <select value={row.referenceId} onChange={(e) => setRow(index, 'reference', e.target.value)} aria-label={`Referencia de la fila ${row.rowNumber}`}>
-                        <option value="">«{row.referenceText || 'sin REF'}» — elige…</option>
-                        {preview.catalog.references.map((option) => <option key={option.id} value={option.id}>{optionLabel(option)}</option>)}
-                      </select>
+                      <SearchPicker
+                        label={`Referencia de la fila ${row.rowNumber}`}
+                        value={row.referenceId}
+                        onChange={(id) => setRow(index, 'reference', id)}
+                        placeholder={`«${row.referenceText || 'sin REF'}» — escribe…`}
+                        options={referenceOptions}
+                      />
                     </td>
                     <td data-label="Color">
                       <select value={row.finishId} onChange={(e) => setRow(index, 'finish', e.target.value)} aria-label={`Color de la fila ${row.rowNumber}`}>
@@ -652,10 +670,13 @@ export function PurchaseImport({
                 <tr key={row.rowNumber} className={rowProblems.length > 0 ? 'import-bad' : undefined}>
                   <td data-label="Fila">{row.rowNumber}</td>
                   <td data-label="Referencia">
-                    <select value={row.referenceId} onChange={(e) => setRow(index, 'reference', e.target.value)} aria-label={`Referencia de la fila ${row.rowNumber}`}>
-                      <option value="">«{row.referenceText || 'sin REF'}» — elige…</option>
-                      {preview.catalog.references.map((option) => <option key={option.id} value={option.id}>{optionLabel(option)}</option>)}
-                    </select>
+                    <SearchPicker
+                      label={`Referencia de la fila ${row.rowNumber}`}
+                      value={row.referenceId}
+                      onChange={(id) => setRow(index, 'reference', id)}
+                      placeholder={`«${row.referenceText || 'sin REF'}» — escribe…`}
+                      options={referenceOptions}
+                    />
                   </td>
                   <td data-label="Color">
                     <select value={row.finishId} onChange={(e) => setRow(index, 'finish', e.target.value)} aria-label={`Color de la fila ${row.rowNumber}`}>

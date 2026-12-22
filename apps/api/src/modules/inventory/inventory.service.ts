@@ -10,7 +10,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { lockEpc } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
-import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
+import { ACCESSORY_CATALOG_ONLY, ACCESSORY_COLOR_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { assignContainerOnRegistration } from '../supply/container-purchase.js';
 import { consumeChipless } from './chipless.service.js';
 import { LotsService } from '../supply/lots.service.js';
@@ -455,6 +455,7 @@ export class InventoryService {
     const finish = await tx.finish.findUnique({ where: { id } });
     if (!finish) throw new NotFoundException('El color no existe');
     if (!finish.active) throw new BadRequestException('El color está inactivo');
+    if (finish.accessoriesOnly) throw new BadRequestException(`El color ${finish.code} ${ACCESSORY_COLOR_ONLY}`);
   }
 }
 

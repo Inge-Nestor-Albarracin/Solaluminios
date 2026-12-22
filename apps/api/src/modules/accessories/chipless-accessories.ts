@@ -27,6 +27,8 @@ export interface AccessoryIssue {
   blocking: boolean;
   suggestion?: string;
   suggestionLabel?: string;
+  // Not in the catalog: the description to create it with when saving.
+  create?: string;
 }
 
 export interface AccessoryRow {
@@ -53,6 +55,14 @@ export const looseText = (value: string) =>
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, ' ')
     .trim();
+
+// Side of an accessory that has a right and a left one (handles, guides,
+// red points…): they are different accessories, each with its own units.
+const SIDES: Record<string, 'DER' | 'IZQ'> = { DER: 'DER', DERECHA: 'DER', DERECHO: 'DER', IZQ: 'IZQ', IZQUIERDA: 'IZQ', IZQUIERDO: 'IZQ' };
+export const sideOf = (value: string) => looseText(value).split(' ').map((word) => SIDES[word]).find(Boolean) ?? null;
+// Description to compare: «MANIJA PROYECTANTE DER.» and «Manija proyectante
+// derecha» are the same accessory.
+export const accessoryKey = (value: string) => looseText(value).split(' ').map((word) => SIDES[word] ?? word).join(' ');
 const titleKey = (cell: Cell | undefined) => looseText(text(cell)).replace(/\s+/g, '');
 
 const money = (cell: Cell): { value: string | null; bad: boolean } => {
@@ -170,7 +180,8 @@ export async function buildAccessoryTemplate(catalog: {
     'Accesorios sin chip — costo, precio y existencias mientras no hay canastas',
     '',
     '1. Una fila por accesorio. No cambies los títulos de la fila 1.',
-    '2. REFERENCIA: la descripción del catálogo (hoja Accesorios); también sirve el código interno o el del proveedor.',
+    '2. REFERENCIA: la descripción del catálogo (hoja Accesorios); también sirve el código interno o el del proveedor. Si no existe, al revisar el archivo puedes crearlo.',
+    '    Si tiene lado, escribe DER o IZQ al final (MANIJA PROYECTANTE DER): cada lado es un accesorio aparte, con sus propias unidades.',
     '3. VALOR BRUTO: costo por unidad sin IVA. VALOR NETO: precio de venta al público por unidad, con IVA del 19 %.',
     '4. El costo y el precio se aplican a TODOS los colores del accesorio. Queda habilitado el precio más caro.',
     '5. CANTIDAD: unidades que hay hoy; en blanco o 0 solo carga costo y precio. COLOR: de esas unidades; en blanco, el que elijas al subir.',

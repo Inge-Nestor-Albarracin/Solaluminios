@@ -133,7 +133,7 @@ terminarla. Todo está en `main`, último commit de código `8587d965`.
 
 **Hecho:** respaldo diario instalado en el servidor; pruebas automáticas en
 GitHub; librerías con correcciones de seguridad; error 500 de compras corregido;
-73 pruebas de pantalla (cotización, orden, pagos, despacho, solicitudes y
+75 pruebas de pantalla (cotización, orden, pagos, despacho, solicitudes y
 devoluciones).
 
 ### Próximos pasos
@@ -149,7 +149,9 @@ devoluciones).
 
 ### En el servidor (lo hace el usuario)
 
-- Desplegar la última versión.
+- Desplegar la última versión (respaldo antes: hay 2 migraciones nuevas).
+- Deshacer el cargue de accesorios del 19/12 y subir el Excel corregido. Hasta
+  entonces, no vender accesorios ni subir otro archivo.
 - Crear la llave de lectura de GitHub y después volver **privado** el
   repositorio. Hoy es público.
 - Probar una restauración y llevar una copia del respaldo fuera del servidor.
@@ -198,7 +200,9 @@ cotizaciones, órdenes, despachos, devoluciones, facturación, tareas y avisos.
 
 **Colores:** BM blanco mate · BP blanco pintura · NP negro pintura · CR crudo ·
 BR brillo · CH champaña. BP no es «plata» ni NP «negro perla». No renombrar ni
-volver a cargar sus registros.
+volver a cargar sus registros. **Solo para accesorios** (`accessoriesOnly`):
+ANOLOK y N/A (no aplica); los perfiles no los ofrecen ni los aceptan, y no
+llevan código de chip. El Excel de accesorios también lee «Analok» y «NA».
 
 **Catálogo inicial:** 218 referencias de perfiles en 23 familias y 128
 accesorios en 2 familias (Accesorios y Accesorios Yale), en
@@ -270,9 +274,15 @@ Código del API en `apps/api/src/modules`, pantallas en `apps/web/src/views` y
 - **Operaciones:** abrir, salida, traslado, ajuste (solo administrador, con
   motivo) y anular. Cada una lleva una clave: repetirla no duplica.
 - **Traslado:** a bodega exige pasillo **y burro**; a almacén, solo el almacén.
-  Se pueden trasladar hasta 200 paquetes juntos, todo o nada.
+  Se pueden trasladar hasta 200 paquetes juntos (1.000 el administrador), todo o
+  nada.
 - **Resumen:** `bundles` cuenta solo cerrados; los sueltos van aparte y el total
-  se cuenta una vez.
+  se cuenta una vez. Se filtra por familia, referencia, color y lugar.
+- **Buscar referencia:** en todas las pantallas se escribe código, nombre o marca
+  y debajo quedan solo las que coinciden (primero el código exacto y los que
+  empiezan así). Lo que vale es la opción elegida, no el texto a medias.
+  Componente único: `SearchPicker`. En «Registrar paquete» la familia sigue
+  yendo primero.
 - Registro uno a uno y recepción eligen solo pasillo (van al burro 1).
 - Sucursales, ubicaciones, pasillos, burros y acabados no tienen pantalla de
   creación: se crean por el API o por migración.
@@ -438,6 +448,8 @@ Inventario sin chip.
   el renglón pierde la autorización. Sin ella no hay PDF ni orden.
 - Límite conocido: el precio sin IVA se guarda con 2 decimales y algunos totales
   difieren centavos.
+- El PDF de cotización y orden se guarda como «Cliente - día-mes - número.pdf»
+  (fecha del documento, hora de Bogotá).
 - Las respuestas llegan al vendedor en Inicio, en Ventas y por aviso.
 - La disponibilidad se muestra primero en su sucursal y aparte en las demás.
 - El buscador de clientes ignora tildes y símbolos; no se repite un NIT.
@@ -586,8 +598,17 @@ recibe y cuenta bueno y dañado → dinero.
   (opcional), VALOR BRUTO (costo sin IVA) y VALOR NETO (precio con IVA).
 - Costo y precio van a todos los colores marcados; las unidades, a uno. Un
   proveedor nuevo se crea como nacional.
+- **Lado:** derecho e izquierdo (DER / IZQ) son accesorios distintos, cada uno con
+  sus unidades. Lo que no está en el catálogo se puede crear al revisar el
+  archivo: recibe código `ACC-…` y queda en la familia Accesorios.
 - Guarda en una sola operación proveedores, una compra `SIN-CHIP-…` (no es
   factura), precios y existencias `SC-`, que se retiran contando.
+- **Deshacer un cargue:** subir otro archivo suma, no reemplaza. «Cargues hechos →
+  Deshacer este cargue» quita, todo o nada, sus unidades, sus precios (vuelven
+  los que había) y sus compras (quedan `VOIDED`, «Anulada»). Los proveedores y
+  accesorios que creó y nadie más usa quedan inactivos; si el Excel corregido
+  los nombra, se reactivan. Si algo está reservado, despachado o ajustado, no
+  deshace nada y dice qué es.
 - Subirlo dos veces suma. Avisa si la ganancia pasa de 1.000 %.
 
 ### Tareas y avisos
@@ -661,7 +682,7 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 | Monorepo | pnpm 11.4.0, Node 24 |
 | `apps/api` | NestJS 12 ESM, TypeScript 6, Prisma 7.8.0 con adapter-pg, ExcelJS, PDFKit, web-push, vitest, oxlint |
 | `apps/web` | React 19, Vite 8, vite-plugin-pwa (`src/sw/sw.ts`), vitest con testing-library |
-| Base | PostgreSQL 18; 53 modelos y 56 migraciones (última `20261218200000`) |
+| Base | PostgreSQL 18; 53 modelos y 58 migraciones (última `20261222150000`) |
 
 - **Módulos:** accessories, auth, catalog, dispatch, inventory, locations,
   material-requests, notifications, packing-lists, push, readers, returns, sales,
@@ -715,7 +736,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (22/12):** 379 e2e, 130 unitarias, 73 de
+- **Última corrida completa local (22/12):** 389 e2e, 137 unitarias, 85 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1074,7 +1095,13 @@ no es confirmada y una lectura de antena no es un movimiento.
   renglones sin uso (producción tenía 0 chips prerregistrados sin recibir). `sales.service.ts`
   (2.338 líneas) y `QuoteView.tsx` (1.755) divididos sin cambiar su código. Otras 34 pruebas de pantalla
   (orden y devoluciones; 29 reglas dañadas, 29 detectadas) y texto falso
-  corregido al cancelar una orden.
+  corregido al cancelar una orden. Cambios ligeros del cliente: accesorios con
+  lado desde el Excel, 1.000 paquetes por traslado para el administrador y PDF con
+  el nombre del cliente y la fecha (día y mes); filtros de referencia y color en
+  Resumen, colores Anolok y N/A solo para accesorios, y referencia que se escribe
+  para buscar en todas las pantallas. «Deshacer este cargue» de accesorios sin
+  chip: el del 19/12 en producción (`SIN-CHIP-20261219-869B61E7`, 100 registros,
+  13.132 unidades) quedó con proveedores, lados y colores mal escritos.
 
 ---
 

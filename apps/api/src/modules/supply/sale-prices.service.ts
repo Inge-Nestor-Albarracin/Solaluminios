@@ -50,7 +50,8 @@ export class SalePricesService {
         ...(query.referenceId ? { referenceId: query.referenceId } : {}),
         ...(query.finishId ? { finishId: query.finishId } : {}),
         ...(query.origin ? { origin: query.origin } : {}),
-        ...(query.purchaseId ? { purchaseLine: { purchaseId: query.purchaseId } } : {}),
+        // Prices of voided purchases are history: never offered again.
+        purchaseLine: { purchase: { status: { not: 'VOIDED' } }, ...(query.purchaseId ? { purchaseId: query.purchaseId } : {}) },
       },
       include: salePriceInclude,
       orderBy: [{ enabled: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
@@ -106,6 +107,8 @@ export class SalePricesService {
       const price = await tx.salePrice.findUnique({ where: { id } });
       if (!price) throw new NotFoundException('El precio de venta no existe');
       if (price.enabled) return id;
+      const { purchase } = await tx.purchaseLine.findUniqueOrThrow({ where: { id: price.purchaseLineId }, select: { purchase: { select: { status: true } } } });
+      if (purchase.status === 'VOIDED') throw new BadRequestException('La compra de ese precio está anulada: no se puede habilitar');
       await this.disableEnabled(tx, price);
       await tx.salePrice.update({ where: { id }, data: { enabled: true, enabledAt: new Date(), disabledAt: null } });
       await audit(tx, { entity: 'SalePrice', entityId: id, action: 'ENABLED', userId: user.id });

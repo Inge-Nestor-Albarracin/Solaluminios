@@ -12,12 +12,14 @@ import {
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RetryableException } from '../../infrastructure/http/retryable.js';
 import type { SafeUser } from '../auth/auth.types.js';
-import type {
-  BundleAdjustmentDto,
-  BundleExitDto,
-  BundleOpenDto,
-  BundleTransferBatchDto,
-  BundleTransferDto,
+import {
+  MAX_TRANSFER_BATCH,
+  MAX_TRANSFER_BATCH_ADMIN,
+  type BundleAdjustmentDto,
+  type BundleExitDto,
+  type BundleOpenDto,
+  type BundleTransferBatchDto,
+  type BundleTransferDto,
 } from './dto/bundle-operation.dto.js';
 import {
   bundleDetailInclude,
@@ -166,6 +168,9 @@ export class InventoryOperationsService {
   // gets its own TRANSFER movement with the key `bundle-transfer:<key>:<bundleId>`. A retry
   // with the same key returns the saved result.
   async transferMany(dto: BundleTransferBatchDto, user: SafeUser) {
+    if (user.role !== 'ADMIN' && dto.bundleIds.length > MAX_TRANSFER_BATCH) {
+      throw new BadRequestException(`Máximo ${MAX_TRANSFER_BATCH} paquetes por traslado; un administrador puede mover hasta ${MAX_TRANSFER_BATCH_ADMIN}`);
+    }
     const reason = dto.reason || null;
     try {
       return await this.prisma.$transaction(

@@ -3251,6 +3251,10 @@ tr.subrow td:first-child {
   min-width: 0;
 }
 
+.import-table td:nth-child(2) .search-picker {
+  min-width: 220px;
+}
+
 .import-table td:nth-child(2) select,
 .import-table td:nth-child(3) select {
   min-width: 150px;
@@ -4500,6 +4504,60 @@ button.doc-row:focus-visible {
 .customer-results button:hover,
 .customer-results button:focus-visible {
   background: var(--info-bg);
+}
+
+/* A box to type in with only what matches below (SearchPicker). */
+.search-picker {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.search-picker input {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+.search-picker-list {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  display: block;
+  max-height: 280px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-weight: 400;
+}
+
+/* Inside a table that scrolls sideways a floating list would be cut. */
+td .search-picker-list {
+  position: static;
+  margin-top: 4px;
+}
+
+.search-picker-list [role='option'] {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.search-picker-list [role='option']:hover,
+.search-picker-list [role='option'].active,
+.search-picker-list [aria-selected='true'] {
+  background: var(--info-bg);
+}
+
+.search-picker-list small {
+  display: block;
+  padding: 8px 12px;
+  color: var(--muted);
 }
 
 /* Family of a bundle: a search box above the list narrows its options. */

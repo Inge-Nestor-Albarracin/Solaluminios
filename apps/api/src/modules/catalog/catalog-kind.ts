@@ -18,5 +18,8 @@ export async function accessoryReferenceIds(
   return new Set(rows.map((row) => row.id));
 }
 
+// Colours with accessoriesOnly (Anolok, N/A).
+export const ACCESSORY_COLOR_ONLY = 'es solo para accesorios';
+
 export const ACCESSORY_CATALOG_ONLY =
   'es un accesorio: se maneja en la bodega de accesorios (canastas, compras de Accesorios y ventas), no en los flujos de perfiles';

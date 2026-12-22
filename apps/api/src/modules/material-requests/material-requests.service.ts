@@ -13,7 +13,7 @@ import type { SafeUser } from '../auth/auth.types.js';
 import { matchBundle, type DispatchLineRequirement } from '../dispatch/validation.js';
 import { chooseBundles } from '../sales/reservations.service.js';
 import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
-import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
+import { ACCESSORY_CATALOG_ONLY, ACCESSORY_COLOR_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { enqueue } from '../notifications/outbox.js';
 import { SETTING_KEYS } from '../supply/settings.service.js';
 import type {
@@ -145,6 +145,7 @@ export class MaterialRequestsService {
             if (isAccessory(reference)) throw new BadRequestException(`Renglón ${index + 1}: la referencia ${ACCESSORY_CATALOG_ONLY}`);
             const finish = await tx.finish.findUnique({ where: { id: line.finishId } });
             if (!finish?.active) throw new BadRequestException(`Renglón ${index + 1}: el color no existe o está inactivo`);
+            if (finish.accessoriesOnly) throw new BadRequestException(`Renglón ${index + 1}: el color ${finish.code} ${ACCESSORY_COLOR_ONLY}`);
             let supplierName: string | null = null;
             if (line.supplierId) {
               const supplier = await tx.supplier.findUnique({ where: { id: line.supplierId } });

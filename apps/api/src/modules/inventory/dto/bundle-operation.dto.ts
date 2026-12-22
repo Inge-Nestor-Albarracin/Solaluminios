@@ -90,12 +90,14 @@ export class BundleTransferDto extends OperationDto {
 
 // Most bundles moved in one transfer (one transaction).
 export const MAX_TRANSFER_BATCH = 200;
+// An administrator moves whole aisles at once (the service checks the role).
+export const MAX_TRANSFER_BATCH_ADMIN = 1000;
 
 // Several whole bundles to the same destination, all or none.
 export class BundleTransferBatchDto extends BundleTransferDto {
   @IsArray()
   @ArrayMinSize(1, { message: 'Elige al menos un paquete' })
-  @ArrayMaxSize(MAX_TRANSFER_BATCH, { message: `Máximo ${MAX_TRANSFER_BATCH} paquetes por traslado` })
+  @ArrayMaxSize(MAX_TRANSFER_BATCH_ADMIN, { message: `Máximo ${MAX_TRANSFER_BATCH_ADMIN} paquetes por traslado` })
   @ArrayUnique({ message: 'Un paquete está repetido en la lista' })
   @IsString({ each: true })
   @IsNotEmpty({ each: true })

@@ -34,7 +34,7 @@ export class PurchaseImportService {
         select: { code: true, description: true, family: { select: { name: true } } },
         orderBy: { code: 'asc' },
       }),
-      this.prisma.finish.findMany({ where: { active: true }, select: { code: true, description: true, epcCode: true }, orderBy: { code: 'asc' } }),
+      this.prisma.finish.findMany({ where: { active: true, accessoriesOnly: false }, select: { code: true, description: true, epcCode: true }, orderBy: { code: 'asc' } }),
     ]);
     return buildPurchaseTemplate({
       references: references.map((r) => ({ code: r.code, description: r.description, family: r.family?.name ?? null })),
@@ -54,7 +54,7 @@ export class PurchaseImportService {
         select: { id: true, code: true, description: true, active: true, family: { select: { kind: true } } },
         orderBy: { code: 'asc' },
       }),
-      this.prisma.finish.findMany({ select: { id: true, code: true, description: true, epcCode: true, active: true }, orderBy: { code: 'asc' } }),
+      this.prisma.finish.findMany({ where: { accessoriesOnly: false }, select: { id: true, code: true, description: true, epcCode: true, active: true }, orderBy: { code: 'asc' } }),
     ]);
     const referenceByCode = new Map(references.map((r) => [r.code.toUpperCase(), r]));
     const referenceOptions = references.filter((r) => r.active && r.family?.kind !== 'ACCESSORY').map(item);

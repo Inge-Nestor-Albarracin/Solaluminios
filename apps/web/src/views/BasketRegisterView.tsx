@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { describeError } from '../api/client'
 import { IconScan } from '../components/icons'
+import { SearchPicker } from '../components/SearchPicker'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import { ORIGIN_LABEL, accessoryLabel, type AccessoryCatalog, type Basket, type Origin } from '../lib/accessories'
 import { useLoad } from '../lib/useLoad'
@@ -14,7 +15,6 @@ export function BasketRegisterView({ initialEpc, navigate }: { initialEpc?: stri
   const { request } = useSession()
   const catalog = useLoad<AccessoryCatalog>('/accessories/catalog')
   const [epc, setEpc] = useState(initialEpc ?? '')
-  const [filter, setFilter] = useState('')
   const [referenceId, setReferenceId] = useState('')
   const [finishId, setFinishId] = useState('')
   const [origin, setOrigin] = useState<Origin>('NATIONAL')
@@ -27,16 +27,6 @@ export function BasketRegisterView({ initialEpc, navigate }: { initialEpc?: stri
 
   const locations = catalog.data?.locations ?? []
   const location = locationId || (locations.length === 1 ? locations[0].id : '')
-  const references = useMemo(() => {
-    const all = catalog.data?.references ?? []
-    const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    if (words.length === 0) return all
-    return all.filter((ref) => {
-      const text = `${ref.code} ${ref.supplierCode ?? ''} ${ref.description ?? ''} ${ref.brand ?? ''}`.toLowerCase()
-      return words.every((w) => text.includes(w)) || ref.id === referenceId
-    })
-  }, [catalog.data, filter, referenceId])
-  const families = useMemo(() => [...new Set(references.map((r) => r.family?.name ?? 'Sin familia'))], [references])
 
   const count = Number(quantity)
   const blocker = !epc.trim()
@@ -111,31 +101,22 @@ export function BasketRegisterView({ initialEpc, navigate }: { initialEpc?: stri
                 />
               </span>
             </Field>
-            <Field label="Buscar accesorio" hint={`${references.length} de ${catalog.data.references.length} accesorios`}>
-              <input value={filter} placeholder="Código, descripción o marca" onChange={(e) => setFilter(e.target.value)} />
-            </Field>
             <Field label="Accesorio" wide>
-              <select
+              <SearchPicker
+                label="Accesorio"
+                placeholder="Escribe código, nombre o marca"
                 value={referenceId}
-                onChange={(e) => {
-                  setReferenceId(e.target.value)
+                onChange={(id) => {
+                  setReferenceId(id)
                   touch()
                 }}
-              >
-                <option value="">Elige…</option>
-                {families.map((family) => (
-                  <optgroup key={family} label={family}>
-                    {references
-                      .filter((ref) => (ref.family?.name ?? 'Sin familia') === family)
-                      .map((ref) => (
-                        <option key={ref.id} value={ref.id}>
-                          {accessoryLabel(ref)}
-                          {ref.brand ? ` · ${ref.brand}` : ''}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
+                options={catalog.data.references.map((ref) => ({
+                  id: ref.id,
+                  code: ref.supplierCode ?? ref.code,
+                  label: `${accessoryLabel(ref)}${ref.brand ? ` · ${ref.brand}` : ''}`,
+                  search: `${ref.code} ${ref.family?.name ?? ''}`,
+                }))}
+              />
             </Field>
             <Field label="Color">
               <select

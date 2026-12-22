@@ -219,6 +219,8 @@ model Finish {
   // Serialized chips: the 2 hexadecimal characters of this color in the EPC
   // (e.g. C1).
   epcCode     String?  @unique
+  // Anolok and N/A: offered and accepted for accessories, never for profiles.
+  accessoriesOnly Boolean @default(false)
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -729,6 +731,8 @@ model InboundPreRegistration {
 enum PurchaseStatus {
   DRAFT
   CONFIRMED
+  // Only from undoing a wrong load of accessories without chip.
+  VOIDED
 }
 
 enum DiscountType {

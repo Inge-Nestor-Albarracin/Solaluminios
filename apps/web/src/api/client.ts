@@ -160,6 +160,19 @@ export function describeError(error: unknown): string {
   return 'Ocurrió un error inesperado.'
 }
 
+// The real name (with ñ and accents) comes in filename*; else the plain one.
+export function fileNameOf(disposition: string): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded)
+    } catch {
+      // Fall back to the plain name.
+    }
+  }
+  return /filename="([^"]+)"/.exec(disposition)?.[1] ?? null
+}
+
 // Binary download (PDF documents). Same authentication, timeout and error
 // messages as apiRequest; the file name comes from Content-Disposition.
 export async function apiDownload(path: string, token: string): Promise<{ blob: Blob; filename: string | null }> {
@@ -190,6 +203,5 @@ export async function apiDownload(path: string, token: string): Promise<{ blob: 
     }
     throw new ApiError(response.status, errorMessage(response.status, data), data)
   }
-  const match = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')
-  return { blob, filename: match?.[1] ?? null }
+  return { blob, filename: fileNameOf(response.headers.get('Content-Disposition') ?? '') }
 }

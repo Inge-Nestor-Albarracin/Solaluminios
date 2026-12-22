@@ -516,10 +516,13 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
       stream.on('data', (chunk: Buffer) => chunks.push(chunk));
       stream.on('end', () => done(null, Buffer.concat(chunks)));
     };
-    for (const [path, number] of [[`/quotes/${quote.body.id}/pdf`, quote.body.number], [`/sales-orders/${order1}/pdf`, a.body.number]] as const) {
+    for (const [path, document] of [[`/quotes/${quote.body.id}/pdf`, quote.body], [`/sales-orders/${order1}/pdf`, a.body]] as const) {
       const pdf = await http().get(path).set(as('SALES')).buffer(true).parse(binary).expect(200);
       expect(pdf.headers['content-type']).toBe('application/pdf');
-      expect(pdf.headers['content-disposition']).toBe(`attachment; filename="${number}.pdf"`);
+      // Customer, day and month in Bogotá (UTC-5); the number keeps two apart.
+      const [, month, day] = new Date(Date.parse(document.createdAt) - 5 * 3_600_000).toISOString().slice(0, 10).split('-');
+      const name = `${quote.body.customerName} - ${day}-${month} - ${document.number}.pdf`;
+      expect(pdf.headers['content-disposition']).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
       expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
       await http().get(path).set(as('ADMIN')).expect(200);
       await http().get(path).set(as('SALES2')).expect(404);

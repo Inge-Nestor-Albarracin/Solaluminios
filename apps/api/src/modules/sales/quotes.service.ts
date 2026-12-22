@@ -6,7 +6,7 @@ import { Decimal, ZERO, dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { hasCostAccess } from '../auth/cost-access.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
-import { accessoryReferenceIds, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
+import { ACCESSORY_COLOR_ONLY, accessoryReferenceIds, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import type { ListQueryDto, QuoteLineDto, SaveQuoteDto } from './dto/sales.dto.js';
 import {
   GLOBAL_DISCOUNT_MIN,
@@ -348,6 +348,7 @@ export class QuotesService {
       if (!accessory && user.role === 'ACCESSORIES') throw new BadRequestException(`Renglón ${index + 1}: desde Accesorios solo se venden accesorios`);
       const finish = await tx.finish.findUnique({ where: { id: line.finishId } });
       if (!finish?.active) throw new BadRequestException(`Renglón ${index + 1}: el color no existe o está inactivo`);
+      if (finish.accessoriesOnly && !accessory) throw new BadRequestException(`Renglón ${index + 1}: el color ${finish.code} ${ACCESSORY_COLOR_ONLY}`);
       const lengthMeters = pieceLength(line.lengthMeters, { lineNo: index + 1, accessory, reference, saleType });
       let supplierName: string | null = null;
       if (line.supplierId) {

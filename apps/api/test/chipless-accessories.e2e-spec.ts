@@ -157,6 +157,47 @@ describe('Accessories without chip (e2e)', () => {
     expect(await enabledPrice(ids.hinge, fx.ids.finishA)).toBe('2000');
   });
 
+  it('right and left handles that are not in the catalog are created from the Excel, each with its own units', async () => {
+    const base = `MANIJA PRUEBA ${S}`;
+    await prisma.reference.create({ data: { code: `CAC-MAN-${S}`, description: `${base} GR`, familyId: ids.family } });
+    const file = await workbook([
+      [`Manija prueba ${S} der`, `Herrajes ${S}`, 7, '', 1000, 2380],
+      [`${base} IZQ.`, `Herrajes ${S}`, 5, '', 1000, 2975],
+      [`${base} DERECHA`, `Herrajes ${S}`, 2, `e2e-finb-cac${S}`, 1000, 2380],
+    ]);
+    const preview = async () => ((await http().post('/accessories/chipless/preview').set(as('OWNER')).attach('file', file, 'a.xlsx').expect(200)).body as { rows: (PreviewRow & { issues: { create?: string }[] })[] }).rows;
+    // The one without side is never proposed for them: the units would mix.
+    const before = await preview();
+    expect(before.map((r) => [r.reference, r.issues[0].suggestion, r.issues[0].create])).toEqual([
+      [null, undefined, `${base} DER`],
+      [null, undefined, `${base} IZQ.`],
+      [null, undefined, `${base} DERECHA`],
+    ]);
+    const row = { supplierId: ids.supplier, cost: '1000', publicPrice: '2380' };
+    const body = {
+      operationKey: randomUUID(), inventoryLocationId: ids.acc, defaultFinishId: fx.ids.finishA, finishIds: [fx.ids.finishA, fx.ids.finishB],
+      rows: [
+        { ...row, newReference: `${base} DER`, quantity: 7 },
+        { ...row, newReference: `${base} IZQ.`, quantity: 5, publicPrice: '2975' },
+        { ...row, newReference: `${base} DERECHA`, quantity: 2, finishId: fx.ids.finishB },
+      ],
+    };
+    expect((await save('OWNER', { ...body, rows: [{ ...row, quantity: 0 }] }).expect(400)).body.message).toMatch(/elige el accesorio/);
+    const saved = (await save('OWNER', body).expect(201)).body as { accessories: number; units: number; bundles: number; accessoriesCreated: { code: string; description: string }[] };
+    expect(saved).toMatchObject({ accessories: 2, units: 14, bundles: 3 });
+    expect(saved.accessoriesCreated.map((a) => a.description)).toEqual([`${base} DER`, `${base} IZQ.`]);
+    expect(saved.accessoriesCreated.every((a) => /^ACC-\d{3,}$/.test(a.code))).toBe(true);
+    expect((await save('OWNER', body).expect(200)).body).toMatchObject({ replayed: true, accessoriesCreated: saved.accessoriesCreated });
+    const units = await prisma.bundle.groupBy({ by: ['referenceId', 'finishId'], where: { reference: { code: { in: saved.accessoriesCreated.map((a) => a.code) } } }, _sum: { quantity: true } });
+    expect(units.map((u) => u._sum.quantity).sort()).toEqual([2, 5, 7]);
+    // Uploaded again they are recognised, and saving creates none.
+    const after = await preview();
+    expect(after.every((r) => r.reference !== null && r.issues.length === 0)).toBe(true);
+    expect(after[0].reference!.id).toBe(after[2].reference!.id);
+    const again = await save('OWNER', { ...body, operationKey: randomUUID(), rows: [{ ...body.rows[0], quantity: 0 }] }).expect(201);
+    expect(again.body.accessoriesCreated).toEqual([]);
+  });
+
   it('is sold like any accessory: reserved in the accessories warehouse and prepared by quantity', async () => {
     const customer = (await prisma.customer.create({ data: { name: `Cliente CAC ${S}`, createdById: U.SALES } })).id;
     const quote = await http()

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { MaterialOrigin, Prisma, Supplier } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, businessToday, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
@@ -8,13 +8,23 @@ import { CHIPLESS_OPENING_REASON } from '../inventory/chipless.service.js';
 import { createContainerSalePrice, markupOf, priceProblem, priceWithoutTax } from '../supply/container-purchase.js';
 import { suggest, type CatalogOption } from '../supply/purchase-import.js';
 import { purchaseRows } from '../supply/purchase-rows.js';
-import { MAX_ACCESSORY_ROWS, buildAccessoryTemplate, looseText, readAccessoryWorkbook, type AccessoryIssue, type AccessoryRow } from './chipless-accessories.js';
+import { LOAD_ACTION, LOAD_ENTRY, LOAD_UNDONE, deactivatedByUndo } from './chipless-accessories-undo.service.js';
+import {
+  MAX_ACCESSORY_ROWS,
+  accessoryKey,
+  buildAccessoryTemplate,
+  looseText,
+  readAccessoryWorkbook,
+  sideOf,
+  type AccessoryIssue,
+  type AccessoryRow,
+} from './chipless-accessories.js';
 import type { SaveChiplessAccessoriesDto } from './dto/chipless-accessories.dto.js';
 
 const ACCESSORY: Prisma.ReferenceWhereInput = { family: { kind: 'ACCESSORY' } };
-const ACTION = 'CHIPLESS_ACCESSORIES_LOADED';
-const ENTRY = 'chipless-acc:';
-const colorAliases: Record<string, string> = { CRUDO: 'CR', BRILLO: 'BR', NEGRO: 'NP', CHAMPAGNE: 'CH', BLANCO: 'BP', MATE: 'BM' };
+const ACTION = LOAD_ACTION;
+const ENTRY = LOAD_ENTRY;
+const colorAliases: Record<string, string> = { CRUDO: 'CR', BRILLO: 'BR', NEGRO: 'NP', CHAMPAGNE: 'CH', BLANCO: 'BP', MATE: 'BM', ANALOK: 'ANOLOK', NA: 'N A' };
 
 type Accessory = { id: string; code: string; description: string | null; supplierCode: string | null; brand: string | null; active: boolean };
 
@@ -24,6 +34,8 @@ const option = (a: Accessory): CatalogOption => ({
   code: a.code,
   description: [a.description, a.brand, a.supplierCode ? `cód. ${a.supplierCode}` : null].filter(Boolean).join(' · ') || null,
 });
+// How a new accessory is written in the catalog (upper case, like the rest).
+const newDescription = (text: string) => text.trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 200);
 const optionLabel = (o: CatalogOption) => `${o.code}${o.description ? ` · ${o.description}` : ''}`;
 const group = <T>(entries: [string, T][]) => {
   const map = new Map<string, T[]>();
@@ -71,28 +83,37 @@ export class ChiplessAccessoriesService {
         orderBy: { name: 'asc' },
       }),
     ]);
-    const byDescription = group(accessories.map((a) => [looseText(a.description ?? ''), a] as [string, Accessory]));
+    const byDescription = group(accessories.map((a) => [accessoryKey(a.description ?? ''), a] as [string, Accessory]));
     const byCode = group(accessories.flatMap((a) => [[looseText(a.code), a], [looseText(a.supplierCode ?? ''), a]] as [string, Accessory][]));
     const options = accessories.filter((a) => a.active).map(option);
     const supplierByName = new Map(suppliers.flatMap((s) => [[looseText(s.name), s], [looseText(s.code), s]] as const));
     const finishByKey = new Map(finishes.flatMap((f) => [[looseText(f.code), f], [looseText(f.description ?? ''), f]] as const).filter(([key]) => key));
     const newSuppliers = new Set<string>();
+    // Left inactive by an undone load: the Excel that names them again
+    // activates them, like new ones.
+    const returning = new Set<string>();
+    const [backSuppliers, backAccessories] = await Promise.all([
+      deactivatedByUndo(this.prisma, 'Supplier', suppliers.filter((s) => !s.active).map((s) => s.id)),
+      deactivatedByUndo(this.prisma, 'Reference', accessories.filter((a) => !a.active).map((a) => a.id)),
+    ]);
 
     const rows = parsed.rows.map((row: AccessoryRow) => {
       const issues: AccessoryIssue[] = [...row.issues];
       let reference: CatalogOption | null = null;
       if (row.referenceText) {
-        const key = looseText(row.referenceText);
-        const found = byDescription.get(key) ?? byCode.get(key) ?? [];
+        const found = byDescription.get(accessoryKey(row.referenceText)) ?? byCode.get(looseText(row.referenceText)) ?? [];
         const unique = [...new Map(found.map((a) => [a.id, a])).values()];
-        if (unique.length === 1) {
+        if (unique.length === 1 && !unique[0].active && backAccessories.has(unique[0].id)) {
+          issues.push({ field: 'reference', message: `«${row.referenceText}» se quitó al deshacer un cargue: si está bien escrito, vuelve a crearlo`, blocking: true, create: unique[0].description ?? newDescription(row.referenceText) });
+        } else if (unique.length === 1) {
           reference = option(unique[0]);
           if (!unique[0].active) issues.push({ field: 'reference', message: `${unique[0].code} está inactivo: actívalo en el catálogo o quita la fila`, blocking: true });
         } else if (unique.length > 1) {
           issues.push({ field: 'reference', message: `Hay ${unique.length} accesorios con «${row.referenceText}»: elige cuál (${unique.map((a) => a.code).join(', ')})`, blocking: true });
         } else {
           const found = suggest(row.referenceText, options, 4);
-          const best = found.best;
+          // Never the other side, nor one without side: their units would mix.
+          const best = found.best && sideOf(found.best.description ?? '') === sideOf(row.referenceText) ? found.best : null;
           // Without one clear match, the closest ones help to choose.
           const close = best ? '' : found.options.length ? `. Parecidos: ${found.options.map((o) => o.description?.split(' · ')[0] ?? o.code).join(' / ')}` : '';
           issues.push({
@@ -100,13 +121,15 @@ export class ChiplessAccessoriesService {
             message: `«${row.referenceText}» no está en el catálogo de accesorios${close}`,
             blocking: true,
             ...(best ? { suggestion: best.id, suggestionLabel: `Usar ${optionLabel(best)}` } : {}),
+            create: newDescription(row.referenceText),
           });
         }
       }
       let supplier: { id: string; name: string } | null = null;
       if (row.supplierText) {
         const found = supplierByName.get(looseText(row.supplierText));
-        if (found && !found.active) issues.push({ field: 'supplier', message: `El proveedor ${found.name} está inactivo: actívalo o elige otro`, blocking: true });
+        if (found && !found.active && backSuppliers.has(found.id)) returning.add(found.name);
+        else if (found && !found.active) issues.push({ field: 'supplier', message: `El proveedor ${found.name} está inactivo: actívalo o elige otro`, blocking: true });
         else if (found) supplier = { id: found.id, name: found.name };
         else newSuppliers.add(row.supplierText);
       }
@@ -130,6 +153,7 @@ export class ChiplessAccessoriesService {
     });
 
     const notices = [...parsed.errors];
+    if (returning.size > 0) notices.push(`Se volverán a activar los proveedores: ${[...returning].join(', ')}.`);
     if (newSuppliers.size > 0) notices.push(`Se crearán como proveedores nacionales: ${[...newSuppliers].join(', ')}.`);
     const loaded = warehouses.map((w) => ({ name: w.name, units: w.bundles.reduce((sum, b) => sum + b.quantity, 0) })).filter((w) => w.units > 0);
     for (const w of loaded) notices.push(`${w.name} ya tiene ${w.units} unidades de accesorios sin chip. Si este archivo ya se subió, guardarlo otra vez las suma de nuevo.`);
@@ -146,6 +170,8 @@ export class ChiplessAccessoriesService {
   // accessory and colour), the sale prices (most expensive stays enabled)
   // and the stock without chip. The same operationKey returns what was saved.
   async save(dto: SaveChiplessAccessoriesDto, user: SafeUser) {
+    const undone = await this.prisma.auditEvent.count({ where: { entity: 'ChiplessAccessories', entityId: dto.operationKey, action: LOAD_UNDONE } });
+    if (undone > 0) throw new ConflictException('Ese cargue ya se deshizo: vuelve a subir el archivo');
     const replay = async () => {
       const done = await this.prisma.auditEvent.findFirst({ where: { entity: 'ChiplessAccessories', entityId: dto.operationKey, action: ACTION }, select: { data: true } });
       return done ? { replayed: true, ...(done.data as Record<string, unknown>) } : null;
@@ -159,6 +185,7 @@ export class ChiplessAccessoriesService {
       if (isUniqueViolation(error)) {
         const done = await replay();
         if (done) return done;
+        throw new ConflictException('Otra persona creó una referencia o un proveedor al mismo tiempo. No se guardó nada: vuelve a guardar.');
       }
       // A value too big for its column: a clear message instead of a 500.
       if ((error as { code?: string } | null)?.code === 'P2020') {
@@ -204,7 +231,13 @@ export class ChiplessAccessoriesService {
       const existing = all.find((s) => looseText(s.name) === key);
       if (existing) {
         const found = await tx.supplier.findUniqueOrThrow({ where: { id: existing.id } });
-        if (!found.active) throw new BadRequestException(`Renglón ${n}: el proveedor ${found.name} está inactivo`);
+        if (!found.active) {
+          if (!(await deactivatedByUndo(tx, 'Supplier', [found.id])).has(found.id)) throw new BadRequestException(`Renglón ${n}: el proveedor ${found.name} está inactivo`);
+          await tx.supplier.update({ where: { id: found.id }, data: { active: true } });
+          await audit(tx, { entity: 'Supplier', entityId: found.id, action: 'REACTIVATED', userId: user.id, data: { source: 'CHIPLESS_ACCESSORIES' } });
+          found.active = true;
+          createdSuppliers.push(found.name);
+        }
         suppliers.set(found.id, found);
         return found;
       }
@@ -216,6 +249,43 @@ export class ChiplessAccessoriesService {
       suppliers.set(created.id, created);
       createdSuppliers.push(created.name);
       return created;
+    };
+
+    // Accessories the reviewer decided to create, one per description.
+    const created = new Map<string, string>();
+    const accessoriesCreated: { code: string; description: string }[] = [];
+    const accessoryOf = async (row: SaveChiplessAccessoriesDto['rows'][number], n: number) => {
+      if (row.referenceId) return row.referenceId;
+      const description = newDescription(row.newReference ?? '');
+      const key = accessoryKey(description);
+      if (!key) throw new BadRequestException(`Renglón ${n}: elige el accesorio o escribe la descripción del nuevo`);
+      const done = created.get(key);
+      if (done) return done;
+      if (created.size === 0) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('accessory-code', 0))`;
+      const all = await tx.reference.findMany({ where: { OR: [ACCESSORY, { code: { startsWith: 'ACC-' } }] }, select: { id: true, code: true, description: true, active: true, family: { select: { kind: true } } } });
+      // Created meanwhile, or already there with another spelling of the side.
+      const same = all.filter((a) => a.family?.kind === 'ACCESSORY' && accessoryKey(a.description ?? '') === key);
+      if (same.length > 1) throw new BadRequestException(`Renglón ${n}: ya hay ${same.length} accesorios con «${description}»: elige cuál`);
+      if (same.length === 1) {
+        if (!same[0].active && (await deactivatedByUndo(tx, 'Reference', [same[0].id])).has(same[0].id)) {
+          await tx.reference.update({ where: { id: same[0].id }, data: { active: true } });
+          await audit(tx, { entity: 'Reference', entityId: same[0].id, action: 'REACTIVATED', userId: user.id, data: { source: 'CHIPLESS_ACCESSORIES' } });
+          accessoriesCreated.push({ code: same[0].code, description: same[0].description ?? description });
+        }
+        created.set(key, same[0].id);
+        return same[0].id;
+      }
+      const families = await tx.productFamily.findMany({ where: { kind: 'ACCESSORY', active: true }, select: { id: true, code: true, _count: { select: { references: true } } } });
+      const family = families.find((f) => f.code === 'ACCESORIOS') ?? families.sort((a, b) => b._count.references - a._count.references)[0];
+      if (!family) throw new BadRequestException('No hay una familia de accesorios activa: créala en Administración → Familias');
+      const last = Math.max(0, ...all.map((a) => Number(/^ACC-(\d{1,6})$/.exec(a.code)?.[1] ?? 0)));
+      const code = `ACC-${String(last + 1).padStart(3, '0')}`;
+      const supplier = await supplierOf(row, n);
+      const reference = await tx.reference.create({ data: { code, description, familyId: family.id, brand: supplier.name }, select: { id: true } });
+      await audit(tx, { entity: 'Reference', entityId: reference.id, action: 'CREATED', userId: user.id, data: { source: 'CHIPLESS_ACCESSORIES', code, description } });
+      created.set(key, reference.id);
+      accessoriesCreated.push({ code, description });
+      return reference.id;
     };
 
     // Colours priced: the chosen ones and those of the units.
@@ -230,24 +300,25 @@ export class ChiplessAccessoriesService {
     const units: { supplier: Supplier; referenceId: string; finishId: string; quantity: number }[] = [];
     for (const [index, row] of dto.rows.entries()) {
       const n = index + 1;
-      const reference = await tx.reference.findUnique({ where: { id: row.referenceId }, select: { code: true, active: true, family: { select: { kind: true } } } });
+      const referenceId = await accessoryOf(row, n);
+      const reference = await tx.reference.findUnique({ where: { id: referenceId }, select: { code: true, active: true, family: { select: { kind: true } } } });
       if (!reference) throw new NotFoundException(`Renglón ${n}: el accesorio no existe`);
       if (reference.family?.kind !== 'ACCESSORY') throw new BadRequestException(`Renglón ${n}: ${reference.code} no es un accesorio`);
       if (!reference.active) throw new BadRequestException(`Renglón ${n}: ${reference.code} está inactivo`);
       const problem = priceProblem(dec(row.publicPrice), dec(row.cost));
       if (problem) throw new BadRequestException(`Renglón ${n} (${reference.code}): ${problem}`);
       const supplier = await supplierOf(row, n);
-      const key = `${supplier.id}|${row.referenceId}`;
+      const key = `${supplier.id}|${referenceId}`;
       const same = priced.get(key);
       if (same && (!dec(same.cost).equals(dec(row.cost)) || !dec(same.publicPrice).equals(dec(row.publicPrice)))) {
         throw new BadRequestException(`Renglón ${n}: ${reference.code} de ${supplier.name} ya está en el renglón ${same.firstRow} con otro costo o precio`);
       }
-      if (!same) priced.set(key, { supplier, referenceId: row.referenceId, cost: row.cost, publicPrice: row.publicPrice, firstRow: n });
+      if (!same) priced.set(key, { supplier, referenceId, cost: row.cost, publicPrice: row.publicPrice, firstRow: n });
       if (row.quantity > 0) {
         const finishId = row.finishId ?? dto.defaultFinishId;
         if (!finishId) throw new BadRequestException(`Renglón ${n}: elige el color de las unidades (o el color para filas sin color)`);
         if (!finishes.some((f) => f.id === finishId)) throw new BadRequestException(`Renglón ${n}: el color no existe o está inactivo`);
-        units.push({ supplier, referenceId: row.referenceId, finishId, quantity: row.quantity });
+        units.push({ supplier, referenceId, finishId, quantity: row.quantity });
       }
     }
 
@@ -370,6 +441,7 @@ export class ChiplessAccessoriesService {
       bundles: bundles.length,
       units: bundles.reduce((sum, b) => sum + b.quantity, 0),
       suppliersCreated: createdSuppliers,
+      accessoriesCreated,
     };
     await audit(tx, { entity: 'ChiplessAccessories', entityId: dto.operationKey, action: ACTION, userId: user.id, data: result });
     return { replayed: false, ...result };

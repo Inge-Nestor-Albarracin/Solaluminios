@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError, describeError } from '../api/client'
 import { IconScan } from '../components/icons'
+import { SearchPicker } from '../components/SearchPicker'
 import { Empty, Field, Kpi, Notice, PageHeader } from '../components/ui'
 import { EXIT_TYPES, basketLabel, units, type Basket, type ExitType, type Voucher, type VoucherKind } from '../lib/accessories'
 import { formatMoney } from '../lib/commerce'
@@ -257,14 +258,17 @@ export function AccessoryVoucherFormView({ kind, navigate }: { kind: VoucherKind
         </form>
         <div className="lookup-form">
           <Field label="O elige la canasta">
-            <select value={pick} onChange={(e) => setPick(e.target.value)}>
-              <option value="">Elige…</option>
-              {available.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {basketLabel(b)} · {entry ? `hay ${b.quantity}` : `disponibles ${b.available}`}
-                </option>
-              ))}
-            </select>
+            <SearchPicker
+              label="O elige la canasta"
+              placeholder="Escribe el accesorio o el color"
+              value={pick}
+              onChange={setPick}
+              options={available.map((b) => ({
+                id: b.id,
+                label: `${basketLabel(b)} · ${entry ? `hay ${b.quantity}` : `disponibles ${b.available}`}`,
+                search: `${b.reference.code} ${b.reference.brand ?? ''} ${b.finish.description ?? ''}`,
+              }))}
+            />
           </Field>
           <button
             type="button"

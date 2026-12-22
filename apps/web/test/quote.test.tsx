@@ -3,7 +3,7 @@ import type { UserEvent } from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Quote, QuoteLine } from '../src/lib/commerce'
 import { QuoteView } from '../src/views/QuoteView'
-import { LOST, Refusal, catalogRoutes, fakeApi, inOrder, person, show, textOf } from './support'
+import { chooseReference, LOST, Refusal, catalogRoutes, fakeApi, inOrder, person, show, textOf } from './support'
 
 const seller = person('SALES')
 const line: QuoteLine = {
@@ -52,8 +52,7 @@ async function filled(extra: Record<string, unknown> = {}, who = seller) {
   const navigate = vi.fn()
   const user = show(<QuoteView navigate={navigate} />, who)
   await user.click(await screen.findByRole('option', { name: 'Cliente de prueba' }))
-  await screen.findByRole('option', { name: /^S100/ })
-  await user.selectOptions(line1().getByLabelText(/^Referencia/), 'ref-1')
+  await chooseReference(user, 'S100', line1())
   await user.selectOptions(line1().getByLabelText(/^Acabado/), 'fin-1')
   await user.type(line1().getByLabelText(/^Perfiles/), '2')
   return { api, navigate, user }

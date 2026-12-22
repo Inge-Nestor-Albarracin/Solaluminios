@@ -4,6 +4,7 @@ import { useLoad } from '../../lib/useLoad'
 import { useMutation } from '../../lib/useMutation'
 import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
+import { SearchPicker } from '../SearchPicker'
 import { Field, Notice } from '../ui'
 import type { PurchaseDetail } from './PurchasesAdmin'
 
@@ -11,7 +12,7 @@ interface PurchaseRow {
   id: string
   documentNumber: string
   documentDate: string
-  status: 'DRAFT' | 'CONFIRMED'
+  status: 'DRAFT' | 'CONFIRMED' | 'VOIDED'
   supplier: { name: string }
 }
 
@@ -110,14 +111,19 @@ export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: str
             </select>
           </Field>
           <Field label="Perfil de la compra">
-            <select value={lineId} disabled={!purchaseId} onChange={(e) => setLineId(e.target.value)}>
-              <option value="">{purchaseId && purchase.data && lines.length === 0 ? 'Sin renglones con costo por unidad' : 'Elige el renglón…'}</option>
-              {lines.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.lineNo}. {l.reference.code} · {l.finish.description ?? l.finish.code} · {ORIGIN_LABEL[l.origin]}
-                </option>
-              ))}
-            </select>
+            <SearchPicker
+              label="Perfil de la compra"
+              value={lineId}
+              disabled={!purchaseId}
+              onChange={setLineId}
+              placeholder={purchaseId && purchase.data && lines.length === 0 ? 'Sin renglones con costo por unidad' : 'Escribe la referencia'}
+              options={lines.map((l) => ({
+                id: l.id,
+                code: l.reference.code,
+                label: `${l.lineNo}. ${l.reference.code} · ${l.finish.description ?? l.finish.code} · ${ORIGIN_LABEL[l.origin]}`,
+                search: l.reference.description ?? '',
+              }))}
+            />
           </Field>
           {line ? (
             <>

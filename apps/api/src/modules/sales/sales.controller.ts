@@ -54,10 +54,13 @@ function sessionUser(request: AuthenticatedRequest) {
   return request.user;
 }
 
-function pdfResponse(response: Response, document: { number: string; pdf: Buffer }) {
+const asciiName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._-]/g, '_');
+
+function pdfResponse(response: Response, document: { filename: string; pdf: Buffer }) {
   response.set({
     'Content-Type': 'application/pdf',
-    'Content-Disposition': `attachment; filename="${document.number.replace(/[^A-Za-z0-9._-]/g, '_')}.pdf"`,
+    // Plain letters for old programs; the real name (ñ, accents) in filename*.
+    'Content-Disposition': `attachment; filename="${asciiName(document.filename)}"; filename*=UTF-8''${encodeURIComponent(document.filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
     'Cache-Control': 'no-store',
   });
   return new StreamableFile(document.pdf);

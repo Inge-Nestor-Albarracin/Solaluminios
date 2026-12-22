@@ -3,6 +3,7 @@ import type { MaterialOrigin, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { ACCESSORY_COLOR_ONLY } from '../catalog/catalog-kind.js';
 import { aisleLabel, aisleRack } from '../locations/aisle-rack.js';
 import { colorChipCode, colorKey, referenceCandidates } from '../packing-lists/packing-list-compare.js';
 import { assignChiplessCostOnLoad } from '../supply/chipless-pricing.js';
@@ -37,7 +38,7 @@ export class ChiplessService {
   async template(): Promise<Buffer> {
     const [references, finishes] = await Promise.all([
       this.prisma.reference.findMany({ where: { active: true, ...PROFILE_REFERENCE }, select: { code: true, description: true }, orderBy: { code: 'asc' } }),
-      this.prisma.finish.findMany({ where: { active: true }, select: { code: true, description: true }, orderBy: { code: 'asc' } }),
+      this.prisma.finish.findMany({ where: { active: true, accessoriesOnly: false }, select: { code: true, description: true }, orderBy: { code: 'asc' } }),
     ]);
     return buildChiplessTemplate({ references, finishes });
   }
@@ -56,7 +57,7 @@ export class ChiplessService {
 
     const [references, finishes, aisles, existing] = await Promise.all([
       this.prisma.reference.findMany({ select: { id: true, code: true, description: true, active: true, family: { select: { kind: true } } }, orderBy: { code: 'asc' } }),
-      this.prisma.finish.findMany({ select: { id: true, code: true, description: true, epcCode: true, active: true }, orderBy: { code: 'asc' } }),
+      this.prisma.finish.findMany({ where: { accessoriesOnly: false }, select: { id: true, code: true, description: true, epcCode: true, active: true }, orderBy: { code: 'asc' } }),
       this.prisma.aisle.findMany({ where: { inventoryLocationId, active: true }, select: { id: true, number: true, racks: { where: { active: true }, select: { number: true }, orderBy: { number: 'asc' } } }, orderBy: { number: 'asc' } }),
       this.prisma.bundle.findMany({
         where: { inventoryLocationId, chipless: true, quantity: { gt: 0 } },
@@ -206,9 +207,10 @@ export class ChiplessService {
             if (!reference) throw new NotFoundException(`Renglón ${n}: la referencia no existe`);
             if (!reference.active) throw new BadRequestException(`Renglón ${n}: la referencia está inactiva`);
             if (reference.family?.kind === 'ACCESSORY') throw new BadRequestException(`Renglón ${n}: la referencia es un accesorio`);
-            const finish = await tx.finish.findUnique({ where: { id: row.finishId }, select: { active: true } });
+            const finish = await tx.finish.findUnique({ where: { id: row.finishId }, select: { active: true, code: true, accessoriesOnly: true } });
             if (!finish) throw new NotFoundException(`Renglón ${n}: el color no existe`);
             if (!finish.active) throw new BadRequestException(`Renglón ${n}: el color está inactivo`);
+            if (finish.accessoriesOnly) throw new BadRequestException(`Renglón ${n}: el color ${finish.code} ${ACCESSORY_COLOR_ONLY}`);
             const rackId = retail ? null : await this.rackOf(tx, row.aisleId, location.id, n, row.rackNumber);
             const provenance = await this.lots.resolveEntryProvenance(tx, row.origin as MaterialOrigin, row.origin === 'NATIONAL' ? dto.nationalSupplierId : undefined);
             const lot = await this.lots.findOrCreateEntryLot(tx, { entryKey: `chipless:${dto.operationKey}`, ...provenance, referenceId: row.referenceId, finishId: row.finishId }, user.id);

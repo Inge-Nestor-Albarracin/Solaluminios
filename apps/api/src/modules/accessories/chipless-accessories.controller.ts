@@ -1,10 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res, StreamableFile, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, Res, StreamableFile, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { CostAccess, Roles } from '../auth/auth.metadata.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
+import { ChiplessAccessoriesUndoService } from './chipless-accessories-undo.service.js';
 import { ChiplessAccessoriesService } from './chipless-accessories.service.js';
-import { SaveChiplessAccessoriesDto } from './dto/chipless-accessories.dto.js';
+import { SaveChiplessAccessoriesDto, UndoChiplessAccessoriesDto } from './dto/chipless-accessories.dto.js';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -14,7 +15,28 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 @Roles('ADMIN')
 @CostAccess()
 export class ChiplessAccessoriesController {
-  constructor(private readonly chipless: ChiplessAccessoriesService) {}
+  constructor(
+    private readonly chipless: ChiplessAccessoriesService,
+    private readonly undoing: ChiplessAccessoriesUndoService,
+  ) {}
+
+  // Lists already loaded, to undo a wrong one.
+  @Get('loads')
+  loads() {
+    return this.undoing.list();
+  }
+
+  @Get('loads/:key')
+  undoPreview(@Param('key') key: string) {
+    return this.undoing.preview(key);
+  }
+
+  @Post('loads/:key/undo')
+  @HttpCode(HttpStatus.OK)
+  undo(@Param('key') key: string, @Body() dto: UndoChiplessAccessoriesDto, @Req() request: AuthenticatedRequest) {
+    if (!request.user) throw new UnauthorizedException();
+    return this.undoing.undo(key, dto.reason, request.user);
+  }
 
   @Get('template')
   async template(@Res({ passthrough: true }) response: Response) {

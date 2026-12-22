@@ -190,7 +190,7 @@ export class PackingListsService {
     const candidates = [...new Set(lines.flatMap((line) => referenceCandidates(line.referenceText)))];
     const [references, finishes] = await Promise.all([
       this.prisma.reference.findMany({ where: { code: { in: candidates, mode: 'insensitive' } }, select: { id: true, code: true, description: true } }),
-      this.prisma.finish.findMany({ select: { id: true, code: true, description: true, epcCode: true } }),
+      this.prisma.finish.findMany({ where: { accessoriesOnly: false }, select: { id: true, code: true, description: true, epcCode: true } }),
     ]);
     const referenceByCode = new Map(references.map((r) => [r.code.toUpperCase(), r]));
     return lines.map((line) => {

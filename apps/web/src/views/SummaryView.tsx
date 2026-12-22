@@ -23,6 +23,8 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
   const summary = useLoad<SummaryPage>(
     `/inventory/summary${queryString({
       familyId: catalog.familyId,
+      referenceId: catalog.referenceId,
+      finishId: catalog.finishId,
       branchId: location.branchId,
       inventoryLocationId: location.inventoryLocationId,
       page,
@@ -30,7 +32,7 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
     })}`,
   )
 
-  const activeCount = [catalog.familyId, location.branchId, location.inventoryLocationId].filter(Boolean).length
+  const activeCount = [catalog.familyId, catalog.referenceId, catalog.finishId, location.branchId, location.inventoryLocationId].filter(Boolean).length
 
   const toggle = (key: string) =>
     setOpen((current) => {
@@ -72,8 +74,6 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
       >
         <CatalogSelectors
           mode="filter"
-          showReference={false}
-          showFinish={false}
           value={catalog}
           onChange={(value) => {
             setCatalog(value)

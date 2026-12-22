@@ -169,7 +169,7 @@ export function EpcCodesAdmin() {
               </thead>
               <tbody>
                 {finishes.data
-                  .filter((f) => f.active)
+                  .filter((f) => f.active && !f.accessoriesOnly)
                   .map((finish) => {
                     const value = colorCodes[finish.id] ?? finish.epcCode ?? ''
                     const invalid = clean(value) !== '' && !HEX(2).test(clean(value))

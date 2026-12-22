@@ -6,6 +6,8 @@ import { uuid } from '../../lib/uuid'
 import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { DownloadButton } from '../DownloadPdfButton'
+import { ChiplessLoads } from './ChiplessLoads'
+import { SearchPicker } from '../SearchPicker'
 import { Field, Notice } from '../ui'
 
 // Accessories without chip (docs/bitacora.md#accesorios-sin-chip), temporary: until
@@ -21,6 +23,8 @@ interface Issue {
   blocking: boolean
   suggestion?: string
   suggestionLabel?: string
+  // Not in the catalog: the description to create it with.
+  create?: string
 }
 
 interface Option {
@@ -55,6 +59,7 @@ interface Row {
   referenceText: string
   supplierText: string
   colorText: string
+  // An existing accessory id, or `new:` + the description to create.
   referenceId: string
   // An existing supplier id, or `new:` + the name to create as national.
   supplier: string
@@ -73,6 +78,7 @@ interface Saved {
   bundles: number
   units: number
   suppliersCreated: string[]
+  accessoriesCreated?: { code: string; description: string }[]
 }
 
 const optionLabel = (option: Option) => `${option.description ?? ''} (${option.code})`
@@ -151,6 +157,7 @@ export function ChiplessAccessoriesAdmin() {
   }
 
   const setRow = (index: number, field: AccessoryField, value: string) => setRows((current) => current.map((row, i) => (i === index ? withValue(row, field, value) : row)))
+  const accessoryOptions = useMemo(() => (preview?.catalog.accessories ?? []).map((option) => ({ id: option.id, code: option.code, label: optionLabel(option) })), [preview])
   const suggestions = useMemo(() => rows.reduce((count, row) => count + row.issues.filter((issue) => issue.suggestion !== undefined).length, 0), [rows])
   const applyAll = () =>
     setRows((current) =>
@@ -158,6 +165,17 @@ export function ChiplessAccessoriesAdmin() {
         let next = row
         for (const issue of row.issues) if (issue.suggestion !== undefined) next = withValue(next, issue.field, issue.suggestion)
         return next
+      }),
+    )
+
+  // Rows of accessories that are not in the catalog and have no suggestion.
+  const creatable = (row: Row) => row.issues.find((issue) => issue.create && issue.suggestion === undefined)
+  const missingAccessories = new Set(rows.flatMap((row) => creatable(row)?.create ?? [])).size
+  const createAll = () =>
+    setRows((current) =>
+      current.map((row) => {
+        const issue = creatable(row)
+        return issue ? withValue(row, 'reference', `new:${issue.create}`) : row
       }),
     )
 
@@ -189,6 +207,8 @@ export function ChiplessAccessoriesAdmin() {
   ].filter(Boolean)
   const newSuppliers = [...new Set(rows.filter((row) => row.supplier.startsWith('new:')).map((row) => row.supplier.slice(4)))]
 
+  const newAccessories = [...new Set(rows.filter((row) => row.referenceId.startsWith('new:')).map((row) => row.referenceId.slice(4)))]
+
   const save = async () => {
     if (!preview) return
     setSaving(true)
@@ -202,7 +222,7 @@ export function ChiplessAccessoriesAdmin() {
           ...(defaultFinishId ? { defaultFinishId } : {}),
           finishIds,
           rows: rows.map((row) => ({
-            referenceId: row.referenceId,
+            ...(row.referenceId.startsWith('new:') ? { newReference: row.referenceId.slice(4) } : { referenceId: row.referenceId }),
             ...(row.supplier.startsWith('new:') ? { supplierName: row.supplier.slice(4) } : { supplierId: row.supplier }),
             quantity: Number(row.quantity || '0'),
             ...(row.finishId ? { finishId: row.finishId } : {}),
@@ -236,6 +256,7 @@ export function ChiplessAccessoriesAdmin() {
             {saved.accessories} accesorios con costo y precio ({saved.prices.enabled} precios habilitados
             {saved.prices.kept > 0 ? `, ${saved.prices.kept} quedaron sin habilitar porque ya había uno más caro` : ''}).
             {saved.units > 0 ? ` ${saved.units.toLocaleString('es-CO')} unidades cargadas sin chip.` : ' Sin unidades.'}
+            {saved.accessoriesCreated?.length ? ` Accesorios creados: ${saved.accessoriesCreated.map((a) => `${a.description} (${a.code})`).join(', ')}.` : ''}
             {saved.suppliersCreated.length > 0 ? ` Proveedores creados: ${saved.suppliersCreated.join(', ')}.` : ''}
           </Notice>
         ) : null}
@@ -243,7 +264,7 @@ export function ChiplessAccessoriesAdmin() {
           <li>
             <strong>Llena el Excel</strong> con REFERENCIA (la descripción del accesorio), PROVEEDOR, CANTIDAD, COLOR (opcional),
             VALOR BRUTO (costo por unidad sin IVA) y VALOR NETO (precio al público por unidad, con IVA). La plantilla trae la lista
-            de accesorios, colores y proveedores.
+            de accesorios, colores y proveedores. Si tiene lado, escribe DER o IZQ al final: cada lado es un accesorio aparte.
             <div className="actions">
               <DownloadButton path="/accessories/chipless/template" fallbackName="plantilla-accesorios-sin-chip.xlsx" label="Descargar plantilla" busyLabel="Preparando plantilla…" />
             </div>
@@ -259,6 +280,7 @@ export function ChiplessAccessoriesAdmin() {
           </li>
         </ol>
         {readError ? <Notice kind="error">{readError}</Notice> : null}
+        <ChiplessLoads />
       </section>
     )
   }
@@ -305,6 +327,11 @@ export function ChiplessAccessoriesAdmin() {
             Aplicar las {suggestions} {suggestions === 1 ? 'sugerencia' : 'sugerencias'}
           </button>
         ) : null}
+        {missingAccessories > 0 ? (
+          <button type="button" className="button button-secondary" onClick={createAll}>
+            {missingAccessories === 1 ? 'Crear el accesorio que falta' : `Crear los ${missingAccessories} accesorios que faltan`}
+          </button>
+        ) : null}
       </div>
       <div className="actions">
         <button type="button" className="text-button" onClick={() => { setPage(0); setOnlyProblems(!onlyProblems) }}>
@@ -333,10 +360,13 @@ export function ChiplessAccessoriesAdmin() {
                 <tr key={row.rowNumber} className={rowProblems.length > 0 ? 'import-bad' : undefined}>
                   <td data-label="Fila">{row.rowNumber}</td>
                   <td data-label="Accesorio">
-                    <select value={row.referenceId} onChange={(e) => setRow(index, 'reference', e.target.value)} aria-label={`Accesorio de la fila ${row.rowNumber}`}>
-                      <option value="">«{row.referenceText || 'sin referencia'}» — elige…</option>
-                      {preview.catalog.accessories.map((option) => <option key={option.id} value={option.id}>{optionLabel(option)}</option>)}
-                    </select>
+                    <SearchPicker
+                      label={`Accesorio de la fila ${row.rowNumber}`}
+                      value={row.referenceId}
+                      onChange={(id) => setRow(index, 'reference', id)}
+                      placeholder={`«${row.referenceText || 'sin referencia'}» — escribe…`}
+                      options={row.referenceId.startsWith('new:') ? [{ id: row.referenceId, label: `Crear «${row.referenceId.slice(4)}»` }, ...accessoryOptions] : accessoryOptions}
+                    />
                   </td>
                   <td data-label="Proveedor">
                     <select value={row.supplier} onChange={(e) => setRow(index, 'supplier', e.target.value)} aria-label={`Proveedor de la fila ${row.rowNumber}`}>
@@ -372,6 +402,11 @@ export function ChiplessAccessoriesAdmin() {
                         {issue.suggestionLabel ?? 'Aplicar sugerencia'}
                       </button>
                     ))}
+                    {row.issues.filter((issue) => issue.create).map((issue) => (
+                      <button key={`create|${issue.create}`} type="button" className="text-button" onClick={() => setRow(index, 'reference', `new:${issue.create}`)}>
+                        Crear «{issue.create}» en el catálogo
+                      </button>
+                    ))}
                   </td>
                   <td>
                     <button type="button" className="text-button danger" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} aria-label={`Quitar la fila ${row.rowNumber}`}>
@@ -387,6 +422,7 @@ export function ChiplessAccessoriesAdmin() {
       <p className="field-hint">
         El costo y el precio aplican a todos los colores marcados. Si un accesorio ya tiene un precio habilitado más caro, ese se
         mantiene. Las unidades se suman: no subas dos veces el mismo archivo.
+        {newAccessories.length > 0 ? ` Se crearán en el catálogo: ${newAccessories.join(', ')}.` : ''}
         {newSuppliers.length > 0 ? ` Se crearán como proveedores nacionales: ${newSuppliers.join(', ')}.` : ''}
       </p>
       {saveError ? <Notice kind="error">{saveError}</Notice> : null}

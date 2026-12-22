@@ -18,7 +18,7 @@ interface PurchaseRow {
   documentNumber: string
   documentDate: string
   currency: string
-  status: 'DRAFT' | 'CONFIRMED'
+  status: 'DRAFT' | 'CONFIRMED' | 'VOIDED'
   documentTotal: string
   supplier: { name: string }
 }
@@ -434,7 +434,7 @@ export function PurchasesAdmin() {
                   </span>
                   <span className="doc-side">
                     <strong>{formatMoney(row.documentTotal, row.currency)}</strong>
-                    <span className={`badge ${row.status === 'DRAFT' ? 'badge-warning' : ''}`}>{row.status === 'DRAFT' ? 'Borrador' : 'Confirmada'}</span>
+                    <span className={`badge ${row.status === 'DRAFT' ? 'badge-warning' : ''}`}>{row.status === 'DRAFT' ? 'Borrador' : row.status === 'VOIDED' ? 'Anulada' : 'Confirmada'}</span>
                   </span>
                 </button>
               </li>
@@ -539,7 +539,9 @@ export function PurchasesAdmin() {
             </div>
           ) : (
             <p className="field-hint">
-              {purchase.container || purchase.chipless
+              {purchase.status === 'VOIDED'
+                ? 'Compra anulada: se deshizo su cargue de accesorios. Queda solo como historia.'
+                : purchase.container || purchase.chipless
                 ? 'Compra confirmada: sus importes quedan fijos. Sus precios de venta ya se crearon; se revisan o cambian en «Precios de venta».'
                 : 'Compra confirmada: sus importes quedan fijos. Crea sus precios en «Precios de venta».'}
             </p>

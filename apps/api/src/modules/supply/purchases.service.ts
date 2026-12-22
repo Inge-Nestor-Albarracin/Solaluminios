@@ -9,7 +9,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, isUniqueViolation, setLockTimeout, type Tx } from '../../shared/db.js';
 import { dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
-import { ACCESSORY_CATALOG_ONLY } from '../catalog/catalog-kind.js';
+import { ACCESSORY_CATALOG_ONLY, ACCESSORY_COLOR_ONLY } from '../catalog/catalog-kind.js';
 import {
   containerCandidates,
   createContainerSalePrice,
@@ -225,6 +225,11 @@ export class PurchasesService {
         });
         const accessoryLine = dto.lines.findIndex((line) => accessories.some((reference) => reference.id === line.referenceId));
         if (accessoryLine >= 0) throw new BadRequestException(`Renglón ${accessoryLine + 1}: la referencia ${ACCESSORY_CATALOG_ONLY}`);
+        const colors = await tx.finish.findMany({ where: { id: { in: dto.lines.map((line) => line.finishId) }, accessoriesOnly: true }, select: { id: true, code: true } });
+        for (const [index, line] of dto.lines.entries()) {
+          const color = colors.find((c) => c.id === line.finishId);
+          if (color) throw new BadRequestException(`Renglón ${index + 1}: el color ${color.code} ${ACCESSORY_COLOR_ONLY}`);
+        }
         for (const line of dto.lines) {
           if (!supplier.origins.includes(line.origin)) {
             throw new BadRequestException(`El proveedor ${supplier.name} no está habilitado para material de origen ${line.origin === 'CHINA' ? 'China' : 'Nacional'}`);

@@ -5,10 +5,17 @@ import { MAX_ACCESSORY_ROWS } from '../chipless-accessories.js';
 
 // One reviewed row of the accessories without chip (docs/bitacora.md#accesorios-sin-chip).
 export class ChiplessAccessoryRowDto {
+  // An existing accessory, or the description of one to create.
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
-  referenceId!: string;
+  referenceId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  newReference?: string;
 
   // An existing supplier, or the name of one to create as national.
   @IsOptional()
@@ -42,6 +49,14 @@ export class ChiplessAccessoryRowDto {
   @IsString()
   @Matches(DECIMAL_PATTERN, { message: 'El valor neto debe ser un número positivo' })
   publicPrice!: string;
+}
+
+export class UndoChiplessAccessoriesDto {
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Escribe por qué se deshace el cargue' })
+  @IsNotEmpty({ message: 'Escribe por qué se deshace el cargue' })
+  @MaxLength(300)
+  reason!: string;
 }
 
 export class SaveChiplessAccessoriesDto {

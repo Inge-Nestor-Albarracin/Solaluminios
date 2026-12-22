@@ -352,6 +352,10 @@ export class CatalogService {
     }
 
     if (dto.epcCode !== undefined) {
+      // The chips of the profiles carry this code.
+      if (dto.epcCode && (await this.prisma.finish.findUnique({ where: { id }, select: { accessoriesOnly: true } }))?.accessoriesOnly) {
+        throw new BadRequestException('Ese color es solo para accesorios: no lleva código de chip');
+      }
       data.epcCode = dto.epcCode;
     }
 

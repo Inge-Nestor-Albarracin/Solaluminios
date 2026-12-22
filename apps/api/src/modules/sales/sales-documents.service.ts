@@ -9,6 +9,22 @@ import { PAYMENT_METHOD_LABEL, ORDER_STATUS } from './sales-shared.js';
 
 const QUOTE_STATUS = { DRAFT: 'Vigente', CONVERTED: 'Convertida en orden', CANCELLED: 'Cancelada' } as const;
 
+// «Vidrios Peña - 22-12 - OV-000012.pdf»: the customer first, so it is easy to
+// find; then day and month of the document (Bogotá); the number keeps two documents of one customer apart. Without the characters
+// Windows does not accept in a file name.
+const dayMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit' });
+
+export function pdfFileName(customerName: string, number: string, issuedAt: Date) {
+  const customer = customerName
+    .normalize('NFC')
+    .replace(/[\p{Cc}\\/:*?"<>|]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80)
+    .replace(/[. ]+$/, '');
+  return `${customer ? `${customer} - ` : ''}${dayMonth.format(issuedAt).replace('/', '-')} - ${number}.pdf`;
+}
+
 // Printable quote and order.
 @Injectable()
 export class SalesDocumentsService {
@@ -46,7 +62,7 @@ export class SalesDocumentsService {
       total: quote.total,
       notes: quote.notes,
     });
-    return { number: quote.number, pdf };
+    return { filename: pdfFileName(quote.customerName, quote.number, quote.createdAt), pdf };
   }
 
   async orderPdf(id: string, user: SafeUser) {
@@ -71,7 +87,7 @@ export class SalesDocumentsService {
       total: order.total,
       notes: order.notes,
     });
-    return { number: order.number, pdf };
+    return { filename: pdfFileName(order.customerName, order.number, order.createdAt), pdf };
   }
 
   private paymentLabel(document: { paymentMethod: PaymentMethod | null; paymentTerms: string | null }) {

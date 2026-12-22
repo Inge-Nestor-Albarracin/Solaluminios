@@ -8,7 +8,7 @@ import type { MaterialOrigin, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
-import { ACCESSORY_CATALOG_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
+import { ACCESSORY_CATALOG_ONLY, ACCESSORY_COLOR_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import type { AssignBundlesDto, CreateOpeningLotDto, LotQueryDto } from './dto/supply.dto.js';
 import { SETTING_KEYS, SettingsService } from './settings.service.js';
@@ -184,6 +184,7 @@ export class LotsService {
       if (isAccessory(reference)) throw new BadRequestException(`La referencia ${ACCESSORY_CATALOG_ONLY}`);
       const finish = await tx.finish.findUnique({ where: { id: dto.finishId } });
       if (!finish) throw new NotFoundException('El color no existe');
+      if (finish.accessoriesOnly) throw new BadRequestException(`El color ${finish.code} ${ACCESSORY_COLOR_ONLY}`);
       if (dto.supplierId) {
         const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId } });
         if (!supplier) throw new NotFoundException('El proveedor no existe');

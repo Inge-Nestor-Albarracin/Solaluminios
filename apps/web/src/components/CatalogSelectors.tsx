@@ -3,6 +3,7 @@ import type { Family, Finish, Reference } from '../api/types'
 import { finishLabel, referenceLabel } from '../lib/format'
 import type { CatalogValue } from '../lib/forms'
 import { useLoad } from '../lib/useLoad'
+import { SearchPicker } from './SearchPicker'
 import { Field } from './ui'
 
 export interface CatalogLabels {
@@ -72,7 +73,15 @@ export function CatalogSelectors({
     ? onlyActive(references.data).filter((r) => kindShown(r.familyId !== null && accessoryFamilies.has(r.familyId)))
     : []
   const referenceOptions = requireFamily ? profileReferences.sort((a, b) => natural(a.code, b.code)) : profileReferences
-  const finishOptions = onlyActive(finishes.data)
+  // Colours of accessories only (Anolok, N/A): once an accessory (or its
+  // family) is chosen, or where only accessories are sold.
+  const forAccessory = ({ referenceId, familyId }: CatalogValue) =>
+    accessories === 'only' ||
+    (accessories === 'include' && accessoryFamilies.has((referenceId ? references.data?.find((r) => r.id === referenceId)?.familyId : familyId) ?? ''))
+  const finishOptions = onlyActive(finishes.data).filter((f) => !f.accessoriesOnly || forAccessory(value))
+  // A colour of accessories does not stay when the choice becomes a profile.
+  const change = (next: CatalogValue) =>
+    onChange(!forAccessory(next) && finishes.data?.find((f) => f.id === next.finishId)?.accessoriesOnly ? { ...next, finishId: '' } : next)
   const profileFamilies = onlyActive(families.data).filter((f) => kindShown(f.kind === 'ACCESSORY'))
   const familyOptions = requireFamily || searchFamily ? profileFamilies.sort((a, b) => natural(a.name, b.name)) : profileFamilies
 
@@ -102,7 +111,7 @@ export function CatalogSelectors({
       required={requireFamily}
       aria-label={searchFamily ? 'Familia' : undefined}
       disabled={disabled || families.loading}
-      onChange={(e) => onChange({ ...value, familyId: e.target.value, referenceId: '' })}
+      onChange={(e) => change({ ...value, familyId: e.target.value, referenceId: '' })}
     >
       <option value="">
         {searchFamily && familyTerm
@@ -163,30 +172,30 @@ export function CatalogSelectors({
 
       {showReference ? (
         <Field label="Referencia">
-          <select
+          <SearchPicker
+            label="Referencia"
             value={value.referenceId}
             required={mode === 'form'}
             disabled={disabled || familyMissing || references.loading}
-            onChange={(e) => onChange({ ...value, referenceId: e.target.value })}
-          >
-            <option value="">
-              {familyMissing
+            onChange={(referenceId) => change({ ...value, referenceId })}
+            placeholder={
+              familyMissing
                 ? 'Elige primero la familia'
                 : references.loading
-                ? 'Cargando…'
-                : mode === 'form'
-                  ? referenceOptions.length
-                    ? 'Selecciona una referencia'
-                    : 'Sin referencias disponibles'
-                  : 'Todas'}
-            </option>
-            {referenceOptions.map((reference) => (
-              <option key={reference.id} value={reference.id}>
-                {referenceLabel(reference)}
-                {reference.active ? '' : ' (inactiva)'}
-              </option>
-            ))}
-          </select>
+                  ? 'Cargando…'
+                  : mode === 'form'
+                    ? referenceOptions.length
+                      ? 'Escribe código o nombre'
+                      : 'Sin referencias disponibles'
+                    : 'Todas: escribe código o nombre'
+            }
+            options={referenceOptions.map((reference) => ({
+              id: reference.id,
+              code: reference.code,
+              label: `${referenceLabel(reference)}${reference.active ? '' : ' (inactiva)'}`,
+              search: `${reference.supplierCode ?? ''} ${reference.brand ?? ''}`,
+            }))}
+          />
           {references.error ? <span className="field-error">{references.error}</span> : null}
           {reference?.familyHint ? <span className="field-hint">También aparece en: {reference.familyHint}.</span> : null}
         </Field>

@@ -8,6 +8,7 @@ import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { DownloadButton } from '../DownloadPdfButton'
 import { LocationSelectors } from '../LocationSelectors'
+import { SearchPicker } from '../SearchPicker'
 import { Field, Notice } from '../ui'
 
 // Stock without a chip (docs/bitacora.md#inventario-sin-chip): what there is in a
@@ -139,6 +140,7 @@ export function ChiplessAdmin() {
   }
 
   const setRow = (index: number, field: ChiplessField, value: string) => setRows((current) => current.map((row, i) => (i === index ? withValue(row, field, value) : row)))
+  const referenceOptions = useMemo(() => (preview?.catalog.references ?? []).map((option) => ({ id: option.id, code: option.code, label: optionLabel(option) })), [preview])
   const suggestions = useMemo(() => rows.reduce((count, row) => count + row.issues.filter((issue) => issue.suggestion !== undefined).length, 0), [rows])
   const applyAll = () =>
     setRows((current) =>
@@ -298,10 +300,13 @@ export function ChiplessAdmin() {
                 <tr key={`${row.sheetName}:${row.rowNumber}`} className={rowProblems.length > 0 ? 'import-bad' : undefined}>
                   <td data-label="Fila">{row.sheetName} {row.rowNumber}{row.originalCode && <div>{row.originalCode}</div>}</td>
                   <td data-label="Referencia">
-                    <select value={row.referenceId} onChange={(e) => setRow(index, 'reference', e.target.value)} aria-label={`Referencia de la fila ${row.rowNumber}`}>
-                      <option value="">«{row.referenceText || 'sin REF'}» — elige…</option>
-                      {preview.catalog.references.map((option) => <option key={option.id} value={option.id}>{optionLabel(option)}</option>)}
-                    </select>
+                    <SearchPicker
+                      label={`Referencia de la fila ${row.rowNumber}`}
+                      value={row.referenceId}
+                      onChange={(id) => setRow(index, 'reference', id)}
+                      placeholder={`«${row.referenceText || 'sin REF'}» — escribe…`}
+                      options={referenceOptions}
+                    />
                   </td>
                   <td data-label="Color">
                     <select value={row.finishId} onChange={(e) => setRow(index, 'finish', e.target.value)} aria-label={`Color de la fila ${row.rowNumber}`}>
