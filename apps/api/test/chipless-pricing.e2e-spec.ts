@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
+import { useChinaSupplierSetting } from './support/china-supplier.js';
 import { createE2eApp, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
@@ -24,6 +25,7 @@ interface Detail {
 }
 
 describe('Prices of the stock without chip (e2e)', () => {
+  useChinaSupplierSetting();
   const S = uniqueSuffix();
   let app: INestApplication<App>;
   let prisma: PrismaService;

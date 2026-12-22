@@ -133,6 +133,7 @@ describe('Preparar una solicitud', () => {
     const { api } = await opened(materialRequest([line([bundle(1, true), bundle(2)])]), {
       'POST /material-requests/mr-1/picks': new Refusal(409, 'Ese paquete no es de esta solicitud.'),
     })
+    await gun.ready()
     act(() => ['CHIP1', 'AJENO', 'AJENO'].forEach(gun.read))
     await screen.findByText('Ese paquete no es de esta solicitud.')
     act(() => gun.read('AJENO'))

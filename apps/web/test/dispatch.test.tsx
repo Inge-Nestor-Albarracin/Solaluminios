@@ -124,6 +124,7 @@ describe('Leer chips en un despacho', () => {
 
   it('la pistola repite el mismo chip y se manda una sola vez', async () => {
     const { api } = await opened(dispatch([line({ suggested: [bundle] })]), { 'POST /dispatches/d-1/scan': reading })
+    await gun.ready()
     act(() => ['AJENO', 'AJENO', 'AJENO'].forEach(gun.read))
     await screen.findByText(reading.message)
     expect(api.sent('POST /dispatches/d-1/scan')).toHaveLength(1)

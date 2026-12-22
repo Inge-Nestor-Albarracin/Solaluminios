@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
+import { useChinaSupplierSetting } from './support/china-supplier.js';
 import { createE2eApp, uniqueSuffix } from './support/e2e.js';
 import { createInventoryFixtures } from './support/inventory-fixtures.js';
 
@@ -28,14 +29,16 @@ interface Saved {
 }
 
 describe('Serialized chips registered by aisle (e2e)', () => {
+  useChinaSupplierSetting();
   const S = uniqueSuffix();
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let fx: Awaited<ReturnType<typeof createInventoryFixtures>>;
   const hex = (bytes: number) => randomBytes(bytes).toString('hex').toUpperCase();
   const refChip = `F${hex(3).slice(0, 5)}`;
-  const colorChip = hex(1);
-  const originChip = hex(1);
+  // E_ belongs to this suite (epc-serial uses D_): see the note there.
+  const colorChip = `E${hex(1).slice(0, 1)}`;
+  const originChip = `E${hex(1).slice(0, 1)}`;
   const ids = { supplier: '' };
   let createdSetting = false;
   let ip = 0;

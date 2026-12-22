@@ -437,7 +437,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
             <button type="button" className="text-button danger" onClick={() => setCancelReason('')}>Cancelar orden…</button>
           ) : (
             <>
-              <Field label="Motivo de la cancelación" hint="Libera las reservas y los despachos abiertos; las salidas ya confirmadas se conservan.">
+              <Field label="Motivo de la cancelación" hint="Libera las reservas y los despachos abiertos. Si el cliente ya tiene material, registra primero la devolución.">
                 <input value={cancelReason} maxLength={500} onChange={(e) => setCancelReason(e.target.value)} />
               </Field>
               <div className="actions">

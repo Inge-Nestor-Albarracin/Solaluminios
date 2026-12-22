@@ -5,6 +5,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
 import { ledgerProblems } from './support/concurrency.js';
+import { useChinaSupplierSetting } from './support/china-supplier.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 
 // The operative inventory workbook of Solaluminios (docs/bitacora.md#inventario-sin-chip,
@@ -16,6 +17,7 @@ import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
 // or colours not in the catalog (or inactive) are skipped (user, 17/12/2026); everything
 // is China; saving adds stock without chip.
 describe('Stock without chip from the operative workbook (e2e)', () => {
+  useChinaSupplierSetting();
   const S = uniqueSuffix();
   const REF = `WB${S}`;
   let app: INestApplication<App>;

@@ -20,8 +20,10 @@ describe('Serialized EPC (e2e)', () => {
   // one with a chip code of its own (like S351 → 00E351), a color and an origin.
   const plainCode = `A${hex(2).slice(0, 3)}`; // e.g. A3F9 → chip 00A3F9
   const ownChip = `E${hex(2)}${hex(1).slice(0, 1)}`.padStart(6, '0').slice(0, 6);
-  const colorChip = `${hex(1)}`;
-  const originChip = `${hex(1)}`;
+  // Two characters are few: D_ is this suite's and E_ is serialized-batch's, so
+  // they never meet each other, the real codes (B1, C1…) nor the unknown FF.
+  const colorChip = `D${hex(1).slice(0, 1)}`;
+  const originChip = `D${hex(1).slice(0, 1)}`;
   const ids = { plain: '', own: '', finish: '', other: '', loc: '', rack: '', national: '' };
   let ip = 0;
   const http = () => request(app.getHttpServer());
