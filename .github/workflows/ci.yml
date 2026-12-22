@@ -1,0 +1,92 @@
+# Checks every push and pull request: lint, build and tests of the API and the
+# web, with an empty PostgreSQL. It deploys nothing and has no secrets.
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/web lint
+      - run: pnpm --dir apps/web test
+      - run: pnpm --dir apps/web build
+
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/api exec prisma generate
+        env:
+          DATABASE_URL: postgresql://nadie@localhost:5432/sin_uso
+      - run: pnpm --dir apps/api lint
+      - run: pnpm --dir apps/api test
+      - run: pnpm --dir apps/api build
+
+  e2e:
+    name: Integración ${{ matrix.parte }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          # Throwaway database of this job only.
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: solaluminios_ci_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5432/sin_uso
+      TEST_DATABASE_URL: postgresql://postgres@localhost:5432/solaluminios_ci_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Secret of this run only
+        run: echo "JWT_SECRET=$(openssl rand -hex 48)" >> "$GITHUB_ENV"
+      - run: pnpm --dir apps/api exec prisma generate
+      - run: pnpm --dir apps/api exec vitest run --config ./vitest.config.e2e.ts --maxWorkers=2 --shard=${{ matrix.parte }}/3
