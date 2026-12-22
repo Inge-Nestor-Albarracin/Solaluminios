@@ -1,5 +1,8 @@
 # Estado del proyecto y traspaso a otra sesión
 
+> **22/12/2026:** las reglas vigentes están en `docs/reglas-vigentes.md` y
+> mandan sobre este documento, que describe el proyecto al 16/12/2026.
+
 **Al 16/12/2026.** Documento para que otra sesión de Claude (u otra persona)
 retome el trabajo sin el historial de la conversación. Complementa, y en lo
 que choquen reemplaza, a `docs/project-context.md` (escrito el 20/11/2026).
@@ -50,7 +53,7 @@ con lectura de chips, devoluciones, facturación, tareas y avisos.
   precios de venta, inventario sin chip, códigos EPC, lectores).
 - Ubicaciones: **Sucursal** → **Bodega / Almacén / Bodega de accesorios**
   (tabla `warehouses`, modelo `InventoryLocation`) → pasillo → burro.
-  Los almacenes no tienen pasillos: lo que entra queda suelto.
+  Los almacenes no tienen pasillos; los paquetes cerrados llegan cerrados.
 
 ## 3. Estado: qué está hecho (resumen por área)
 

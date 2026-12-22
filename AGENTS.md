@@ -2,8 +2,10 @@
 
 ## Antes de trabajar
 
-Lee `docs/project-context.md` y `docs/development-status.md`. Para la siguiente
-tarea lee también `docs/next-task.md`. Después inspecciona el código real,
+Lee `docs/reglas-vigentes.md` (manda sobre los demás documentos) y
+`docs/next-task.md`. Consulta `docs/project-context.md` y la bitácora
+(`docs/development-status.md`) solo para lo que necesites; `docs/archivo/` es
+historia. Después inspecciona el código real,
 `package.json`, `pnpm-workspace.yaml`, `apps/api/prisma/schema.prisma`, las
 migraciones, `main.ts` y `app.module.ts`. Los documentos explican decisiones;
 el código y los resultados ejecutados determinan qué está implementado.
@@ -75,4 +77,5 @@ Si hay diferencias, documéntalas antes de basarte en una suposición.
 - No fuerces desactivar límites de login para probar; usa sesión existente o
   respeta la ventana si recibes 429.
 - Al terminar informa archivos cambiados, comportamiento, comandos/pruebas y
-  resultados, límites pendientes; actualiza docs/development-status.md.
+  resultados, límites pendientes; actualiza docs/development-status.md. Si cambió una regla del
+  negocio, reemplázala en docs/reglas-vigentes.md en el mismo commit.
