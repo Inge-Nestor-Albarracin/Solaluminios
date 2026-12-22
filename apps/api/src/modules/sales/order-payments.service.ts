@@ -21,7 +21,7 @@ import {
   snapshot,
   type PaymentRow,
 } from './order-payments.js';
-import { SalesService } from './sales.service.js';
+import { OrdersService } from './orders.service.js';
 
 // Money received for sales orders (one SalesOrderPayment per payment).
 //
@@ -33,7 +33,7 @@ import { SalesService } from './sales.service.js';
 // - Orders converted before payments existed have no records: nothing is
 //   invented; their status keeps being changed by hand until they get one.
 //
-// Consistency: every write locks the order row first (SalesService.lockOrder,
+// Consistency: every write locks the order row first (OrdersService.lockOrder,
 // which also applies the role scope), then reads the balance; a trigger
 // refuses payments above the total. Retries: an abono carries the client's
 // operationKey (same key + same data returns the saved order; other data 409).
@@ -42,7 +42,7 @@ import { SalesService } from './sales.service.js';
 export class OrderPaymentsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly sales: SalesService,
+    private readonly orders: OrdersService,
   ) {}
 
   // Records an abono of an abono / cartera order: amount (> 0, at most the
@@ -72,7 +72,7 @@ export class OrderPaymentsService {
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const order = await this.sales.lockOrder(tx, orderId, user);
+          const order = await this.orders.lockOrder(tx, orderId, user);
           if (await replay(tx)) return;
           if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada: no recibe abonos');
           if (!order.paymentMethod || !COLLECTED_LATER.includes(order.paymentMethod)) {
@@ -123,7 +123,7 @@ export class OrderPaymentsService {
         throw error;
       }
     }
-    return this.sales.getOrder(orderId, user);
+    return this.orders.getOrder(orderId, user);
   }
 
   // Corrects a payment already recorded (amount, day, medium or note). The
@@ -133,7 +133,7 @@ export class OrderPaymentsService {
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const order = await this.sales.lockOrder(tx, orderId, user);
+          const order = await this.orders.lockOrder(tx, orderId, user);
           const payment = await tx.salesOrderPayment.findFirst({ where: { id: paymentId, salesOrderId: orderId } });
           if (!payment) throw new NotFoundException('El pago no existe en esta orden');
           if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada: sus pagos ya no se corrigen');
@@ -200,7 +200,7 @@ export class OrderPaymentsService {
       if (isLockTimeout(error)) throw new RetryableException('La orden está ocupada con otra operación; intenta de nuevo en unos segundos.');
       throw error;
     }
-    return this.sales.getOrder(orderId, user);
+    return this.orders.getOrder(orderId, user);
   }
 
   // Entity of a payment after a correction:

@@ -18,7 +18,7 @@ import { enqueue } from '../notifications/outbox.js';
 import { inSameScope, mainProfileLocation, profileScope, sameScopeAs } from '../locations/branch-scope.js';
 import { originLabel } from '../sales/origin-label.js';
 import { ReservationsService, USE_ORDER, eligibleWhere } from '../sales/reservations.service.js';
-import { SalesService } from '../sales/sales.service.js';
+import { OrdersService } from '../sales/orders.service.js';
 import { SETTING_KEYS, SettingsService } from '../supply/settings.service.js';
 import { completeOrderIfDelivered } from '../sales/order-completion.js';
 import { aisleLabel } from '../locations/aisle-rack.js';
@@ -76,7 +76,7 @@ const finishLabel = (finish: { code: string; description: string | null }) =>
 export class DispatchService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly sales: SalesService,
+    private readonly orders: OrdersService,
     private readonly reservations: ReservationsService,
     private readonly settings: SettingsService,
   ) {}
@@ -216,7 +216,7 @@ export class DispatchService {
           };
           const earlier = await replayed();
           if (earlier) return earlier;
-          const order = await this.sales.lockOrder(tx, orderId, user);
+          const order = await this.orders.lockOrder(tx, orderId, user);
           // Again after the lock: the same request sent twice at once waited
           // here while the first one created the dispatch.
           const concurrent = await replayed();

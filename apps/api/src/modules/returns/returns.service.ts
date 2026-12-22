@@ -11,7 +11,8 @@ import { inSameScope, profileScope, sameScopeAs } from '../locations/branch-scop
 import { enqueue } from '../notifications/outbox.js';
 import { COLLECTED_LATER, CONTADO, customerCredit, day, parsePaymentDay, pesos, requireTransferEntity } from '../sales/order-payments.js';
 import { ReservationsService } from '../sales/reservations.service.js';
-import { SalesService } from '../sales/sales.service.js';
+import { OrdersService } from '../sales/orders.service.js';
+import { billingAssignee } from '../sales/order-billing.js';
 import type { ApproveReturnDto, CreateReturnDto, CreditNoteDto, ReasonDto, ReceiveReturnDto, RefundDto, ReturnQueryDto } from './dto/returns.dto.js';
 import { REASON_LABEL, SETTLEMENT_LABEL, allocateReturn, lineShare, orderMoney, returnExcess, type ReturnSource } from './returns.js';
 
@@ -61,7 +62,7 @@ interface SourceRow extends ReturnSource {
 export class ReturnsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly sales: SalesService,
+    private readonly orders: OrdersService,
     private readonly reservations: ReservationsService,
   ) {}
 
@@ -93,7 +94,7 @@ export class ReturnsService {
   // and the customer's saldo a favor. For the «Registrar devolución» form.
   async returnable(orderId: string, user: SafeUser) {
     const order = await this.prisma.salesOrder.findFirst({
-      where: { id: orderId, ...this.sales.orderScope(user) },
+      where: { id: orderId, ...this.orders.orderScope(user) },
       include: { lines: { orderBy: { lineNo: 'asc' } }, customer: { select: { id: true, name: true } } },
     });
     if (!order) throw new NotFoundException('La orden no existe');
@@ -453,7 +454,7 @@ export class ReturnsService {
     try {
       id = await this.prisma.$transaction(
         async (tx) => {
-          const order = await this.sales.lockOrder(tx, orderId, user);
+          const order = await this.orders.lockOrder(tx, orderId, user);
           const replay = await tx.salesReturn.findUnique({ where: { createOperationKey: dto.operationKey } });
           if (replay) {
             if (replay.salesOrderId !== orderId) throw new ConflictException('La clave de operación ya se usó con otra orden');
@@ -884,7 +885,7 @@ export class ReturnsService {
       // Billing: an invoiced order needs a credit note (in the billing
       // software); one still to invoice is invoiced for the net value.
       if (order.billedAt) {
-        const assignee = await this.sales.billingAssignee(tx);
+        const assignee = await billingAssignee(tx);
         await tx.task.create({
           data: {
             kind: 'CREDIT_NOTE',

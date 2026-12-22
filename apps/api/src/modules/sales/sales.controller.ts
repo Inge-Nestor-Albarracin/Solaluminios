@@ -39,7 +39,14 @@ import {
   EditOrderPaymentDto,
 } from './dto/sales.dto.js';
 import { OrderPaymentsService } from './order-payments.service.js';
-import { SalesService } from './sales.service.js';
+import { CustomersService } from './customers.service.js';
+import { PricesService } from './prices.service.js';
+import { QuotesService } from './quotes.service.js';
+import { QuoteRequestsService } from './quote-requests.service.js';
+import { QuoteConversionService } from './quote-conversion.service.js';
+import { OrdersService } from './orders.service.js';
+import { OrdersReportService } from './orders-report.service.js';
+import { SalesDocumentsService } from './sales-documents.service.js';
 import { UntrackedDeliveryService } from './untracked-delivery.service.js';
 
 function sessionUser(request: AuthenticatedRequest) {
@@ -62,7 +69,14 @@ function pdfResponse(response: Response, document: { number: string; pdf: Buffer
 @Controller()
 export class SalesController {
   constructor(
-    private readonly sales: SalesService,
+    private readonly customers: CustomersService,
+    private readonly prices: PricesService,
+    private readonly quotes: QuotesService,
+    private readonly requests: QuoteRequestsService,
+    private readonly conversion: QuoteConversionService,
+    private readonly orders: OrdersService,
+    private readonly reports: OrdersReportService,
+    private readonly documents: SalesDocumentsService,
     private readonly payments: OrderPaymentsService,
     private readonly untracked: UntrackedDeliveryService,
   ) {}
@@ -70,91 +84,91 @@ export class SalesController {
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('customers')
   listCustomers(@Query() query: CustomerQueryDto) {
-    return this.sales.listCustomers(query);
+    return this.customers.listCustomers(query);
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('customers')
   createCustomer(@Body() dto: SaveCustomerDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.createCustomer(dto, sessionUser(request));
+    return this.customers.createCustomer(dto, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Patch('customers/:id')
   updateCustomer(@Param('id') id: string, @Body() dto: SaveCustomerDto) {
-    return this.sales.updateCustomer(id, dto);
+    return this.customers.updateCustomer(id, dto);
   }
 
   // Only NIT / ID and e-mail (what an invoice needs); other fields unchanged.
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Patch('customers/:id/billing-data')
   updateCustomerBillingData(@Param('id') id: string, @Body() dto: CustomerBillingDataDto) {
-    return this.sales.updateCustomerBillingData(id, dto);
+    return this.customers.updateCustomerBillingData(id, dto);
   }
 
   // Saldo a favor of the customer (from sales returns), usable as a payment.
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('customers/:id/credit')
   customerCredit(@Param('id') id: string) {
-    return this.sales.customerCreditOf(id);
+    return this.customers.customerCreditOf(id);
   }
 
   @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
   @Get('sales/availability')
   availability(@Query() query: AvailabilityQueryDto) {
-    return this.sales.availability(query.referenceId, query.finishId, query.inventoryLocationId);
+    return this.prices.availability(query.referenceId, query.finishId, query.inventoryLocationId);
   }
 
   // Enabled sale price only (no cost, purchase or profit).
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('sales/price')
   salePrice(@Query() query: SalePriceQueryDto) {
-    return this.sales.salePrice(query);
+    return this.prices.salePrice(query);
   }
 
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('quotes')
   listQuotes(@Query() query: ListQueryDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.listQuotes(query, sessionUser(request));
+    return this.quotes.listQuotes(query, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('quotes/:id')
   getQuote(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.sales.getQuote(id, sessionUser(request));
+    return this.quotes.getQuote(id, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('quotes/:id/pdf')
   async quotePdf(@Param('id') id: string, @Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
-    return pdfResponse(response, await this.sales.quotePdf(id, sessionUser(request)));
+    return pdfResponse(response, await this.documents.quotePdf(id, sessionUser(request)));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('quotes')
   createQuote(@Body() dto: SaveQuoteDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.createQuote(dto, sessionUser(request));
+    return this.quotes.createQuote(dto, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Patch('quotes/:id')
   updateQuote(@Param('id') id: string, @Body() dto: SaveQuoteDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.updateQuote(id, dto, sessionUser(request));
+    return this.quotes.updateQuote(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('quotes/:id/cancel')
   @HttpCode(HttpStatus.OK)
   cancelQuote(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.sales.cancelQuote(id, sessionUser(request));
+    return this.quotes.cancelQuote(id, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('quotes/:id/convert')
   @HttpCode(HttpStatus.OK)
   convertQuote(@Param('id') id: string, @Body() dto: ConvertQuoteDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.convertQuote(id, dto, sessionUser(request));
+    return this.conversion.convertQuote(id, dto, sessionUser(request));
   }
 
   // Global discount above the seller's limit: request to an administrator the
@@ -162,63 +176,63 @@ export class SalesController {
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('sales/discount-approvers')
   discountApprovers() {
-    return this.sales.discountApprovers();
+    return this.requests.discountApprovers();
   }
 
   // Accessory counter sales: the generic customer «Mostrador» (created once).
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('sales/counter-customer')
   counterCustomer(@Req() request: AuthenticatedRequest) {
-    return this.sales.counterCustomer(sessionUser(request));
+    return this.customers.counterCustomer(sessionUser(request));
   }
 
   // Manual prices: only administrators with access to costs authorise them.
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('sales/price-approvers')
   priceApprovers() {
-    return this.sales.priceApprovers();
+    return this.requests.priceApprovers();
   }
 
   // Answers to the session user's requests it has not seen (menu notice).
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('sales/request-updates')
   requestUpdates(@Req() request: AuthenticatedRequest) {
-    return this.sales.requestUpdates(sessionUser(request));
+    return this.requests.requestUpdates(sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('quotes/:id/request-updates/seen')
   @HttpCode(HttpStatus.OK)
   markRequestUpdatesSeen(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.sales.markRequestUpdatesSeen(id, sessionUser(request));
+    return this.requests.markRequestUpdatesSeen(id, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('quotes/:id/discount-requests')
   @HttpCode(HttpStatus.OK)
   requestDiscount(@Param('id') id: string, @Body() dto: DiscountRequestDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.requestDiscount(id, dto, sessionUser(request));
+    return this.requests.requestDiscount(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
   @Post('quotes/:id/discount-requests/:requestId/approve')
   @HttpCode(HttpStatus.OK)
   approveDiscount(@Param('id') id: string, @Param('requestId') requestId: string, @Req() request: AuthenticatedRequest) {
-    return this.sales.resolveDiscount(id, requestId, 'APPROVED', undefined, sessionUser(request));
+    return this.requests.resolveDiscount(id, requestId, 'APPROVED', undefined, sessionUser(request));
   }
 
   @Roles('ADMIN')
   @Post('quotes/:id/discount-requests/:requestId/reject')
   @HttpCode(HttpStatus.OK)
   rejectDiscount(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: ResolveDiscountDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.resolveDiscount(id, requestId, 'REJECTED', dto.resolution, sessionUser(request));
+    return this.requests.resolveDiscount(id, requestId, 'REJECTED', dto.resolution, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('quotes/:id/discount-requests/:requestId/cancel')
   @HttpCode(HttpStatus.OK)
   cancelDiscountRequest(@Param('id') id: string, @Param('requestId') requestId: string, @Req() request: AuthenticatedRequest) {
-    return this.sales.cancelDiscountRequest(id, requestId, sessionUser(request));
+    return this.requests.cancelDiscountRequest(id, requestId, sessionUser(request));
   }
 
   // Manual prices: always possible on a line, authorised by the administrator
@@ -227,7 +241,7 @@ export class SalesController {
   @Post('quotes/:id/price-requests')
   @HttpCode(HttpStatus.OK)
   requestPrice(@Param('id') id: string, @Body() dto: PriceRequestDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.requestPrice(id, dto, sessionUser(request));
+    return this.requests.requestPrice(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
@@ -235,7 +249,7 @@ export class SalesController {
   @Post('quotes/:id/price-requests/:requestId/approve')
   @HttpCode(HttpStatus.OK)
   approvePrice(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: ApprovePriceDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.resolvePrice(id, requestId, 'APPROVED', dto, sessionUser(request));
+    return this.requests.resolvePrice(id, requestId, 'APPROVED', dto, sessionUser(request));
   }
 
   @Roles('ADMIN')
@@ -243,35 +257,35 @@ export class SalesController {
   @Post('quotes/:id/price-requests/:requestId/reject')
   @HttpCode(HttpStatus.OK)
   rejectPrice(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: ResolveDiscountDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.resolvePrice(id, requestId, 'REJECTED', { resolution: dto.resolution }, sessionUser(request));
+    return this.requests.resolvePrice(id, requestId, 'REJECTED', { resolution: dto.resolution }, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('quotes/:id/price-requests/:requestId/cancel')
   @HttpCode(HttpStatus.OK)
   cancelPriceRequest(@Param('id') id: string, @Param('requestId') requestId: string, @Req() request: AuthenticatedRequest) {
-    return this.sales.cancelDiscountRequest(id, requestId, sessionUser(request), 'MANUAL_PRICE');
+    return this.requests.cancelDiscountRequest(id, requestId, sessionUser(request), 'MANUAL_PRICE');
   }
 
   // BILLING: only the orders sent to billing.
   @Roles('ADMIN', 'SALES', 'BILLING', 'ACCESSORIES')
   @Get('sales-orders')
   listOrders(@Query() query: OrderListQueryDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.listOrders(query, sessionUser(request));
+    return this.orders.listOrders(query, sessionUser(request));
   }
 
   // Sales per seller for commissions (declared before sales-orders/:id).
   @Roles('ADMIN')
   @Get('sales-orders/summary')
   ordersSummary(@Query() query: OrderListQueryDto) {
-    return this.sales.ordersSummary(query);
+    return this.reports.ordersSummary(query);
   }
 
   // Excel of the filtered orders for commissions (declared before :id).
   @Roles('ADMIN')
   @Get('sales-orders/export')
   async exportOrders(@Query() query: OrderListQueryDto, @Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
-    const { filename, file } = await this.sales.exportOrders(query, sessionUser(request));
+    const { filename, file } = await this.reports.exportOrders(query, sessionUser(request));
     response.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
@@ -283,13 +297,13 @@ export class SalesController {
   @Roles('ADMIN', 'SALES', 'BILLING', 'ACCESSORIES')
   @Get('sales-orders/:id')
   getOrder(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.sales.getOrder(id, sessionUser(request));
+    return this.orders.getOrder(id, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'BILLING', 'ACCESSORIES')
   @Get('sales-orders/:id/pdf')
   async orderPdf(@Param('id') id: string, @Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
-    return pdfResponse(response, await this.sales.orderPdf(id, sessionUser(request)));
+    return pdfResponse(response, await this.documents.orderPdf(id, sessionUser(request)));
   }
 
   // The warehouse user of the delivery task (or ADMIN) marks the lines sold
@@ -305,13 +319,13 @@ export class SalesController {
   @Post('sales-orders/:id/confirm')
   @HttpCode(HttpStatus.OK)
   confirmOrder(@Param('id') id: string, @Body() dto: ConfirmOrderDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.confirmOrder(id, dto, sessionUser(request));
+    return this.orders.confirmOrder(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Patch('sales-orders/:id/payment-status')
   setPaymentStatus(@Param('id') id: string, @Body() dto: UpdatePaymentStatusDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.setPaymentStatus(id, dto.status, sessionUser(request));
+    return this.orders.setPaymentStatus(id, dto.status, sessionUser(request));
   }
 
   // Where a transfer can be received (Nequi, Banco Caja Social…), for the
@@ -319,7 +333,7 @@ export class SalesController {
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Get('transfer-entities')
   transferEntities() {
-    return this.sales.transferEntities();
+    return this.orders.transferEntities();
   }
 
   // Abonos of an abono / cartera order: who already records its payment
@@ -347,7 +361,7 @@ export class SalesController {
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Patch('sales-orders/:id/billing')
   setBilling(@Param('id') id: string, @Body() dto: SetBillingDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.setBilling(id, dto.required, sessionUser(request));
+    return this.orders.setBilling(id, dto.required, sessionUser(request));
   }
 
   // The billing user (or ADMIN) records the invoice made in the other software.
@@ -355,13 +369,13 @@ export class SalesController {
   @Post('sales-orders/:id/invoice')
   @HttpCode(HttpStatus.OK)
   recordInvoice(@Param('id') id: string, @Body() dto: InvoiceDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.recordInvoice(id, dto.invoiceNumber, sessionUser(request));
+    return this.orders.recordInvoice(id, dto.invoiceNumber, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('sales-orders/:id/cancel')
   @HttpCode(HttpStatus.OK)
   cancelOrder(@Param('id') id: string, @Body() dto: ReasonDto, @Req() request: AuthenticatedRequest) {
-    return this.sales.cancelOrder(id, dto.reason, sessionUser(request));
+    return this.orders.cancelOrder(id, dto.reason, sessionUser(request));
   }
 }

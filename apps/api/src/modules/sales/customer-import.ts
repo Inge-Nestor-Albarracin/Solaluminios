@@ -28,7 +28,7 @@ export interface CustomerImportResult {
   errors: string[];
 }
 
-// The same rule as the application (sales.service requireNewTaxId): the
+// The same rule as the application (CustomersService.requireNewTaxId): the
 // number before «-» (verification digit), only letters and digits.
 export const taxIdBase = (taxId: string) => taxId.split('-')[0].replace(/[^0-9a-z]/gi, '').toLowerCase();
 
