@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Page } from '../api/types'
 import { DownloadButton } from '../components/DownloadPdfButton'
 import { Empty, Field, Loading, Notice, PageHeader, Pagination } from '../components/ui'
@@ -11,6 +10,7 @@ import { RETURN_STATUS_BADGE, RETURN_STATUS_LABEL, RETURN_REASONS, type ReturnRo
 import { useLoad } from '../lib/useLoad'
 import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 interface QuoteRow {
   id: string
@@ -102,10 +102,10 @@ const TAB_LABEL: Record<Tab, string> = { quotes: 'Cotizaciones', orders: 'Órden
 export function SalesView({ navigate, initialTab = 'quotes' }: { navigate: Navigate; initialTab?: Tab }) {
   const { user } = useSession()
   const isAdmin = user?.role === 'ADMIN'
-  const [tab, setTab] = useState<Tab>(initialTab)
-  const [page, setPage] = useState(1)
+  const [tab, setTab] = useKept<Tab>('sales.tab', initialTab)
+  const [page, setPage] = useKept('sales.page', 1)
   // ADMIN: who sold what and whether it is paid (commissions).
-  const [filters, setFilters] = useState<OrderFilters>(NO_FILTERS)
+  const [filters, setFilters] = useKept<OrderFilters>('sales.filters', NO_FILTERS)
   const query = isAdmin ? filterQuery(filters) : ''
   const quotes = useLoad<Page<QuoteRow>>(tab === 'quotes' ? `/quotes?page=${page}&pageSize=20` : null)
   const orders = useLoad<Page<OrderRow>>(tab === 'orders' ? `/sales-orders?page=${page}&pageSize=20${query}` : null)
@@ -173,7 +173,7 @@ export function SalesView({ navigate, initialTab = 'quotes' }: { navigate: Navig
                 <option value="">Todos</option>
                 <option value="PAID">Pagada</option>
                 <option value="PENDING">Pago pendiente</option>
-                <option value="NONE">Contado (sin seguimiento)</option>
+                <option value="NONE">Pago total (sin seguimiento)</option>
               </select>
             </Field>
             <Field label="Estado">
@@ -203,7 +203,7 @@ export function SalesView({ navigate, initialTab = 'quotes' }: { navigate: Navig
                 <table className="seller-summary">
                   <thead>
                     <tr>
-                      <th>Vendedor</th><th className="num">Vendido</th><th className="num">Pagado</th><th className="num">Pago pendiente</th><th className="num">Contado</th><th className="num">Devuelto</th>
+                      <th>Vendedor</th><th className="num">Vendido</th><th className="num">Pagado</th><th className="num">Pago pendiente</th><th className="num">Pago total</th><th className="num">Devuelto</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -215,7 +215,7 @@ export function SalesView({ navigate, initialTab = 'quotes' }: { navigate: Navig
                         <td className="num" data-label="Vendido"><Amount bucket={row.all} /></td>
                         <td className="num" data-label="Pagado"><Amount bucket={row.paid} /></td>
                         <td className="num" data-label="Pago pendiente"><Amount bucket={row.pending} /></td>
-                        <td className="num" data-label="Contado"><Amount bucket={row.cash} /></td>
+                        <td className="num" data-label="Pago total"><Amount bucket={row.cash} /></td>
                         <td className="num" data-label="Devuelto">
                           {row.returned.returns > 0 ? (
                             <Amount bucket={{ orders: row.returned.returns, base: row.returned.base, total: row.returned.total }} unit="devoluciones" />
@@ -232,7 +232,7 @@ export function SalesView({ navigate, initialTab = 'quotes' }: { navigate: Navig
           ) : null}
           <p className="field-hint">
             Valores sin IVA después de descuentos (base de comisión) y, debajo, con IVA. El vendedor es quien hizo la cotización. Pagada / pendiente aplica a
-            abono y crédito; las ventas de contado no llevan seguimiento de pago. Devuelto: devoluciones recibidas de esas órdenes (se restan de la base en el Excel).
+            abono y crédito; las ventas de pago total no llevan seguimiento de pago. Devuelto: devoluciones recibidas de esas órdenes (se restan de la base en el Excel).
           </p>
         </section>
       ) : null}
@@ -298,7 +298,7 @@ export function SalesView({ navigate, initialTab = 'quotes' }: { navigate: Navig
                     {order.paymentStatus ? (
                       <span className={`badge ${order.paymentStatus === 'PAID' ? 'badge-paid' : 'badge-warning'}`}>{PAYMENT_STATUS_LABEL[order.paymentStatus]}</span>
                     ) : isAdmin ? (
-                      <span className="badge badge-muted">Contado</span>
+                      <span className="badge badge-muted">Pago total</span>
                     ) : null}
                   </span>
                 </button>

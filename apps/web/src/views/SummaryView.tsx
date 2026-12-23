@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment } from 'react'
 import type { SummaryPage } from '../api/types'
 import { CatalogSelectors } from '../components/CatalogSelectors'
 import { IconPin } from '../components/icons'
@@ -8,6 +8,7 @@ import { EMPTY_CATALOG, EMPTY_LOCATION, type CatalogValue, type LocationValue } 
 import { aisleLabel, referenceParts } from '../lib/format'
 import { queryString, useLoad } from '../lib/useLoad'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 const PAGE_SIZE = 25
 const number = new Intl.NumberFormat('es-CO')
@@ -15,10 +16,10 @@ const number = new Intl.NumberFormat('es-CO')
 // Available profiles per reference + finish, computed by the API from the
 // current bundles. Empty bundles are not counted.
 export function SummaryView({ navigate }: { navigate: Navigate }) {
-  const [catalog, setCatalog] = useState<CatalogValue>(EMPTY_CATALOG)
-  const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
-  const [page, setPage] = useState(1)
-  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [catalog, setCatalog] = useKept<CatalogValue>('summary.catalog', EMPTY_CATALOG)
+  const [location, setLocation] = useKept<LocationValue>('summary.location', EMPTY_LOCATION)
+  const [page, setPage] = useKept('summary.page', 1)
+  const [open, setOpen] = useKept<Set<string>>('summary.open', new Set())
 
   const summary = useLoad<SummaryPage>(
     `/inventory/summary${queryString({

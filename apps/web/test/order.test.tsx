@@ -152,7 +152,7 @@ describe('Pagos de la orden', () => {
     noButton('Guardar abono')
   })
 
-  it('no deja pasar del saldo ni una transferencia sin cuenta', async () => {
+  it('no deja pasar del saldo; cada cuenta es un método', async () => {
     const { user } = await opened(order())
     await user.click(button('Agregar abono'))
     await user.type(screen.getByLabelText(/^Valor recibido/), '100001')
@@ -160,17 +160,16 @@ describe('Pagos de la orden', () => {
     expect(button('Guardar abono').disabled).toBe(true)
     await user.click(button(/^Completar con/))
     expect(button('Guardar abono').disabled).toBe(false)
-    await user.selectOptions(screen.getByLabelText(/^Medio 1/), 'TRANSFER')
-    expect(screen.getByText(/elige una cuenta por transferencia/)).toBeTruthy()
-    expect(button('Guardar abono').disabled).toBe(true)
-    await user.selectOptions(screen.getByLabelText(/^Cuenta que recibió/), 'NEQUI')
+    // Each account is a method: there is no transfer without one.
+    expect(screen.queryByRole('option', { name: /^Transferencia/ })).toBeNull()
+    await user.selectOptions(screen.getByLabelText(/^Método de pago/), 'TRANSFER:NEQUI')
     expect(button('Guardar abono').disabled).toBe(false)
   })
 
   it('ofrece el saldo a favor solo si el cliente tiene, y hasta lo que tiene', async () => {
     const { user } = await opened(order({ customerCredit: '5000' }))
     await user.click(button('Agregar abono'))
-    await user.selectOptions(screen.getByLabelText(/^Medio 1/), 'CREDIT_BALANCE')
+    await user.selectOptions(screen.getByLabelText(/^Método de pago/), 'CREDIT_BALANCE')
     await user.type(screen.getByLabelText(/^Valor recibido/), '5001')
     expect(screen.getByText(/saldo a favor disponible no alcanza/)).toBeTruthy()
     expect(button('Guardar abono').disabled).toBe(true)
@@ -188,7 +187,7 @@ describe('Pagos de la orden', () => {
     await waitFor(() => expect(api.sent('PATCH /sales-orders/so-1/payments/pay-1')).toEqual([{ amount: '100000' }]))
   })
 
-  it('el valor de un pago de contado no se cambia y no recibe abonos', async () => {
+  it('el valor de un pago total no se cambia y no recibe abonos', async () => {
     const { user } = await opened(order({ paymentMethod: 'CASH', paymentStatus: null, paymentSummary: summary(100000), payments: [payment({ amount: '100000', atSale: true })] }))
     noButton('Agregar abono')
     await user.click(button('Editar'))

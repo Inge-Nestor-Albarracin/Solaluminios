@@ -5,6 +5,7 @@ import type { SafeUser } from '../auth/auth.types.js';
 import { renderSalesPdf } from './sales-pdf.js';
 import { QuotesService } from './quotes.service.js';
 import { OrdersService } from './orders.service.js';
+import { methodsText } from './order-payments.js';
 import { PAYMENT_METHOD_LABEL, ORDER_STATUS } from './sales-shared.js';
 
 const QUOTE_STATUS = { DRAFT: 'Vigente', CONVERTED: 'Convertida en orden', CANCELLED: 'Cancelada' } as const;
@@ -68,6 +69,11 @@ export class SalesDocumentsService {
   async orderPdf(id: string, user: SafeUser) {
     const order = await this.orders.loadOrder(id, user);
     const customer = await this.prisma.customer.findUnique({ where: { id: order.customerId } });
+    const payments = await this.prisma.salesOrderPayment.findMany({
+      where: { salesOrderId: order.id },
+      orderBy: [{ paidOn: 'asc' }, { createdAt: 'asc' }],
+      select: { medium: true, transferEntity: { select: { name: true } } },
+    });
     const pdf = await renderSalesPdf({
       title: 'ORDEN DE VENTA',
       number: order.number,
@@ -75,7 +81,7 @@ export class SalesDocumentsService {
       status: ORDER_STATUS[order.status],
       related: order.quote ? `Cotización ${order.quote.number}` : null,
       seller: order.createdBy.name,
-      payment: this.paymentLabel(order),
+      payment: this.paymentLabel(order, methodsText(payments, order.paymentMethod)),
       customer: { ...this.customerContact(customer), name: order.customerName },
       lines: order.lines,
       subtotal: order.subtotal,
@@ -90,9 +96,9 @@ export class SalesDocumentsService {
     return { filename: pdfFileName(order.customerName, order.number, order.createdAt), pdf };
   }
 
-  private paymentLabel(document: { paymentMethod: PaymentMethod | null; paymentTerms: string | null }) {
+  private paymentLabel(document: { paymentMethod: PaymentMethod | null; paymentTerms: string | null }, methods = '') {
     if (!document.paymentMethod) return null;
-    return `${PAYMENT_METHOD_LABEL[document.paymentMethod]}${document.paymentTerms ? ` · ${document.paymentTerms}` : ''}`;
+    return `${PAYMENT_METHOD_LABEL[document.paymentMethod]}${methods ? ` (${methods})` : ''}${document.paymentTerms ? ` · ${document.paymentTerms}` : ''}`;
   }
 
   private customerContact(customer: { taxId: string | null; address: string | null; phone: string | null; email: string | null } | null) {

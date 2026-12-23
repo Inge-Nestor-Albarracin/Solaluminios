@@ -1,11 +1,10 @@
 import { checkParts, newPart, payloadParts } from '../lib/paymentParts'
+import { PaymentMethodSelect } from './PaymentMethodSelect'
 import { PaymentParts } from './PaymentParts'
 import { useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
 import {
   CONTADO_METHODS,
-  ENTITY_PLACEHOLDER,
-  ENTITY_QUESTION,
   ENTITY_UNKNOWN,
   PAYMENT_MEDIUM_LABEL,
   formatMoney,
@@ -36,7 +35,7 @@ const dayLabel = (value: string) => {
   const [y, m, d] = value.split('-')
   return `${d}/${m}/${y}`
 }
-const FIELD_LABEL: Record<string, string> = { amount: 'Valor', medium: 'Medio', transferEntityId: 'Entidad', paidOn: 'Fecha', note: 'Observación' }
+const FIELD_LABEL: Record<string, string> = { amount: 'Valor', medium: 'Método', transferEntityId: 'Cuenta', paidOn: 'Fecha', note: 'Observación' }
 const describeValue = (field: string, value: string | null, entityNames: Map<string, string>) =>
   field === 'transferEntityId'
     ? value === null
@@ -108,7 +107,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
 
       {contado && !summary.recorded ? (
         <Notice kind="info">
-          Orden de contado anterior al registro de pagos: se toma como pagada al vender, sin detalle de efectivo o transferencia.
+          Orden de pago total anterior al registro de pagos: se toma como pagada al vender, sin detalle de efectivo o transferencia.
         </Notice>
       ) : null}
       {paidByHand ? (
@@ -139,7 +138,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
       {canRecord && creditCents > 0 ? (
         <p className="cell-sub">
           El cliente tiene <strong>{formatMoney(creditCents / 100)}</strong> de saldo a favor (de devoluciones)
-          {canAdd ? ': puedes usarlo en «Agregar abono» con el medio «Saldo a favor».' : '.'}
+          {canAdd ? ': puedes usarlo en «Agregar abono» con el método «Saldo a favor».' : '.'}
         </p>
       ) : null}
 
@@ -149,7 +148,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
           title="Agregar abono"
           order={order}
           initial={adding}
-          entities={entities.data ?? null}
+          entities={entities.data ?? (entities.error ? [] : null)}
           room={balanceCents}
           credit={creditCents}
           lockAmount={false}
@@ -167,7 +166,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
             <thead>
               <tr>
                 <th>Fecha</th>
-                <th>Medio</th>
+                <th>Método</th>
                 <th className="num">Valor</th>
                 <th>Observación</th>
                 <th />
@@ -180,11 +179,11 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
                     <td colSpan={5}>
                       <PaymentForm
                         key={payment.id}
-                        title={`Editar ${payment.atSale ? 'pago de contado' : 'abono'} del ${dayLabel(payment.paidOn)}`}
+                        title={`Editar ${payment.atSale ? 'pago total' : 'abono'} del ${dayLabel(payment.paidOn)}`}
                         order={order}
                         payment={payment}
                         initial={editing.draft}
-                        entities={entities.data ?? null}
+                        entities={entities.data ?? (entities.error ? [] : null)}
                         room={balanceCents + asCents(payment.amount)}
                         credit={creditCents + (payment.medium === 'CREDIT_BALANCE' ? asCents(payment.amount) : 0)}
                         lockAmount={payment.atSale}
@@ -200,12 +199,12 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
                   <tr key={payment.id}>
                     <td data-label="Fecha">
                       {dayLabel(payment.paidOn)}
-                      {payment.atSale ? <small className="cell-sub">Contado, al vender</small> : null}
+                      {payment.atSale ? <small className="cell-sub">Pago total, al vender</small> : null}
                       {payment.medium === 'CREDIT_BALANCE' ? <small className="cell-sub">De devoluciones anteriores</small> : null}
                     </td>
-                    <td data-label="Medio">
-                      {PAYMENT_MEDIUM_LABEL[payment.medium]}
-                      {payment.medium === 'TRANSFER' ? <small className="cell-sub">{payment.transferEntity?.name ?? ENTITY_UNKNOWN}</small> : null}
+                    <td data-label="Método">
+                      {payment.medium === 'TRANSFER' ? payment.transferEntity?.name ?? ENTITY_UNKNOWN : PAYMENT_MEDIUM_LABEL[payment.medium]}
+                      {payment.medium === 'TRANSFER' ? <small className="cell-sub">{PAYMENT_MEDIUM_LABEL.TRANSFER}</small> : null}
                     </td>
                     <td className="num" data-label="Valor">{formatMoney(payment.amount)}</td>
                     <td data-label="Observación">
@@ -309,7 +308,7 @@ function PaymentForm({
               ? `el cliente tiene ${formatMoney(credit / 100)} de saldo a favor`
               : 'el cliente no tiene saldo a favor'
           : draft.medium === 'TRANSFER' && !draft.entity && !unknownAllowed
-            ? 'selecciona dónde se recibió la transferencia'
+            ? 'elige la cuenta que recibió la transferencia'
           : !draft.paidOn
             ? 'elige la fecha del pago'
             : draft.paidOn > today()
@@ -371,7 +370,7 @@ function PaymentForm({
         <strong>{title}</strong>
       </p>
       {!payment && (
-        <PaymentParts parts={parts} due={room} exact={false} credit={credit} entities={entities ?? []} busy={busy}
+        <PaymentParts parts={parts} due={room} exact={false} credit={credit} entities={entities} busy={busy}
           onChange={(next) => { key.current = null; setError(null); setParts(next) }} />
       )}
       <div className="form-grid">
@@ -380,44 +379,14 @@ function PaymentForm({
         </Field>
         {payment && <>
         <Field label="Valor correcto de este pago" hint={lockAmount
-          ? 'El valor de un pago de contado no se cambia: el contado suma el total de la orden.'
+          ? 'El valor de un pago total no se cambia: suma el total de la orden.'
           : `Reemplaza el valor anterior (no se suma como otro pago). Máximo: ${formatMoney(room / 100)}.`}>
           <input inputMode="decimal" autoFocus={!lockAmount} value={draft.amount} disabled={busy || lockAmount} onChange={(e) => change({ amount: e.target.value })} />
         </Field>
-        <Field label="Medio de pago">
-          <select
-            value={draft.medium}
-            disabled={busy}
-            // Cash never keeps an entity; a payment that becomes a transfer
-            // starts without one (a transfer kept as such keeps its own).
-            onChange={(e) =>
-              change({
-                medium: e.target.value as PaymentMedium,
-                entity: e.target.value === 'TRANSFER' && payment?.medium === 'TRANSFER' ? (payment.transferEntity?.id ?? '') : '',
-              })
-            }
-          >
-            {(Object.keys(PAYMENT_MEDIUM_LABEL) as PaymentMedium[]).filter((medium) => medium !== 'CREDIT_BALANCE' || credit > 0 || draft.medium === medium).map((medium) => (
-              <option key={medium} value={medium}>
-                {PAYMENT_MEDIUM_LABEL[medium]}
-              </option>
-            ))}
-          </select>
+        <Field label="Método de pago">
+          <PaymentMethodSelect medium={draft.medium} entity={draft.entity} entities={entities} saved={payment.transferEntity}
+            credit={credit > 0 || draft.medium === 'CREDIT_BALANCE'} disabled={busy} onChange={(medium, entity) => change({ medium, entity })} />
         </Field>
-        {draft.medium === 'TRANSFER' ? (
-          <Field label={ENTITY_QUESTION} hint="La entidad de Solaluminios que recibió el dinero (no la del cliente).">
-            <select required value={draft.entity} disabled={busy} onChange={(e) => change({ entity: e.target.value })}>
-              <option value="">{unknownAllowed ? ENTITY_UNKNOWN + ' (sin cambiar)' : ENTITY_PLACEHOLDER}</option>
-              {payment.transferEntity && !(entities ?? []).some((e) => e.id === payment.transferEntity?.id) &&
-                <option value={payment.transferEntity.id}>{payment.transferEntity.name} (histórica)</option>}
-              {(entities ?? []).map((entity) => (
-                <option key={entity.id} value={entity.id}>
-                  {entity.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
         </>}
         <Field label="Observación (opcional)">
           <input value={draft.note} maxLength={300} disabled={busy} onChange={(e) => change({ note: e.target.value })} />

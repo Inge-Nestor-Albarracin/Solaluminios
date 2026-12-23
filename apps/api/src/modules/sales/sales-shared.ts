@@ -4,13 +4,15 @@ import type { SafeUser } from '../auth/auth.types.js';
 
 // Small pieces shared by the services of sales.
 
+// How it is agreed (user, 23/12/2026): «Pago total», «Abono» or «Cartera».
+// With what it was paid are the methods of its payments (methodsText).
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
-  CASH: 'Contado – efectivo',
-  TRANSFER: 'Contado – transferencia',
+  CASH: 'Pago total',
+  TRANSFER: 'Pago total',
   PARTIAL: 'Abono',
   CREDIT: 'Cartera (crédito)',
-  MIXED: 'Contado – mixto / Redeban',
-  CASH_TRANSFER: 'Contado – efectivo y transferencia',
+  MIXED: 'Pago total',
+  CASH_TRANSFER: 'Pago total',
 };
 
 // Who created a quote or an order (and who changed its payment state) is

@@ -42,6 +42,8 @@ export interface ExportOrder {
   customerTaxId: string | null;
   saleType: string;
   paymentMethod: string | null;
+  // «Efectivo, Nequi»: with what it was paid so far.
+  paymentMethods: string;
   paymentTerms: string | null;
   status: string;
   cancelled: boolean;
@@ -163,6 +165,7 @@ const ORDER_COLUMNS: Column[] = [
   { header: 'NIT / Cédula', key: 'customerTaxId', width: 16 },
   { header: 'Modalidad', key: 'saleType', width: 12 },
   { header: 'Forma de pago', key: 'paymentMethod', width: 22 },
+  { header: 'Métodos de pago', key: 'paymentMethods', width: 26 },
   { header: 'Condiciones de pago', key: 'paymentTerms', width: 24 },
   { header: 'Estado de la orden', key: 'status', width: 22 },
   { header: 'Estado de pago', key: 'paymentStatus', width: 18 },
@@ -253,6 +256,7 @@ export async function renderSalesExport(data: SalesExportData): Promise<Buffer> 
       customerTaxId: order.customerTaxId ?? '',
       saleType: order.saleType,
       paymentMethod: order.paymentMethod ?? 'Sin forma de pago registrada',
+      paymentMethods: order.paymentMethods,
       paymentTerms: order.paymentTerms ?? '',
       status: order.status,
       paymentStatus: order.paymentStatus,
@@ -359,7 +363,7 @@ export async function renderSalesExport(data: SalesExportData): Promise<Buffer> 
     'Total con IVA',
     'Base pagadas',
     'Base pago pendiente',
-    'Base de contado',
+    'Base de pago total',
     'Base devuelta',
     'Base neta',
   ]);

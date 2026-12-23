@@ -77,7 +77,7 @@ export class OrderPaymentsService {
           if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada: no recibe abonos');
           if (!order.paymentMethod || !COLLECTED_LATER.includes(order.paymentMethod)) {
             throw new ConflictException(
-              'Solo las órdenes con abono o a crédito (cartera) reciben abonos. El contado se registra completo al convertir la cotización',
+              'Solo las órdenes con abono o a crédito (cartera) reciben abonos. El pago total se registra completo al convertir la cotización',
             );
           }
           if (amount.lte(ZERO)) throw new BadRequestException('El abono debe ser mayor que cero');
@@ -148,7 +148,7 @@ export class OrderPaymentsService {
           if (next.amount.lte(ZERO)) throw new BadRequestException('El valor debe ser mayor que cero');
           if (payment.atSale && !next.amount.equals(payment.amount)) {
             throw new ConflictException(
-              'El valor de un pago de contado no se cambia: el contado siempre suma el total de la orden. Puedes corregir el medio, la fecha o la observación',
+              'El valor de un pago total no se cambia: siempre suma el total de la orden. Puedes corregir el método, la fecha o la observación',
             );
           }
           const before = snapshot(payment);

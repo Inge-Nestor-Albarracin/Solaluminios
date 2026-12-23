@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Bundle, Page } from '../api/types'
 import { CatalogSelectors } from '../components/CatalogSelectors'
 import { LocationSelectors } from '../components/LocationSelectors'
@@ -9,6 +8,7 @@ import { EMPTY_CATALOG, EMPTY_LOCATION, type CatalogValue, type LocationValue } 
 import { queryString, useLoad } from '../lib/useLoad'
 import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 const PAGE_SIZE = 25
 
@@ -20,13 +20,13 @@ export function BundlesView({
   initialCatalog?: Partial<CatalogValue>
 }) {
   const isAdmin = useSession().user?.role === 'ADMIN'
-  const [catalog, setCatalog] = useState<CatalogValue>({ ...EMPTY_CATALOG, ...initialCatalog })
-  const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
-  const [available, setAvailable] = useState('')
+  const [catalog, setCatalog] = useKept<CatalogValue>('bundles.catalog', { ...EMPTY_CATALOG, ...initialCatalog })
+  const [location, setLocation] = useKept<LocationValue>('bundles.location', EMPTY_LOCATION)
+  const [available, setAvailable] = useKept('bundles.available', '')
   // Provenance: CHINA / NATIONAL / UNKNOWN (not classified yet) and supplier.
-  const [origin, setOrigin] = useState('')
-  const [supplierId, setSupplierId] = useState('')
-  const [page, setPage] = useState(1)
+  const [origin, setOrigin] = useKept('bundles.origin', '')
+  const [supplierId, setSupplierId] = useKept('bundles.supplier', '')
+  const [page, setPage] = useKept('bundles.page', 1)
   // Inactive suppliers too: older bundles may come from them.
   const suppliers = useLoad<Supplier[]>(isAdmin ? '/suppliers' : null)
   const supplierOptions = (suppliers.data ?? []).filter((supplier) => origin === '' || supplier.origins.includes(origin as Supplier['origins'][number]))

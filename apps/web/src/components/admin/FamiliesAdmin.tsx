@@ -7,6 +7,7 @@ import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { IconArrow } from '../icons'
 import { Empty, Field, Loading, Notice } from '../ui'
+import { useKept } from '../../lib/viewHistory'
 
 const CODE_PATTERN = /^[A-Z0-9][A-Z0-9._/-]*$/
 
@@ -15,7 +16,7 @@ const CODE_PATTERN = /^[A-Z0-9][A-Z0-9._/-]*$/
 export function FamiliesAdmin() {
   const { request } = useSession()
   const families = useLoad<Family[]>('/catalog/families')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKept('families.search', '')
   const [editing, setEditing] = useState<{ id: string; name: string; version?: string } | null>(null)
   const [confirmToggle, setConfirmToggle] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)

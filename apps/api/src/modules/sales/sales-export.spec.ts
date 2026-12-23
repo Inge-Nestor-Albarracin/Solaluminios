@@ -31,6 +31,7 @@ const order = (patch: Partial<ExportOrder> = {}): ExportOrder => ({
   customerTaxId: '900000001',
   saleType: 'Detal',
   paymentMethod: 'Cartera (crédito)',
+  paymentMethods: 'Efectivo, Nequi',
   paymentTerms: '30 días',
   status: 'Reservada',
   cancelled: false,

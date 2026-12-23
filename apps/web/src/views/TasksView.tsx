@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import type { Page } from '../api/types'
 import { TaskCard } from '../components/TaskCard'
 import { TaskForm } from '../components/TaskForm'
@@ -7,6 +7,7 @@ import { bogotaDay, dayLabel, sameWeekGroup, type Task, type TaskPerson, type Ta
 import { queryString, useLoad } from '../lib/useLoad'
 import { useNow } from '../lib/useNow'
 import { useSession } from '../session/session-context'
+import { useKept } from '../lib/viewHistory'
 
 const PAGE_SIZE = 50
 // Expired tasks move to "incompletas" on the server clock; refresh regularly.
@@ -43,9 +44,9 @@ export function TasksView({
 }) {
   const { user } = useSession()
   const isAdmin = user?.role === 'ADMIN'
-  const [status, setStatus] = useState<TaskStatus>('pending')
-  const [assigneeId, setAssigneeId] = useState('')
-  const [page, setPage] = useState(1)
+  const [status, setStatus] = useKept<TaskStatus>('tasks.status', 'pending')
+  const [assigneeId, setAssigneeId] = useKept('tasks.assignee', '')
+  const [page, setPage] = useKept('tasks.page', 1)
   const now = useNow(15_000)
 
   const tasks = useLoad<Page<Task>>(`/tasks${queryString({ status, assigneeId, page, pageSize: PAGE_SIZE })}`)

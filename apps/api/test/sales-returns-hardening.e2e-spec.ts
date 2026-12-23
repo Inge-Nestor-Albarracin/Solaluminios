@@ -1263,7 +1263,7 @@ describe('Sales returns hardening (e2e)', () => {
       for (const paymentMethod of ['CASH', 'PARTIAL', 'CREDIT']) {
         const res = await convert(empty.id, { paymentMethod, creditAmount: '100' });
         expect(res.status, `${paymentMethod} → ${JSON.stringify(res.body)}`).toBe(400);
-        expect(message(res)).toMatch(/no tiene saldo a favor/);
+        expect(message(res)).toMatch(paymentMethod === 'CREDIT' ? /En cartera/ : /no tiene saldo a favor/);
       }
       for (const q of [quote, empty]) {
         expect(await prisma.salesOrder.count({ where: { quoteId: q.id } })).toBe(0);

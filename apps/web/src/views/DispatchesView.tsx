@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Page } from '../api/types'
 import { Empty, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { DISPATCH_STATUS_LABEL, leavesFrom, type DispatchListItem } from '../lib/commerce'
@@ -6,6 +5,7 @@ import { formatDateTime } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import { useNow } from '../lib/useNow'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 const FILTERS = [
   { id: 'OPEN', label: 'Abiertos' },
@@ -16,8 +16,8 @@ const FILTERS = [
 // Dispatches visible to the user: warehouse staff see those of their
 // location or assigned to them; sales those of their orders; ADMIN all.
 export function DispatchesView({ navigate }: { navigate: Navigate }) {
-  const [status, setStatus] = useState<(typeof FILTERS)[number]['id']>('OPEN')
-  const [page, setPage] = useState(1)
+  const [status, setStatus] = useKept<(typeof FILTERS)[number]['id']>('dispatches.status', 'OPEN')
+  const [page, setPage] = useKept('dispatches.page', 1)
   const list = useLoad<Page<DispatchListItem>>(`/dispatches?status=${status}&page=${page}&pageSize=20`)
   const now = useNow(60_000)
 

@@ -7,14 +7,15 @@ import { describeChip, type DecodedEpc } from '../lib/epc'
 import { useLoad } from '../lib/useLoad'
 import { canOperate, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 // Exact EPC lookup. Reading never creates or changes inventory.
 export function LookupView({ navigate }: { navigate: Navigate }) {
   const { request, user } = useSession()
-  const [epc, setEpc] = useState('')
+  const [epc, setEpc] = useKept('lookup.chip', '')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [notFound, setNotFound] = useState<string | null>(null)
+  const [notFound, setNotFound] = useKept<string | null>('lookup.notFound', null)
   // A serialized chip says what it is even before it is registered.
   const chipRead = useLoad<{ decoded: DecodedEpc | null }>(notFound ? `/inventory/epc/${encodeURIComponent(notFound)}/serial` : null)
   const decoded = chipRead.data?.decoded?.epc === notFound ? chipRead.data.decoded : null

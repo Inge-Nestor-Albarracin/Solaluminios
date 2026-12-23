@@ -9,6 +9,10 @@ export interface Part {
 
 export const newPart = (): Part => ({ medium: 'CASH', amount: '' })
 
+// «Pago total» with a single method: it is the whole amount, nothing to type.
+export const wholeParts = (parts: Part[], due: number, exact: boolean) =>
+  exact && parts.length === 1 ? [{ ...parts[0], amount: (due / 100).toFixed(2).replace('.', ',') }] : parts
+
 export function checkParts(parts: Part[], due: number, exact: boolean, credit = 0) {
   const amounts = parts.map((p) => {
     const text = parseMoney(p.amount)
@@ -17,11 +21,11 @@ export function checkParts(parts: Part[], due: number, exact: boolean, credit = 
   const total = amounts.reduce((sum, n) => sum + n, 0)
   const used = parts.reduce((sum, p, i) => sum + (p.medium === 'CREDIT_BALANCE' ? amounts[i] : 0), 0)
   const remaining = due - total
-  const problem = amounts.includes(0) ? 'escribe un valor mayor que cero en cada medio'
-    : parts.some((p) => p.medium === 'TRANSFER' && !p.transferEntityId) ? 'elige una cuenta por transferencia'
+  const problem = amounts.includes(0) ? 'escribe un valor mayor que cero en cada método'
+    : parts.some((p) => p.medium === 'TRANSFER' && !p.transferEntityId) ? 'elige la cuenta que recibió la transferencia'
     : used > credit ? 'el saldo a favor disponible no alcanza'
     : remaining < 0 ? 'los pagos superan el saldo'
-    : exact && remaining > 0 ? 'completa el total de contado' : null
+    : exact && remaining > 0 ? 'completa el pago total' : null
   return { amounts, total, remaining, problem }
 }
 

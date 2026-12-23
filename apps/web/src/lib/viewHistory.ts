@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useSession } from '../session/session-context'
 import type { View } from '../views/navigation'
 
 // Pages visited, kept in the browser history (user, 22/12/2026): the «Atrás»
@@ -9,6 +10,8 @@ interface Entry {
   userId: string
   depth: number
   view: View
+  // What the person chose on that page (useKept): filters, page, search.
+  kept?: Record<string, unknown>
 }
 
 function entryOf(state: unknown, userId: string): Entry | null {
@@ -32,6 +35,28 @@ function replaces(from: View, to: View) {
   return isForm && CREATES[from.name] === to.name && 'id' in to && !!to.id
 }
 
+// Like useState, but the value stays with the page in the browser history:
+// going back to it (or reloading) finds the filters and the search as they
+// were (user, 23/12/2026). A page opened again from the menu starts clean.
+export function useKept<T>(name: string, initial: T | (() => T)) {
+  const userId = useSession().user?.id ?? ''
+  const [value, setValue] = useState<T>(() => {
+    const kept = entryOf(window.history.state, userId)?.kept
+    if (kept && name in kept) return kept[name] as T
+    return typeof initial === 'function' ? (initial as () => T)() : initial
+  })
+  useEffect(() => {
+    const entry = entryOf(window.history.state, userId)
+    if (!entry || (entry.kept && name in entry.kept && entry.kept[name] === value)) return
+    try {
+      window.history.replaceState({ ...entry, kept: { ...entry.kept, [name]: value } }, '')
+    } catch {
+      // The browser limits how often it can be written: only this copy is lost.
+    }
+  }, [name, value, userId])
+  return [value, setValue] as const
+}
+
 export function useViewHistory(userId: string, view: View, show: (view: View) => void) {
   const [depth, setDepth] = useState(() => entryOf(window.history.state, userId)?.depth ?? 0)
   const current = useRef({ view, depth })
@@ -39,8 +64,9 @@ export function useViewHistory(userId: string, view: View, show: (view: View) =>
   const leaving = useRef(false)
 
   const store = useCallback(
-    (next: View, nextDepth: number, how: 'push' | 'replace') => {
-      const entry: Entry = { app: 'solaluminios', userId, depth: nextDepth, view: next }
+    (next: View, nextDepth: number, how: 'push' | 'replace', keep = false) => {
+      const kept = keep ? entryOf(window.history.state, userId)?.kept : undefined
+      const entry: Entry = { app: 'solaluminios', userId, depth: nextDepth, view: next, ...(kept ? { kept } : {}) }
       if (how === 'push') window.history.pushState(entry, '')
       else window.history.replaceState(entry, '')
       current.current = { view: next, depth: nextDepth }
@@ -51,7 +77,10 @@ export function useViewHistory(userId: string, view: View, show: (view: View) =>
 
   // The page on screen at start-up (Inicio, a shortcut or, after a reload,
   // the last section) takes the place of the current entry.
-  useEffect(() => store(current.current.view, current.current.depth, 'replace'), [store])
+  useEffect(() => {
+    const { view: first, depth: at } = current.current
+    store(first, at, 'replace', entryOf(window.history.state, userId)?.view.name === first.name)
+  }, [store, userId])
 
   const onPop = useEffectEvent((state: unknown) => {
     leaving.current = false
@@ -76,7 +105,9 @@ export function useViewHistory(userId: string, view: View, show: (view: View) =>
     leaving.current = false
     const { view: from, depth: at } = current.current
     const same = JSON.stringify(from) === JSON.stringify(next)
-    if (same || replaces(from, next)) store(next, at, 'replace')
+    // The same page again: these two start over (App remounts them).
+    if (same) store(next, at, 'replace', next.name !== 'bundles' && next.name !== 'register')
+    else if (replaces(from, next)) store(next, at, 'replace')
     else store(next, at + 1, 'push')
     show(next)
   }

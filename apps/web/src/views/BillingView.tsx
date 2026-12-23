@@ -1,10 +1,10 @@
-import { useState } from 'react'
 import type { Page } from '../api/types'
 import { Empty, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { ORDER_STATUS_LABEL, formatMoney, paymentLabel, type OrderStatus, type PaymentMethod } from '../lib/commerce'
 import { formatDateTime } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 interface BillingRow {
   id: string
@@ -28,8 +28,8 @@ type Tab = keyof typeof TABS
 // made in another software; here the PDF is downloaded and its number is
 // recorded (from the order).
 export function BillingView({ navigate }: { navigate: Navigate }) {
-  const [tab, setTab] = useState<Tab>('PENDING')
-  const [page, setPage] = useState(1)
+  const [tab, setTab] = useKept<Tab>('billing.tab', 'PENDING')
+  const [page, setPage] = useKept('billing.page', 1)
   const orders = useLoad<Page<BillingRow>>(`/sales-orders?billing=${tab}&page=${page}&pageSize=20`)
 
   return (

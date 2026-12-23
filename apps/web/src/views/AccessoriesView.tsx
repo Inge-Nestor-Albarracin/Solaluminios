@@ -6,13 +6,14 @@ import { ORIGIN_LABEL, basketLabel, units, type Basket } from '../lib/accessorie
 import { useLoad } from '../lib/useLoad'
 import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 // Baskets of the accessories warehouse: one chip per fixed basket, one basket
 // per accessory and colour. Reading a chip here never changes anything.
 export function AccessoriesView({ navigate }: { navigate: Navigate }) {
   const { request, user } = useSession()
-  const [text, setText] = useState('')
-  const [query, setQuery] = useState('')
+  const [text, setText] = useKept('baskets.text', '')
+  const [query, setQuery] = useKept('baskets.query', '')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notFound, setNotFound] = useState<string | null>(null)

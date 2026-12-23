@@ -109,6 +109,19 @@ describe('Preparar una solicitud', () => {
     expect(screen.queryByRole('button', { name: 'Revisar y confirmar salida' })).toBeNull()
   })
 
+  it('otro paquete de la misma referencia y color reemplaza al sugerido', async () => {
+    const after = materialRequest([line([bundle(7, true), bundle(2)])])
+    const { user } = await opened(materialRequest([line([bundle(1), bundle(2)])]), {
+      'POST /material-requests/mr-1/picks': { message: 'Coincide. Reemplaza a CHIP1, que queda libre.', request: after },
+    })
+    expect(card().getAllByText(/Paquete sugerido: 50 perfiles/)).toHaveLength(2)
+    expect(card().getByText('Puedes leer otro paquete cerrado de S100 · Blanco que esté libre.')).toBeTruthy()
+    await user.type(card().getByLabelText(/^Leer chip/), 'chip7{Enter}')
+    expect(await card().findByText(/Reemplaza a CHIP1/)).toBeTruthy()
+    expect(status()).toContain('FALTAN 1 PAQUETE')
+    expect(card().queryByText('CHIP1')).toBeNull()
+  })
+
   it('lee un paquete asignado; otro chip solo da alerta', async () => {
     const after = materialRequest([line([bundle(1, true), bundle(2)])])
     const { api, user } = await opened(materialRequest([line([bundle(1), bundle(2)])]), {

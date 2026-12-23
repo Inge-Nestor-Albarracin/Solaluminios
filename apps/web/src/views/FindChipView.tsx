@@ -18,6 +18,7 @@ import { useChafonReader } from '../lib/useChafonReader'
 import { useUnsavedWork } from '../pwa/workGuard'
 import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 const EPC_PATTERN = /^[A-Z0-9]{1,128}$/
 // Screen refresh while searching (the signal and the bar).
@@ -40,7 +41,7 @@ type Target =
 export function FindChipView({ navigate, initialEpc }: { navigate: Navigate; initialEpc?: string }) {
   const { request } = useSession()
   const start = initialEpc ? normalize(initialEpc) : ''
-  const [draft, setDraft] = useState(start)
+  const [draft, setDraft] = useKept('find.chip', start)
   const [epc, setEpc] = useState(EPC_PATTERN.test(start) ? start : '')
   const [draftError, setDraftError] = useState<string | null>(null)
   // Answer of the lookup, kept with the chip it belongs to.

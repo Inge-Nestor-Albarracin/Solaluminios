@@ -276,12 +276,16 @@ export interface DispatchSummary {
 
 export type PaymentMethod = 'CASH' | 'TRANSFER' | 'CASH_TRANSFER' | 'MIXED' | 'PARTIAL' | 'CREDIT'
 
-// Insertion order is the order of the selectors.
+// How the payment is agreed (user, 23/12/2026): «Pago total», «Abono» or
+// «Cartera»; with what it is paid are the methods of its payments. The older
+// kinds of contado are all «Pago total»; new ones are saved as MIXED.
+export const PAYMENT_FORMS: PaymentMethod[] = ['MIXED', 'PARTIAL', 'CREDIT']
+export const paymentForm = (method: PaymentMethod | null | undefined): PaymentMethod | '' => (!method ? '' : CONTADO_METHODS.includes(method) ? 'MIXED' : method)
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
-  CASH: 'Contado – efectivo',
-  TRANSFER: 'Contado – transferencia',
-  MIXED: 'Contado – mixto / Redeban',
-  CASH_TRANSFER: 'Contado – efectivo y transferencia',
+  CASH: 'Pago total',
+  TRANSFER: 'Pago total',
+  MIXED: 'Pago total',
+  CASH_TRANSFER: 'Pago total',
   PARTIAL: 'Abono',
   CREDIT: 'Cartera (crédito)',
 }
@@ -292,9 +296,9 @@ export const CONTADO_METHODS: PaymentMethod[] = ['CASH', 'TRANSFER', 'CASH_TRANS
 // Example for the free terms field, by method.
 export const PAYMENT_TERMS_HINT: Record<PaymentMethod, string> = {
   CASH: 'Opcional.',
-  TRANSFER: 'Opcional, p. ej. la cuenta o el plazo de la transferencia.',
-  MIXED: 'Opcional. Distribuye el total entre efectivo, transferencias y Redeban al convertir.',
-  CASH_TRANSFER: 'Opcional. El reparto entre efectivo y transferencia se escribe al convertir en orden.',
+  TRANSFER: 'Opcional.',
+  MIXED: 'Opcional.',
+  CASH_TRANSFER: 'Opcional.',
   PARTIAL: 'P. ej. «anticipo del 50 %, saldo contra entrega». Cada abono se registra en la orden.',
   CREDIT: 'P. ej. «30 días». Los pagos se registran en la orden como abonos.',
 }
@@ -312,7 +316,6 @@ export interface TransferEntity {
   id: string
   name: string
 }
-export const ENTITY_QUESTION = '¿Dónde se recibió la transferencia?'
 export const ENTITY_PLACEHOLDER = 'Selecciona una entidad'
 // A transfer recorded before the entity was asked: never assumed.
 export const ENTITY_UNKNOWN = 'Sin especificar'
@@ -349,7 +352,11 @@ export interface PaymentSummary {
   complete: boolean
 }
 
-// «Contado – efectivo · condiciones»; documents saved before have none.
+// «Pago total · condiciones»; documents saved before have none.
+// «Efectivo, Nequi»: with what an order was paid, each method once.
+export const methodsText = (payments: Pick<OrderPayment, 'medium' | 'transferEntity'>[]) =>
+  [...new Set(payments.map((p) => (p.medium === 'TRANSFER' ? p.transferEntity?.name ?? PAYMENT_MEDIUM_LABEL.TRANSFER : PAYMENT_MEDIUM_LABEL[p.medium])))].join(', ')
+
 export function paymentLabel(document: { paymentMethod: PaymentMethod | null; paymentTerms: string | null }) {
   if (!document.paymentMethod) return 'Sin forma de pago registrada'
   return `${PAYMENT_METHOD_LABEL[document.paymentMethod]}${document.paymentTerms ? ` · ${document.paymentTerms}` : ''}`

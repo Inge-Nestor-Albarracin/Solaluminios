@@ -204,7 +204,7 @@ export class SaveQuoteDto {
   // in a quote (it may be just an inquiry); required when it becomes an
   // order (ConvertQuoteDto).
   @IsOptional()
-  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: contado en efectivo, contado por transferencia, contado mixto o Redeban, abono o cartera (crédito)' })
+  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: pago total, abono o cartera (crédito)' })
   paymentMethod?: PaymentMethod;
 
   // Details agreed with the customer, e.g. advance amount or credit days.
@@ -383,7 +383,7 @@ export class ConvertQuoteDto {
   // Chosen when the customer confirms the purchase. Omitted: the one saved in
   // the quote; a quote without one cannot become an order.
   @IsOptional()
-  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: contado en efectivo, contado por transferencia, contado mixto o Redeban, abono o cartera (crédito)' })
+  @IsEnum(PaymentMethod, { message: 'Indica la forma de pago: pago total, abono o cartera (crédito)' })
   paymentMethod?: PaymentMethod;
 
   // Omitted: the terms saved in the quote; empty clears them.

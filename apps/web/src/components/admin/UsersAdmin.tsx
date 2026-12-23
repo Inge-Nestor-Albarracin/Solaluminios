@@ -21,6 +21,7 @@ import { useUnsavedWork } from '../../pwa/workGuard'
 import { hasCostAccess, roleLabel, useSession } from '../../session/session-context'
 import { IconArrow } from '../icons'
 import { Empty, Field, Loading, Notice } from '../ui'
+import { useKept } from '../../lib/viewHistory'
 
 type Pending =
   | { id: string; kind: 'role'; role: RoleChoice }
@@ -50,7 +51,7 @@ export function UsersAdmin() {
   const users = useLoad<AdminUser[]>('/users')
   // Dispatches are assigned to warehouse staff of the dispatch location.
   const locations = useLoad<{ id: string; name: string; branch: { name: string } }[]>('/locations/inventory-locations')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKept('users.search', '')
   const [pending, setPending] = useState<Pending | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [eventsKey, setEventsKey] = useState(0)

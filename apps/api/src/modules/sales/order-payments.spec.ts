@@ -1,6 +1,17 @@
 import { BadRequestException } from '@nestjs/common';
 import { dec } from '../../shared/money.js';
-import { contadoSplit, parsePaymentDay } from './order-payments.js';
+import { contadoSplit, methodsText, parsePaymentDay } from './order-payments.js';
+
+describe('methodsText', () => {
+  it('says each method once, the account of a transfer by its name', () => {
+    const nequi = { medium: 'TRANSFER' as const, transferEntity: { name: 'Nequi' } };
+    expect(methodsText([{ medium: 'CASH' }, nequi, nequi, { medium: 'REDEBAN' }], 'MIXED')).toBe('Efectivo, Nequi, Redeban');
+    expect(methodsText([{ medium: 'TRANSFER', transferEntity: null }], 'PARTIAL')).toBe('Transferencia');
+    expect(methodsText([], 'CREDIT')).toBe('');
+    // Sold before the payments were recorded.
+    expect(methodsText([], 'CASH_TRANSFER')).toBe('Efectivo, Transferencia');
+  });
+});
 
 describe('contadoSplit', () => {
   const total = dec('100000.50');
@@ -18,7 +29,10 @@ describe('contadoSplit', () => {
     ]);
     expect(() => contadoSplit('MIXED', total, { creditAmount: '9999.99', paymentParts })).toThrow(/Faltan/);
     expect(() => contadoSplit('PARTIAL', total, { creditAmount: '10000.01', paymentParts })).toThrow(/superan/);
-    expect(() => contadoSplit('CREDIT', total, { paymentParts: [{ ...paymentParts[0], transferEntityId: 'NEQUI' }] })).toThrow(/transferencia/);
+    expect(() => contadoSplit('PARTIAL', total, { paymentParts: [{ ...paymentParts[0], transferEntityId: 'NEQUI' }] })).toThrow(/transferencia/);
+    // Cartera owes everything: no payment at the sale.
+    expect(() => contadoSplit('CREDIT', total, { paymentParts })).toThrow(/En cartera/);
+    expect(() => contadoSplit('CREDIT', total, { creditAmount: '1' })).toThrow(/En cartera/);
     expect(() => contadoSplit('MIXED', total, { cashAmount: '10000', paymentParts })).toThrow(/formatos/);
   });
 

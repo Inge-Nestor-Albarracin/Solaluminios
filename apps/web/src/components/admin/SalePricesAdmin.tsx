@@ -10,6 +10,7 @@ import { SearchPicker } from '../SearchPicker'
 import { CatalogSelectors } from '../CatalogSelectors'
 import { Field, FilterPanel, Notice } from '../ui'
 import type { PurchaseDetail } from './PurchasesAdmin'
+import { useKept } from '../../lib/viewHistory'
 
 interface PurchaseRow {
   id: string
@@ -59,7 +60,7 @@ export function SalePricesAdmin({ initialPurchaseId }: { initialPurchaseId?: str
   const { request } = useSession()
   const mutation = useMutation()
   const purchases = useLoad<PurchaseRow[]>('/purchases')
-  const [catalog, setCatalog] = useState<CatalogValue>(EMPTY_CATALOG)
+  const [catalog, setCatalog] = useKept<CatalogValue>('prices.catalog', EMPTY_CATALOG)
   const prices = useLoad<SalePrice[]>(`/sale-prices${queryString({ familyId: catalog.familyId, referenceId: catalog.referenceId, finishId: catalog.finishId })}`)
   const filters = Object.values(catalog).filter(Boolean).length
   const [purchaseId, setPurchaseId] = useState(initialPurchaseId ?? '')

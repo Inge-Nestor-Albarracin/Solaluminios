@@ -39,9 +39,10 @@ import type {
 //   whose turn it is (round robin among the active WAREHOUSE users of that
 //   warehouse, changeable by Sales) gets a task and a notice.
 // - Preparing, like a dispatch: one card per line with its assigned bundles;
-//   the worker reads their chips. A chip that is not one of them is refused
-//   with a warning and changes nothing. Prepared may exceed asked (whole
-//   bundles).
+//   the worker reads their chips. They are a suggestion (user, 23/12/2026):
+//   another closed bundle of the same material, free, takes the place of the
+//   assigned ones it covers. Anything else is refused with a warning and
+//   changes nothing. Prepared may exceed asked (whole bundles).
 // - Shipping (physical exit, idempotent with its key), once every assigned
 //   bundle was read: each one is transferred to the store as it is (a closed
 //   bundle stays closed); its reservation is consumed. The stock is available
@@ -568,9 +569,7 @@ export class MaterialRequestsService {
         include: { materialRequestLine: { select: { id: true, lineNo: true } } },
       });
       const line = reservation?.materialRequestLine;
-      if (!reservation || !line) {
-        throw new ConflictException(`El paquete leído (${found.epc}) no coincide con los paquetes de la lista. Busca uno de los paquetes asignados.`);
-      }
+      if (!reservation || !line) return this.takeOther(tx, request, found.id, dto.lineId ?? null, user);
       if (dto.lineId && line.id !== dto.lineId) {
         throw new ConflictException(`El paquete leído (${found.epc}) no coincide con los paquetes de este renglón: es del renglón ${line.lineNo}.`);
       }
@@ -624,6 +623,108 @@ export class MaterialRequestsService {
       return `Coincide: paquete ${bundle.epc} con ${bundle.quantity} perfiles, renglón ${line.lineNo}.${left > 0 ? ` Faltan ${left} ${left === 1 ? 'paquete' : 'paquetes'} por leer en este renglón.` : ' Renglón completo.'}`;
     });
     return { message, request: await this.get(id, user) };
+  }
+
+  // Reads a bundle that was not assigned: it serves if it is closed, free and
+  // of the material of a line that still needs profiles. It is reserved whole
+  // for the line and the assigned bundles it makes unnecessary are released,
+  // in the same transaction.
+  private async takeOther(tx: Tx, request: MaterialRequest, bundleId: string, lineId: string | null, user: SafeUser) {
+    const lines = await tx.materialRequestLine.findMany({
+      where: { requestId: request.id, removedAt: null, ...(lineId ? { id: lineId } : {}) },
+      orderBy: { lineNo: 'asc' },
+      include: {
+        picks: { select: { bundleId: true, quantity: true } },
+        reservations: { where: { status: 'ACTIVE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, bundleId: true, quantity: true, bundle: { select: { epc: true, rackId: true } } } },
+      },
+    });
+    const bundle = await tx.bundle.findUniqueOrThrow({
+      where: { id: bundleId },
+      include: { reference: true, finish: true, inventoryLocation: true, lot: { include: { supplier: true } } },
+    });
+    if (bundle.openedAt || bundle.chipless || bundle.basket) {
+      throw new ConflictException(`El paquete ${bundle.epc} no está cerrado: en una solicitud solo van paquetes completos y cerrados.`);
+    }
+    const source = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: request.sourceLocationId } });
+    const need = (line: (typeof lines)[number]) => line.quantity - line.picks.reduce((sum, pick) => sum + pick.quantity, 0);
+    const match = matchBundle(
+      {
+        id: bundle.id,
+        epc: bundle.epc,
+        referenceId: bundle.referenceId,
+        finishId: bundle.finishId,
+        referenceCode: bundle.reference.code,
+        finishLabel: bundle.finish.description ?? bundle.finish.code,
+        quantity: bundle.quantity,
+        inventoryLocationId: bundle.inventoryLocationId,
+        locationLabel: bundle.inventoryLocation.name,
+        origin: bundle.lot?.origin ?? null,
+        supplierId: bundle.lot?.supplierId ?? null,
+        supplierName: bundle.lot?.supplier?.name ?? null,
+      },
+      lines.map((line) => ({
+        dispatchLineId: line.id,
+        lineNo: line.lineNo,
+        referenceId: line.referenceId,
+        finishId: line.finishId,
+        referenceCode: line.referenceCode,
+        finishLabel: line.finishDescription ?? line.finishCode,
+        origin: line.origin,
+        supplierId: line.supplierId,
+        supplierName: line.supplierName,
+        pending: need(line),
+      })),
+      [source.id],
+      source.name,
+    );
+    if (!match.ok) {
+      throw new ConflictException(
+        match.kind === 'OTHER'
+          ? `Ya están leídas las tiras pedidas de ese material: el paquete ${bundle.epc} no se agrega.`
+          : match.message.replace('Este despacho', 'Esta solicitud').replace('este despacho', 'esta solicitud'),
+      );
+    }
+    // Free means whole: it travels complete, so nothing of it may be held.
+    const held = await tx.stockReservation.findFirst({
+      where: { bundleId, status: 'ACTIVE' },
+      select: { salesOrderLine: { select: { salesOrder: { select: { number: true } } } }, materialRequestLine: { select: { request: { select: { number: true } } } } },
+    });
+    if (held) {
+      const holder = held.materialRequestLine ? `la solicitud ${held.materialRequestLine.request.number}` : `la orden ${held.salesOrderLine?.salesOrder.number ?? 'de otra venta'}`;
+      throw new ConflictException(`El paquete ${bundle.epc} está reservado para ${holder}: busca otro del mismo material.`);
+    }
+    const line = lines.find((item) => item.id === match.line.dispatchLineId)!;
+    // What the line still lacks after this bundle, from the assigned ones not
+    // read yet; the rest of them is released.
+    const missing = Math.max(0, need(line) - bundle.quantity);
+    const unread = line.reservations.filter((row) => !line.picks.some((pick) => pick.bundleId === row.bundleId));
+    const keep = new Set(
+      missing > 0
+        ? chooseBundles(
+            unread.map((row) => ({ id: row.bundleId, free: row.quantity, locationId: row.bundle.rackId ?? source.id, tier: 1 as const })),
+            Math.min(missing, unread.reduce((sum, row) => sum + row.quantity, 0)),
+          ).map((row) => row.bundleId)
+        : [],
+    );
+    const released = unread.filter((row) => !keep.has(row.bundleId));
+    if (released.length > 0) {
+      await tx.stockReservation.updateMany({ where: { id: { in: released.map((row) => row.id) } }, data: { status: 'RELEASED', closedAt: new Date() } });
+    }
+    await tx.stockReservation.create({ data: { bundleId, materialRequestLineId: line.id, quantity: bundle.quantity, createdById: user.id } });
+    await tx.materialRequestPick.create({ data: { requestId: request.id, requestLineId: line.id, bundleId, quantity: bundle.quantity, createdById: user.id } });
+    if (request.status === 'SENT') await tx.materialRequest.update({ where: { id: request.id }, data: { status: 'PREPARING' } });
+    await audit(tx, {
+      entity: 'MaterialRequest', entityId: request.id, action: 'BUNDLE_REPLACED', userId: user.id,
+      data: { lineId: line.id, lineNo: line.lineNo, taken: bundle.epc, quantity: bundle.quantity, released: released.map((row) => row.bundle.epc) },
+    });
+    const left = keep.size;
+    const over = line.picks.reduce((sum, pick) => sum + pick.quantity, 0) + bundle.quantity - line.quantity;
+    return (
+      `Coincide: paquete ${bundle.epc} con ${bundle.quantity} perfiles, renglón ${line.lineNo}.` +
+      (released.length > 0 ? ` Reemplaza a ${released.map((row) => row.bundle.epc).join(', ')}, que ${released.length === 1 ? 'queda libre' : 'quedan libres'}.` : '') +
+      (left > 0 ? ` Faltan ${left} ${left === 1 ? 'paquete' : 'paquetes'} por leer en este renglón.` : ' Renglón completo.') +
+      (over > 0 ? ` Van ${over} perfiles más de los pedidos.` : '')
+    );
   }
 
   // Who reviews the lines taken out (setting); without an active one, the

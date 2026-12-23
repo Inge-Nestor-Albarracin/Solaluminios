@@ -14,7 +14,8 @@ function placeOf(aisle: number | null, rack: number | null) {
 
 // One line of a material request, like a dispatch card (user, 18/12/2026):
 // its assigned whole bundles in the order Referencia · Color · Pasillo · Burro,
-// and its own chip field. A chip that is not one of them only warns.
+// and its own chip field. They are a suggestion: another free closed bundle of
+// the same material serves; anything else only warns.
 export function RequestLineCard({
   line,
   preparing,
@@ -139,7 +140,7 @@ export function RequestLineCard({
                 {placeOf(bundle.aisle, bundle.rack) ? ` · ${placeOf(bundle.aisle, bundle.rack)}` : ''}
               </strong>
               <small>
-                Paquete completo de {plural(bundle.quantity, 'perfil', 'perfiles')} · Chip <span className="mono">{bundle.epc}</span>
+                {bundle.read ? 'Paquete completo' : 'Paquete sugerido'}: {plural(bundle.quantity, 'perfil', 'perfiles')} · Chip <span className="mono">{bundle.epc}</span>
                 {bundle.read ? ' · leído' : ''}
               </small>
             </div>
@@ -151,6 +152,10 @@ export function RequestLineCard({
           </li>
         ))}
       </ol>
+
+      {preparing && read < total ? (
+        <p className="field-hint">Puedes leer otro paquete cerrado de {line.referenceCode} · {colour} que esté libre.</p>
+      ) : null}
 
       {line.removed.length > 0 ? (
         <ul className="request-removed">

@@ -39,8 +39,8 @@ function beep() {
 
 // Bluetooth reader for preparing a material request (user, 19/12/2026), like
 // the dispatch: connect, read range (RF power) and start/stop. Each chip read
-// is checked by the API against the bundles assigned to the request: one of
-// them is marked read in its card; any other only warns.
+// is checked by the API: a bundle of the material asked is marked read in its
+// card (the assigned ones are a suggestion); any other only warns.
 export function RequestReaderPanel({
   requestId,
   readEpcs,

@@ -275,7 +275,7 @@ describe('Mano de obra', () => {
 })
 
 describe('Convertir en orden de venta', () => {
-  const convertRoutes = { ...routes, 'GET /quotes/q-1': quote(), 'GET /customers/cus-1/credit': { available: '0' } }
+  const convertRoutes = { ...routes, 'GET /transfer-entities': [], 'GET /quotes/q-1': quote(), 'GET /customers/cus-1/credit': { available: '0' } }
   const openDialog = async (extra: Record<string, unknown> = {}) => {
     const api = fakeApi({ ...convertRoutes, ...extra })
     const navigate = vi.fn()
@@ -288,13 +288,14 @@ describe('Convertir en orden de venta', () => {
   it('exige la forma de pago; si se pierde la respuesta reintenta con la misma clave', async () => {
     const { api, navigate, user, dialog, convert } = await openDialog({ 'POST /quotes/q-1/convert': inOrder(LOST, { id: 'ov-1' }) })
     expect(convert()).toHaveProperty('disabled', true)
-    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'CASH')
+    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'MIXED')
     await user.click(convert())
     expect(await screen.findByText(/No se pudo conectar con el servidor/)).toBeTruthy()
     await user.click(convert())
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'order', id: 'ov-1' }))
     const [first, second] = api.sent('POST /quotes/q-1/convert')
-    expect(first).toMatchObject({ paymentMethod: 'CASH' })
+    // One method: the whole amount goes with it, nothing to type.
+    expect(first).toMatchObject({ paymentMethod: 'MIXED', paymentParts: [{ medium: 'CASH', amount: '23800.00' }] })
     expect(first.operationKey).toBeTruthy()
     expect(second.operationKey).toBe(first.operationKey)
   })
@@ -303,7 +304,7 @@ describe('Convertir en orden de venta', () => {
     const { api, navigate, user, dialog, convert } = await openDialog({
       'POST /quotes/q-1/convert': inOrder(new Refusal(409, 'El precio cambió.'), { id: 'ov-1' }),
     })
-    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'CASH')
+    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'MIXED')
     await user.click(convert())
     expect(await screen.findByText('El precio cambió.')).toBeTruthy()
     await user.click(convert())
@@ -312,18 +313,51 @@ describe('Convertir en orden de venta', () => {
     expect(second.operationKey).not.toBe(first.operationKey)
   })
 
-  it('una transferencia exige decir dónde se recibió', async () => {
+  it('una forma de pago puede llevar varios métodos, que deben sumar el total', async () => {
     const { api, navigate, user, dialog, convert } = await openDialog({
       'GET /transfer-entities': [{ id: 'ent-1', name: 'Banco de prueba' }],
       'POST /quotes/q-1/convert': { id: 'ov-1' },
     })
-    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'TRANSFER')
-    expect(convert()).toHaveProperty('disabled', true)
+    // Only the three ways; the accounts are methods, by their name.
+    const form = dialog.getByLabelText<HTMLSelectElement>(/^Forma de pago/)
+    expect([...form.options].map((o) => o.text)).toEqual(['Elige…', 'Pago total', 'Abono', 'Cartera (crédito)'])
+    await user.selectOptions(form, 'MIXED')
     await dialog.findByRole('option', { name: 'Banco de prueba' })
-    await user.selectOptions(dialog.getByLabelText(/^¿Dónde se recibió/), 'ent-1')
+    await user.selectOptions(dialog.getByLabelText(/^Método de pago/), 'Banco de prueba')
+    expect(convert()).toHaveProperty('disabled', false)
+    await user.click(dialog.getByRole('button', { name: '+ Agregar otro método de pago' }))
+    expect(convert()).toHaveProperty('disabled', true)
+    const [first, second] = dialog.getAllByLabelText(/^Valor recibido/)
+    await user.type(first, '20.000')
+    await user.type(second, '1.000')
+    expect(dialog.getByText(/completa el pago total/)).toBeTruthy()
+    await user.clear(second)
+    await user.type(second, '3.800')
     await user.click(convert())
     await waitFor(() => expect(navigate).toHaveBeenCalled())
-    expect(api.sent('POST /quotes/q-1/convert')[0]).toMatchObject({ paymentMethod: 'TRANSFER', transferEntityId: 'ent-1' })
+    expect(api.sent('POST /quotes/q-1/convert')[0]).toMatchObject({
+      paymentMethod: 'MIXED',
+      paymentParts: [{ medium: 'TRANSFER', transferEntityId: 'ent-1', amount: '20000' }, { medium: 'CASH', amount: '3800' }],
+    })
+  })
+
+  it('el abono de hoy es opcional; cartera no pide método ni usa saldo a favor', async () => {
+    const { api, navigate, user, dialog, convert } = await openDialog({ 'GET /customers/cus-1/credit': { available: '5000' }, 'POST /quotes/q-1/convert': { id: 'ov-1' } })
+    const form = dialog.getByLabelText(/^Forma de pago/)
+    await user.selectOptions(form, 'PARTIAL')
+    expect(convert()).toHaveProperty('disabled', false)
+    await user.click(dialog.getByRole('button', { name: '+ Registrar abono de hoy' }))
+    expect(convert()).toHaveProperty('disabled', true)
+    expect(await dialog.findByLabelText(/^Usar saldo a favor/)).toBeTruthy()
+    await user.selectOptions(form, 'CREDIT')
+    expect(dialog.queryByLabelText(/^Método de pago/)).toBeNull()
+    expect(dialog.queryByLabelText(/^Usar saldo a favor/)).toBeNull()
+    expect(dialog.getByText(/Queda debiendo el total/)).toBeTruthy()
+    await user.click(convert())
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    const [sent] = api.sent('POST /quotes/q-1/convert')
+    expect(sent).toMatchObject({ paymentMethod: 'CREDIT' })
+    expect(sent).not.toHaveProperty('paymentParts')
   })
 
   it('con cambios sin guardar no se convierte', async () => {

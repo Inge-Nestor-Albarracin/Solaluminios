@@ -9,12 +9,13 @@ import { originLabel } from './origin-label.js';
 import { renderSalesExport } from './sales-export.js';
 import { REASON_LABEL, SETTLEMENT_LABEL } from '../returns/returns.js';
 import { orderFilters } from './order-filters.js';
+import { methodsText } from './order-payments.js';
 import { PAYMENT_METHOD_LABEL, authorSelect, ORDER_STATUS } from './sales-shared.js';
 
 // Excel export of orders: above this, the admin narrows the dates.
 export const MAX_EXPORT_ORDERS = 10_000;
 
-const EXPORT_PAYMENT_FILTER = { PAID: 'Pagadas', PENDING: 'Pago pendiente', NONE: 'De contado' } as const;
+const EXPORT_PAYMENT_FILTER = { PAID: 'Pagadas', PENDING: 'Pago pendiente', NONE: 'Pago total' } as const;
 
 // Day in Bogotá (UTC-05:00, no daylight saving time) as AAAA-MM-DD.
 const bogotaDay = (date: Date) => new Date(date.getTime() - 5 * 3_600_000).toISOString().slice(0, 10);
@@ -113,6 +114,7 @@ export class OrdersReportService {
           createdBy: authorSelect,
           convertedBy: authorSelect,
           quote: { select: { number: true } },
+          payments: { orderBy: [{ paidOn: 'asc' }, { createdAt: 'asc' }], select: { medium: true, transferEntity: { select: { name: true } } } },
           lines: { orderBy: { lineNo: 'asc' } },
           returns: {
             where: { status: 'RECEIVED' },
@@ -148,10 +150,11 @@ export class OrdersReportService {
         customerTaxId: order.customer.taxId,
         saleType: SALE_TYPE_NAME[order.saleType],
         paymentMethod: order.paymentMethod ? PAYMENT_METHOD_LABEL[order.paymentMethod] : null,
+        paymentMethods: methodsText(order.payments, order.paymentMethod),
         paymentTerms: order.paymentTerms,
         status: ORDER_STATUS[order.status],
         cancelled: order.status === 'CANCELLED',
-        paymentStatus: order.paymentStatus === 'PAID' ? 'Pagada' : order.paymentStatus === 'PENDING' ? 'Pago pendiente' : 'De contado',
+        paymentStatus: order.paymentStatus === 'PAID' ? 'Pagada' : order.paymentStatus === 'PENDING' ? 'Pago pendiente' : 'Pago total',
         quoteNumber: order.quote?.number ?? null,
         subtotal: order.subtotal,
         discountTotal: order.discountTotal,

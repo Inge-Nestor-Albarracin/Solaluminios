@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { EpcCodesAdmin } from '../components/admin/EpcCodesAdmin'
 import { FamiliesAdmin } from '../components/admin/FamiliesAdmin'
 import { ChiplessAccessoriesAdmin } from '../components/admin/ChiplessAccessoriesAdmin'
@@ -13,6 +13,7 @@ import { UntrackedLooseAdmin } from '../components/admin/UntrackedLooseAdmin'
 import { UsersAdmin } from '../components/admin/UsersAdmin'
 import { PageHeader } from '../components/ui'
 import { hasCostAccess, useSession } from '../session/session-context'
+import { useKept } from '../lib/viewHistory'
 
 type Section = 'families' | 'references' | 'suppliers' | 'lots' | 'purchases' | 'pricing' | 'chipless' | 'chiplessAccessories' | 'untrackedLoose' | 'chips' | 'readers' | 'users'
 
@@ -44,7 +45,7 @@ export function AdminView({ initialSection, purchaseId }: { initialSection?: 'pr
   const { user } = useSession()
   const costs = hasCostAccess(user)
   const sections = SECTIONS.filter((item) => costs || !COST_SECTIONS.includes(item.id))
-  const [chosen, setSection] = useState<Section>(initialSection ?? 'families')
+  const [chosen, setSection] = useKept<Section>('admin.section', initialSection ?? 'families')
   const section = costs || !COST_SECTIONS.includes(chosen) ? chosen : 'families'
   // Phones show the tabs in one swipeable line: keep the open one in sight.
   const tabs = useRef<HTMLDivElement>(null)

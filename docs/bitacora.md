@@ -84,7 +84,10 @@ estado, funcionamiento, servidor e historia.
   S369 y S351 solo enteros. La pieza «de tira» descuenta el perfil completo.
 - **Retal** no reserva ni descuenta inventario.
 - Los costos solo los ve el administrador con acceso a costos.
-- La forma de pago es opcional al cotizar y obligatoria al convertir en orden.
+- **Forma de pago:** Pago total, Abono o Cartera; opcional al cotizar y obligatoria
+  al convertir en orden. **Método de pago:** efectivo, cada cuenta (Nequi,
+  Bancolombia…) o Redeban; una forma puede llevar varios. En Pago total suman el
+  total; en Abono el primero es opcional; en Cartera no se registra nada al vender.
 - Una orden no se cancela mientras el cliente tenga material despachado.
 
 ### Orden en que se toma el material
@@ -113,8 +116,10 @@ completa lugar por lugar, los más grandes primero.
 
 - Al crearla se asignan y **reservan paquetes cerrados completos**. Sin
   suficientes, no se crea.
-- Solo se leen los paquetes asignados. Otro chip solo da alerta.
-- La salida exige leerlos todos. Llegan como estaban.
+- Los paquetes asignados son una **sugerencia**: sirve cualquier paquete cerrado y
+  libre de la misma referencia y color, y reemplaza a los asignados que cubra. Lo
+  reservado para otra orden o solicitud, lo abierto u otro material solo da alerta.
+- La salida exige leer todos los renglones. Llegan como estaban.
 - Un renglón se quita solo si no hay paquetes cerrados de ese material; avisa al
   revisor. Sin renglones, la solicitud se cancela.
 
@@ -522,9 +527,11 @@ Inventario sin chip.
 
 ### Pagos
 
-- **Contado** se registra al convertir: efectivo, transferencia, o **mixto /
-  Redeban** en hasta 10 renglones que sumen el total. **Abono y cartera**
-  registran cada pago en la orden, con fecha y medio.
+- **Forma** (`paymentMethod`) y **métodos** (sus pagos, `medium` + cuenta). «Pago
+  total» se guarda como `MIXED`, con hasta 10 pagos que sumen el total; `CASH`,
+  `TRANSFER` y `CASH_TRANSFER` son de antes y también se muestran «Pago total».
+  Abono y cartera registran cada pago en la orden, con fecha y método. El PDF de la
+  orden y el Excel de ventas dicen la forma y los métodos.
 - La transferencia exige cuenta: Nequi, Caja Social (Solualuminos o Aduvidrios)
   o Bancolombia (Aduvidrios o Diana Muñoz). Se agregan por migración.
 - Redeban solo anota el importe: no cobra ni concilia.
@@ -589,7 +596,8 @@ De una bodega a un almacén (tabla `material_requests`, número `SM-`).
 - **Preparar:** una tarjeta por renglón con Referencia · Color · Pasillo ·
   Burro. Se lee por tarjeta o con la pistola Bluetooth. «Quitar lectura»
   conserva la reserva.
-- Si un paquete no aparece, se cancela la solicitud y se crea otra.
+- Si un paquete no aparece, se lee otro igual (`takeOther`): se reserva completo y
+  se libera lo que ya no hace falta. Puede salir de más; el mensaje dice cuánto.
 - El material queda disponible en el almacén al salir de bodega; allá lo marcan
   como recibido.
 - Las anteriores al 18/12 asignan paquetes al abrirlas.
@@ -667,7 +675,9 @@ recibe y cuenta bueno y dañado → dinero.
   operación del negocio (`NotificationOutbox`) y un fallo no deshace nada.
   Configuración en `README-PWA.md`.
 - **«← Atrás»** en todas las pantallas menos Inicio, igual que el del navegador.
-  Al volver, los filtros se reinician.
+  Al volver, la pantalla queda como estaba: filtros, página, lo buscado y la
+  solicitud a medio escribir (`useKept`, en el historial del navegador). Abrirla
+  desde el menú empieza limpia. Las cotizaciones a medio escribir no se guardan.
 
 ### Lectores fijos
 
@@ -784,7 +794,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (23/12):** 411 e2e (3 archivos repetidos aparte por cortes de conexión), 154 unitarias, 109 de
+- **Última corrida completa local (23/12):** 412 e2e, 155 unitarias, 114 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1156,7 +1166,7 @@ no es confirmada y una lectura de antena no es un movimiento.
   Compras, de familia, referencia y color en Precios de venta, y de categoría en
   Referencias.
 - **23:** siete cambios pequeños del cliente (7, 8, 13, 25, 27, 30, 41): ver «Reglas
-  vigentes». De los 50 puntos van 24 hechos. Salida masiva. Evaluación: aguanta
+  vigentes». Salida masiva. Evaluación: aguanta
   40.000 paquetes y 20.000 órdenes; pendiente que cada renglón de cotización no
   vuelva a cargar el catálogo (105 consultas con 20 renglones; límite 600/min por
   IP) y comprimir el JavaScript en nginx. **Lectura en despachos** (DES-000010,
@@ -1166,8 +1176,9 @@ no es confirmada y una lectura de antena no es un movimiento.
   probarlo apareció otro bloqueo: un paquete para dos renglones solo cabía en uno
   (y abierto daba 409 siempre), por el índice único de `dispatch_picks`; de ahí la
   migración. Probadas las 120 combinaciones de cinco paquetes, dos pistolas a la
-  vez, sustituciones, cancelar, confirmar y un despacho ya empezado. Las
-  solicitudes a bodega siguen exigiendo el paquete asignado.
+  vez, sustituciones, cancelar, confirmar y un despacho ya empezado.
+  **Puntos 1, 2 y 28 del cliente:** otro paquete en solicitudes, «Atrás» sin perder
+  lo buscado, y forma y método de pago separados. De los 50 van 26 hechos.
 
 ---
 

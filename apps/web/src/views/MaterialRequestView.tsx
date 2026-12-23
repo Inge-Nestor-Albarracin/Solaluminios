@@ -14,6 +14,7 @@ import { uuid } from '../lib/uuid'
 import { useUnsavedWork } from '../pwa/workGuard'
 import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 export function MaterialRequestView({ id, navigate }: { id?: string; navigate: Navigate }) {
   return id ? <RequestDetail id={id} navigate={navigate} /> : <NewRequest navigate={navigate} />
@@ -49,18 +50,20 @@ function NewRequest({ navigate }: { navigate: Navigate }) {
   const suppliers = useLoad<Supplier[]>('/suppliers?active=true')
   const warehouses = (locations.data ?? []).filter((l) => l.type === 'WAREHOUSE')
   const stores = (locations.data ?? []).filter((l) => l.type === 'RETAIL_STORE')
-  const [sourceId, setSourceId] = useState('')
-  const [destinationId, setDestinationId] = useState('')
+  const [sourceId, setSourceId] = useKept('request.source', '')
+  const [destinationId, setDestinationId] = useKept('request.destination', '')
   const source = sourceId || (warehouses.length === 1 ? warehouses[0].id : '')
   const destination = destinationId || (stores.length === 1 ? stores[0].id : '')
   const workers = useLoad<Workers>(source ? `/material-requests/workers?sourceLocationId=${encodeURIComponent(source)}` : null)
-  const [assigneeId, setAssigneeId] = useState('')
-  const [due, setDue] = useState(defaultDue)
-  const [notes, setNotes] = useState('')
-  const [lines, setLines] = useState<LineDraft[]>([newLine()])
+  const [assigneeId, setAssigneeId] = useKept('request.assignee', '')
+  const [due, setDue] = useKept('request.due', defaultDue)
+  const [notes, setNotes] = useKept('request.notes', '')
+  const [lines, setLines] = useKept<LineDraft[]>('request.lines', [newLine()])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const key = useRef<string | null>(null)
+  // Kept too: a request sent without an answer is resent with its key.
+  const [savedKey, setSavedKey] = useKept<string | null>('request.key', null)
+  const key = useRef<string | null>(savedKey)
   const inFlight = useRef(false)
   const touched = lines.some((line) => line.catalog.referenceId || line.quantity) || notes.trim() !== ''
   useUnsavedWork(touched ? 'Solicitud de materiales sin enviar' : null)
@@ -86,6 +89,7 @@ function NewRequest({ navigate }: { navigate: Navigate }) {
     if (inFlight.current || blocker) return
     inFlight.current = true
     key.current ??= uuid()
+    setSavedKey(key.current)
     setBusy(true)
     setError(null)
     try {
@@ -110,7 +114,10 @@ function NewRequest({ navigate }: { navigate: Navigate }) {
       navigate({ name: 'request', id: data.id })
     } catch (err) {
       // Lost answer: the same key is resent and returns the same request.
-      if (!(err instanceof ApiError && (err.status === 0 || err.status >= 500))) key.current = null
+      if (!(err instanceof ApiError && (err.status === 0 || err.status >= 500))) {
+        key.current = null
+        setSavedKey(null)
+      }
       setError(describeError(err))
     } finally {
       inFlight.current = false
@@ -448,7 +455,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
         <section className="request-prepare" aria-label="Preparar">
           <h2 className="subtitle">Preparar</h2>
           <p className="cell-sub">
-            Cada renglón trae sus paquetes completos asignados en {data.source.name}. Lee el chip de cada uno con la pistola Bluetooth o en su tarjeta (modo teclado); si lees otro paquete, solo sale una alerta y no cambia nada.
+            Cada renglón sugiere paquetes completos de {data.source.name}. Puedes leer otro paquete cerrado de la misma referencia y color que esté libre: reemplaza al sugerido. Lee con la pistola Bluetooth o en su tarjeta (modo teclado).
           </p>
           <RequestReaderPanel requestId={id} readEpcs={readEpcs} onView={setData} />
           {data.lines.map((line) => (
@@ -482,7 +489,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
             </div>
           )
         ) : (
-          <p className="cell-sub">Para confirmar la salida, lee todos los paquetes asignados.</p>
+          <p className="cell-sub">Para confirmar la salida, lee los paquetes de todos los renglones.</p>
         )}
         </section>
       ) : data.picks.length > 0 ? (

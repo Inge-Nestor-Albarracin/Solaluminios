@@ -8,6 +8,7 @@ import { useUnsavedWork } from '../../pwa/workGuard'
 import { useSession } from '../../session/session-context'
 import { IconArrow } from '../icons'
 import { Empty, Field, Loading, Notice } from '../ui'
+import { useKept } from '../../lib/viewHistory'
 
 // Like the API: one space allowed between parts («703 CURVO»).
 const CODE_PATTERN = /^[A-Z0-9][A-Z0-9._/-]*(?: [A-Z0-9._/-]+)*$/
@@ -32,10 +33,10 @@ export function ReferencesAdmin() {
   const { request } = useSession()
   const references = useLoad<Reference[]>('/catalog/references')
   const families = useLoad<Family[]>('/catalog/families')
-  const [search, setSearch] = useState('')
-  const [familyFilter, setFamilyFilter] = useState('')
-  const [stateFilter, setStateFilter] = useState('')
-  const [kindFilter, setKindFilter] = useState('')
+  const [search, setSearch] = useKept('references.search', '')
+  const [familyFilter, setFamilyFilter] = useKept('references.family', '')
+  const [stateFilter, setStateFilter] = useKept('references.state', '')
+  const [kindFilter, setKindFilter] = useKept('references.kind', '')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [confirmToggle, setConfirmToggle] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)

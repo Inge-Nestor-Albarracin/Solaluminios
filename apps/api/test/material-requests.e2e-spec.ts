@@ -37,6 +37,7 @@ describe('Material requests (e2e)', () => {
   const H: Record<string, Record<string, string>> = {};
   const U: Record<string, string> = {};
   const ids = { b116: '', b7: '', bodega: '', store: '', aisle: '', rack: '', ref: '', finishA: '', finishB: '', finishC: '', finishD: '', n1: '', cn: '' };
+  const finishes: string[] = [];
   let n = 0;
   let ip = 0;
   const epc = () => `MR${S}${String(++n).padStart(4, '0')}`;
@@ -142,7 +143,7 @@ describe('Material requests (e2e)', () => {
         () => prisma.auditEvent.deleteMany({ where: { userId: { in: users } } }),
         () => prisma.user.deleteMany({ where: { id: { in: users } } }),
         () => prisma.reference.deleteMany({ where: { id: ids.ref } }),
-        () => prisma.finish.deleteMany({ where: { id: { in: [ids.finishA, ids.finishB, ids.finishC, ids.finishD, ids.finishE].filter(Boolean) } } }),
+        () => prisma.finish.deleteMany({ where: { id: { in: [ids.finishA, ids.finishB, ids.finishC, ids.finishD, ids.finishE, ...finishes].filter(Boolean) } } }),
         () => prisma.rack.deleteMany({ where: { id: ids.rack } }),
         () => prisma.aisle.deleteMany({ where: { id: ids.aisle } }),
         () => prisma.inventoryLocation.deleteMany({ where: { id: { in: [ids.bodega, ids.store] } } }),
@@ -221,12 +222,15 @@ describe('Material requests (e2e)', () => {
     expect((await pick(s.a, { epc: s.epc1 }, 'W1').expect(403)).body.message).toMatch(/bodeguero asignado/);
   });
 
-  it('reading accepts only the assigned bundles: another chip only warns; a card refuses a chip of another line; the exit needs every one', async () => {
-    const china = await chineseBundle(25);
+  it('reading an assigned bundle; what does not serve only warns; a card refuses a chip of another line; the exit needs every one', async () => {
+    // Another colour, one reserved for another request and an opened one.
     const free = await register(10, 'NATIONAL', ids.finishB);
-    for (const chip of [china.epc, free.epc, s.epc3]) {
-      expect((await pick(s.a, { epc: chip }, 'W2').expect(409)).body.message).toMatch(/no coincide con los paquetes de la lista/);
+    const other = (await get(s.b)).number;
+    const openedEpc = (await prisma.bundle.findUniqueOrThrow({ where: { id: s.opened } })).epc;
+    for (const [chip, reason] of [[free.epc, /No coincide/], [s.epc3, new RegExp(`reservado para la solicitud ${other}`)], [openedEpc, /no está cerrado/]] as const) {
+      expect((await pick(s.a, { epc: chip }, 'W2').expect(409)).body.message).toMatch(reason);
     }
+    expect(await active({ materialRequestLine: { requestId: s.a } })).toBe(40);
     await pick(s.a, { epc: 'NOEXISTE' + S }, 'W2').expect(404);
     // Loose profiles are not taken any more (no chip, no bundle id).
     await pick(s.a, { bundleId: s.opened }, 'W2').expect(400);
@@ -262,6 +266,55 @@ describe('Material requests (e2e)', () => {
     s.two = two.id;
   });
 
+  it('any free closed bundle of the same reference and colour serves: it replaces the assigned ones it covers', async () => {
+    const finish = (await prisma.finish.create({ data: { code: `MR-ANY-${S}`, description: `Cualquiera ${S}` } })).id;
+    finishes.push(finish);
+    const of = (quantity: number) => register(quantity, 'NATIONAL', finish);
+    const [a, b] = [await of(20), await of(20)];
+    const asked = (await send({ lines: [line(40, { finishId: finish })] }).expect(201)).body as RequestBody;
+    const worker = asked.assignee.id === U.W1 ? 'W1' : 'W2';
+    const reserved = async () => (await get(asked.id)).lines[0];
+    const held = async () => Promise.all([a, b, same, small, big].map(async (x) => active({ bundleId: x.id })));
+    const [same, small, big] = [await of(20), await of(5), await of(50)];
+
+    // Same size: takes the place of one of the assigned.
+    const first = (await pick(asked.id, { epc: same.epc, lineId: asked.lines[0].id }, worker).expect(200)).body as { message: string; request: RequestBody };
+    expect(first.message).toMatch(/Reemplaza a .*queda libre.*Faltan 1 paquete/);
+    expect(first.request.lines[0]).toMatchObject({ prepared: 20, assigned: 40, unassigned: 0 });
+    expect(first.request.can.ship).toBe(false);
+    expect((await pick(asked.id, { epc: same.epc }, worker).expect(200)).body.message).toMatch(/ya está leído/);
+
+    // Smaller: what is missing keeps its assigned bundle.
+    const second = (await pick(asked.id, { epc: small.epc }, worker).expect(200)).body as { message: string; request: RequestBody };
+    expect(second.message).not.toMatch(/Reemplaza/);
+    expect(second.request.lines[0]).toMatchObject({ prepared: 25, assigned: 45 });
+
+    // Undone, it stays assigned; a bigger one covers all and says the excess.
+    const smallPick = second.request.picks.find((p) => p.bundle.id === small.id)!;
+    await http().post(`/material-requests/${asked.id}/picks/${smallPick.id}/remove`).set(as(worker)).expect(200);
+    const third = (await pick(asked.id, { epc: big.epc }, worker).expect(200)).body as { message: string; request: RequestBody };
+    expect(third.message).toMatch(/Renglón completo.*Van 30 perfiles más/);
+    expect(third.request.can.ship).toBe(true);
+    expect(await reserved()).toMatchObject({ prepared: 70, assigned: 70 });
+    expect(await held()).toEqual([0, 0, 20, 0, 50]);
+
+    // Enough already: one more is not added.
+    expect((await pick(asked.id, { epc: a.epc }, worker).expect(409)).body.message).toMatch(/Ya están leídas/);
+    await http().post(`/material-requests/${asked.id}/ship`).set(as(worker)).send({ operationKey: randomUUID() }).expect(200);
+    const at = async (x: { id: string }) => (await prisma.bundle.findUniqueOrThrow({ where: { id: x.id } })).inventoryLocationId;
+    expect([await at(same), await at(big), await at(a), await at(b), await at(small)]).toEqual([ids.store, ids.store, ids.bodega, ids.bodega, ids.bodega]);
+    expect(await ledgerProblems(prisma, [a, b, same, small, big].map((x) => x.id))).toEqual([]);
+
+    // Two requests for the same free bundle at once: only one gets it.
+    const r1 = (await send({ lines: [line(20, { finishId: finish })] }).expect(201)).body as RequestBody;
+    const r2 = (await send({ lines: [line(20, { finishId: finish })] }).expect(201)).body as RequestBody;
+    const loose = await of(20);
+    const race = await Promise.all([r1, r2].map((r) => pick(r.id, { epc: loose.epc }, r.assignee.id === U.W1 ? 'W1' : 'W2')));
+    expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await active({ bundleId: loose.id })).toBe(20);
+    for (const r of [r1, r2]) await http().post(`/material-requests/${r.id}/cancel`).set(as('SALES')).send({ reason: 'Fin de la prueba' }).expect(200);
+  });
+
   it('the shipment transfers each bundle to the store once, closed as it was; a repeated confirmation changes nothing', async () => {
     const key = randomUUID();
     const [one, two] = await Promise.all([
@@ -289,7 +342,7 @@ describe('Material requests (e2e)', () => {
     const reception = await prisma.task.findFirstOrThrow({ where: { materialRequestId: s.a, kind: 'MATERIAL_RECEPTION' } });
     expect(reception).toMatchObject({ assigneeId: U.STORE, completedAt: null });
     expect(reception.description).toMatch(/completos como estaban/);
-    expect(await prisma.notificationOutbox.count({ where: { kind: 'material-request-shipped', userId: { in: [U.STORE, U.SALES] } } })).toBe(2);
+    expect(await prisma.notificationOutbox.count({ where: { dedupeKey: { startsWith: `material-request-shipped:${s.a}` }, userId: { in: [U.STORE, U.SALES] } } })).toBe(2);
     // The generic route cannot close these tasks.
     await http().patch(`/tasks/${reception.id}/complete`).set(as('STORE')).expect(409);
   });

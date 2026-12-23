@@ -11,6 +11,17 @@ export const COLLECTED_LATER: readonly PaymentMethod[] = ['PARTIAL', 'CREDIT'];
 
 export const MEDIUM_LABEL: Record<PaymentMedium, string> = { CASH: 'Efectivo', REDEBAN: 'Redeban', TRANSFER: 'Transferencia', CREDIT_BALANCE: 'Saldo a favor' };
 
+// «Efectivo, Nequi»: with what an order was paid, each method once. Orders
+// from before the payments were recorded only say their old kind of contado.
+export function methodsText(payments: { medium: PaymentMedium; transferEntity?: { name: string } | null }[], method: PaymentMethod | null) {
+  const names = payments.map((payment) => (payment.medium === 'TRANSFER' ? payment.transferEntity?.name ?? MEDIUM_LABEL.TRANSFER : MEDIUM_LABEL[payment.medium]));
+  if (names.length === 0) {
+    if (method === 'CASH' || method === 'CASH_TRANSFER') names.push(MEDIUM_LABEL.CASH);
+    if (method === 'TRANSFER' || method === 'CASH_TRANSFER') names.push(MEDIUM_LABEL.TRANSFER);
+  }
+  return [...new Set(names)].join(', ');
+}
+
 export const pesos = (value: Decimal) => `$${Number(value.toFixed(2)).toLocaleString('es-CO', { maximumFractionDigits: 2 })}`;
 
 export const ENTITY_REQUIRED = 'Indica dónde se recibió la transferencia (la entidad de Solaluminios que recibió el dinero)';
@@ -33,8 +44,8 @@ export function paymentPart(input: PartInput) {
 // - Contado: the rest (total − saldo a favor) in cash, transfer or both,
 //   adding up exactly. The transferred part carries the entity where it was
 //   received (checked against the list by requireTransferEntity).
-// - MIXED: one or more parts cover the rest. PARTIAL / CREDIT allow an
-//   optional first collection; later collections are entered on the order.
+// - MIXED: one or more parts cover the rest. PARTIAL allows an optional first
+//   collection; CREDIT none (user, 23/12/2026). Later ones, on the order.
 export function contadoSplit(
   method: PaymentMethod,
   total: Decimal,
@@ -44,9 +55,13 @@ export function contadoSplit(
   if (credit.gt(total)) {
     throw new BadRequestException(`El saldo a favor usado (${pesos(credit)}) supera el total de la orden (${pesos(total)})`);
   }
+  // Cartera owes everything: its payments are recorded later, on the order.
+  if (method === 'CREDIT' && (credit.gt(ZERO) || (amounts.paymentParts?.length ?? 0) > 0)) {
+    throw new BadRequestException('En cartera no se registra ningún pago al vender: elige «Abono» si el cliente paga una parte hoy');
+  }
   const creditPart = credit.gt(ZERO) ? [{ medium: 'CREDIT_BALANCE' as const, amount: credit, transferEntityId: null }] : [];
   if (amounts.paymentParts !== undefined || method === 'MIXED') {
-    if (method !== 'MIXED' && !COLLECTED_LATER.includes(method)) throw new BadRequestException('Selecciona contado mixto, abono o cartera');
+    if (method !== 'MIXED' && !COLLECTED_LATER.includes(method)) throw new BadRequestException('Los métodos de pago van con «Pago total» o «Abono»');
     if (amounts.cashAmount !== undefined || amounts.transferAmount !== undefined || amounts.transferEntityId !== undefined) {
       throw new BadRequestException('No combines dos formatos de pago');
     }
@@ -54,7 +69,7 @@ export function contadoSplit(
     if (parts.some((p) => p.medium === 'CREDIT_BALANCE')) throw new BadRequestException('Indica el saldo a favor por separado');
     const rest = total.minus(parts.reduce((paid, p) => paid.plus(p.amount), credit));
     if (rest.lt(ZERO)) throw new BadRequestException(`Los pagos superan el total por ${pesos(rest.negated())}`);
-    if (method === 'MIXED' && rest.gt(ZERO)) throw new BadRequestException(`Faltan ${pesos(rest)} para completar el contado`);
+    if (method === 'MIXED' && rest.gt(ZERO)) throw new BadRequestException(`Faltan ${pesos(rest)} para completar el pago total`);
     return [...creditPart, ...parts];
   }
   if (!CONTADO.includes(method)) {
@@ -81,16 +96,16 @@ export function contadoSplit(
     const own = method === 'CASH' ? cash : transfer;
     const other = method === 'CASH' ? transfer : cash;
     if (other && other.gt(ZERO)) {
-      throw new BadRequestException('Si el cliente paga con efectivo y transferencia, elige «Contado – efectivo y transferencia»');
+      throw new BadRequestException('Si el cliente paga con efectivo y transferencia, reparte el valor entre los dos métodos');
     }
     if (own && !own.equals(rest)) {
-      throw new BadRequestException(`El contado debe cubrir ${target}. Si solo recibió una parte, elige «Abono» y registra lo recibido desde la orden`);
+      throw new BadRequestException(`El pago total debe cubrir ${target}. Si solo recibió una parte, elige «Abono» y registra lo recibido desde la orden`);
     }
     return [...creditPart, { medium: method, amount: rest, transferEntityId: method === 'TRANSFER' ? entity : null }];
   }
   if (!cash || !transfer || cash.lte(ZERO) || transfer.lte(ZERO)) {
     throw new BadRequestException(
-      'Indica cuánto se pagó en efectivo y cuánto por transferencia (ambos mayores que cero). Si fue un solo medio, elige contado en efectivo o por transferencia',
+      'Indica cuánto se pagó en efectivo y cuánto por transferencia (ambos mayores que cero). Si fue uno solo, indícalo como único método',
     );
   }
   const given = cash.plus(transfer);

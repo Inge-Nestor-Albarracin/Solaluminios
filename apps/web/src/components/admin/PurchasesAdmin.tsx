@@ -12,6 +12,7 @@ import { useSession } from '../../session/session-context'
 import { CatalogSelectors } from '../CatalogSelectors'
 import { Field, FilterPanel, Notice } from '../ui'
 import { PurchaseImport } from './PurchaseImport'
+import { useKept } from '../../lib/viewHistory'
 
 interface PurchaseRow {
   id: string
@@ -230,7 +231,7 @@ function LotPicker({
 export function PurchasesAdmin() {
   const { request } = useSession()
   // List filters: any combination, or none.
-  const [filters, setFilters] = useState({ supplierId: '', dateFrom: '', dateTo: '', catalog: EMPTY_CATALOG })
+  const [filters, setFilters] = useKept('purchases.filters', { supplierId: '', dateFrom: '', dateTo: '', catalog: EMPTY_CATALOG })
   const purchases = useLoad<PurchaseRow[]>(
     `/purchases${queryString({
       supplierId: filters.supplierId,

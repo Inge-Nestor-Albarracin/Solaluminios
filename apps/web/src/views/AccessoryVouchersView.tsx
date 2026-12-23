@@ -1,10 +1,10 @@
-import { useState } from 'react'
 import type { Page } from '../api/types'
 import { Empty, Kpi, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { basketLabel, type Voucher } from '../lib/accessories'
 import { formatDateTime } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 const FILTERS = [
   { id: '', label: 'Todos' },
@@ -14,8 +14,8 @@ const FILTERS = [
 
 // Entries (IA-…) and exits without a sale (SS-…), newest first.
 export function AccessoryVouchersView({ navigate }: { navigate: Navigate }) {
-  const [kind, setKind] = useState<(typeof FILTERS)[number]['id']>('')
-  const [page, setPage] = useState(1)
+  const [kind, setKind] = useKept<(typeof FILTERS)[number]['id']>('vouchers.kind', '')
+  const [page, setPage] = useKept('vouchers.page', 1)
   const list = useLoad<Page<Voucher>>(`/accessories/vouchers?page=${page}&pageSize=20${kind ? `&kind=${kind}` : ''}`)
 
   return (

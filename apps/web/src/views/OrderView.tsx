@@ -13,6 +13,7 @@ import {
   restrictionText,
   PAYMENT_STATUS_LABEL,
   formatMoney,
+  methodsText,
   paymentLabel,
   totalsParts,
   SALE_TYPE_LABEL,
@@ -193,6 +194,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
       <p className="doc-facts">
         <span>Modalidad: <strong>{SALE_TYPE_LABEL[data.saleType ?? 'RETAIL']}{hasLabour(data) ? ' · con mano de obra (no se despacha)' : ''}</strong></span>
         <span>Forma de pago: <strong>{paymentLabel(data)}</strong></span>
+        {data.payments?.length ? <span>Métodos de pago: <strong>{methodsText(data.payments)}</strong></span> : null}
         {data.paymentStatus ? (
           <span className="payment-state">
             <span className={`badge ${data.paymentStatus === 'PAID' ? 'badge-paid' : 'badge-warning'}`}>{PAYMENT_STATUS_LABEL[data.paymentStatus]}</span>

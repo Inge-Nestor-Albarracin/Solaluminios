@@ -1,4 +1,4 @@
-import { checkParts, newPart, payloadParts, type Part } from '../lib/paymentParts'
+import { checkParts, wholeParts, newPart, payloadParts, type Part } from '../lib/paymentParts'
 import { PaymentParts } from '../components/PaymentParts'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, describeError } from '../api/client'
@@ -8,10 +8,10 @@ import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import {
   piecesText,
   restrictionText,
+  PAYMENT_FORMS,
   PAYMENT_METHOD_LABEL,
+  paymentForm,
   PAYMENT_TERMS_HINT,
-  ENTITY_PLACEHOLDER,
-  ENTITY_QUESTION,
   type TransferEntity,
   PRICING_LABEL,
   SELLER_GLOBAL_DISCOUNT_LIMIT,
@@ -156,8 +156,6 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
     taxId: string
     email: string
     parts: Part[]
-    // Where the transfer (or its part) was received: required, never preset.
-    entity: string
     // Part paid with the customer's saldo a favor (from returns); '' = none.
     credit: string
   } | null>(null)
@@ -378,7 +376,6 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
     billing: boolean
     customerData: { taxId: string; email: string } | null
     parts: Part[]
-    transferEntityId: string | null
     creditAmount: string | null
   }) => once(async () => {
     if (!id) return
@@ -397,7 +394,6 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           paymentTerms: payment.terms.trim(),
           ...(payment.billing ? { requiresBilling: true } : {}),
           ...(payment.parts.length ? { paymentParts: payloadParts(payment.parts) } : {}),
-          ...(payment.transferEntityId ? { transferEntityId: payment.transferEntityId } : {}),
           ...(payment.creditAmount ? { creditAmount: payment.creditAmount } : {}),
         },
       })
@@ -423,8 +419,8 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   // Billing needs the customer's NIT / ID and e-mail (asked in the dialog).
   const customerNeedsData = !quote?.customer?.taxId?.trim() || !quote?.customer?.email?.trim()
   const billingDataMissing = Boolean(converting?.billing && customerNeedsData && (!converting.taxId.trim() || !converting.email.trim()))
-  // «Contado – efectivo y transferencia»: a free split that must add up to the
-  // total (the API checks it again). In cents, never with float sums.
+  // «Pago total»: its methods must add up to the total (the API checks it
+  // again). In cents, never with float sums.
   const toCents = (value: string) => {
     const text = parseMoney(value)
     return /^\d{1,12}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : null
@@ -433,7 +429,9 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   // Saldo a favor of the customer (from returns): may pay part or all of it.
   const customerCredit = useLoad<{ available: string }>(converting && quote ? `/customers/${encodeURIComponent(quote.customerId)}/credit` : null)
   const availableCents = Math.round(Number(customerCredit.data?.available ?? 0) * 100)
-  const creditText = converting?.credit.trim() ?? ''
+  // Cartera owes everything: no payment nor saldo a favor at the sale.
+  const owesAll = converting?.method === 'CREDIT'
+  const creditText = owesAll ? '' : converting?.credit.trim() ?? ''
   const creditCents = creditText ? toCents(creditText) : 0
   const creditProblem =
     creditCents === null
@@ -445,23 +443,13 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           : null
   // What is left to pay after the saldo a favor.
   const restCents = totalCents - (creditCents ?? 0)
-  const mixed = converting?.method === 'MIXED'
-  const later = converting?.method === 'PARTIAL' || converting?.method === 'CREDIT'
-  const parts = (mixed || later) && (restCents > 0 || converting.parts.some((p) => p.amount.trim())) ? converting.parts : []
-  const splitProblem = checkParts(parts, restCents, mixed).problem
-  const needsEntity = converting?.method === 'TRANSFER' && restCents > 0
-  const transferEntities = useLoad<TransferEntity[]>(needsEntity || parts.some((part) => part.medium === 'TRANSFER') ? '/transfer-entities' : null)
-  const convertProblem = creditProblem ?? splitProblem ?? (needsEntity && !converting?.entity ? 'selecciona dónde se recibió la transferencia' : null)
-  const entityField = converting && needsEntity ? (
-    <Field label={ENTITY_QUESTION} hint={transferEntities.error ?? 'La entidad de Solaluminios que recibió el dinero (no la del cliente).'}>
-      <select required value={converting.entity} disabled={busy} onChange={(e) => setConverting({ ...converting, entity: e.target.value })}>
-        <option value="">{ENTITY_PLACEHOLDER}</option>
-        {(transferEntities.data ?? []).map((entity) => (
-          <option key={entity.id} value={entity.id}>{entity.name}</option>
-        ))}
-      </select>
-    </Field>
-  ) : null
+  const full = converting?.method === 'MIXED'
+  const partial = converting?.method === 'PARTIAL'
+  const parts = converting && restCents > 0 && (full || partial) ? converting.parts : []
+  const paidParts = wholeParts(parts, restCents, full)
+  const splitProblem = checkParts(paidParts, restCents, full).problem
+  const transferEntities = useLoad<TransferEntity[]>(converting ? '/transfer-entities' : null)
+  const convertProblem = creditProblem ?? splitProblem
   const incompleteLine = lines.find((line) => !line.catalog.referenceId || !line.catalog.finishId || !(Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0))
   // Discounts per line or one global, never both.
   const discountedLine = lines.find((line) => Number(decimal(line.discountPercent || '0')) > 0)
@@ -589,10 +577,10 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           <Field label="Notas">
             <input value={notes} disabled={!editable} maxLength={1000} onChange={(e) => { setNotes(e.target.value); setDirty(true) }} />
           </Field>
-          <Field label="Forma de pago (opcional)" hint="Si es solo una consulta, déjala sin elegir: se pide al convertir en orden de venta.">
-            <select value={paymentMethod} disabled={!editable} onChange={(e) => { setPaymentMethod(e.target.value as PaymentMethod | ''); setDirty(true) }}>
+          <Field label="Forma de pago (opcional)" hint="Si es solo una consulta, déjala sin elegir: se pide al convertir en orden de venta, con los métodos de pago.">
+            <select value={paymentForm(paymentMethod || null)} disabled={!editable} onChange={(e) => { setPaymentMethod(e.target.value as PaymentMethod | ''); setDirty(true) }}>
               <option value="">Por definir</option>
-              {(Object.keys(PAYMENT_METHOD_LABEL) as PaymentMethod[]).filter((m) => m !== 'CASH_TRANSFER' || paymentMethod === m).map((method) => (
+              {PAYMENT_FORMS.map((method) => (
                 <option key={method} value={method}>{PAYMENT_METHOD_LABEL[method]}</option>
               ))}
             </select>
@@ -832,13 +820,12 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                 }
                 onClick={() =>
                   setConverting({
-                    method: quote?.paymentMethod === 'CASH_TRANSFER' ? 'MIXED' : quote?.paymentMethod ?? '',
+                    method: paymentForm(quote?.paymentMethod),
                     terms: quote?.paymentTerms ?? paymentTerms,
                     billing: false,
                     taxId: quote?.customer?.taxId ?? '',
                     email: quote?.customer?.email ?? '',
-                    parts: quote?.paymentMethod === 'MIXED' || quote?.paymentMethod === 'CASH_TRANSFER' ? [newPart()] : [],
-                    entity: '',
+                    parts: paymentForm(quote?.paymentMethod) === 'MIXED' ? [newPart()] : [],
                     credit: '',
                   })
                 }
@@ -855,9 +842,9 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
               </p>
               <div className="form-grid">
                 <Field label="Forma de pago">
-                  <select value={converting.method} disabled={busy} onChange={(e) => setConverting({ ...converting, method: e.target.value as PaymentMethod | '', parts: e.target.value === 'MIXED' ? [newPart()] : [], entity: '' })}>
+                  <select value={converting.method} disabled={busy} onChange={(e) => setConverting({ ...converting, method: e.target.value as PaymentMethod | '', parts: e.target.value === 'MIXED' ? [newPart()] : [] })}>
                     <option value="">Elige…</option>
-                    {(Object.keys(PAYMENT_METHOD_LABEL) as PaymentMethod[]).filter((m) => m !== 'CASH_TRANSFER').map((method) => (
+                    {PAYMENT_FORMS.map((method) => (
                       <option key={method} value={method}>{PAYMENT_METHOD_LABEL[method]}</option>
                     ))}
                   </select>
@@ -866,7 +853,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                   <input value={converting.terms} disabled={busy} maxLength={300} onChange={(e) => setConverting({ ...converting, terms: e.target.value })} />
                 </Field>
               </div>
-              {availableCents > 0 ? (
+              {availableCents > 0 && !owesAll ? (
                 <div className="payment-split">
                   <div className="form-grid">
                     <Field
@@ -898,26 +885,22 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                   ) : null}
                 </div>
               ) : null}
-              {restCents <= 0 && converting.method && !parts.some((p) => p.amount.trim()) ? (
+              {owesAll ? (
+                <p className="field-hint">Queda debiendo el total. Cada pago se registra después en la orden, con su método. Si paga una parte hoy, elige «Abono».</p>
+              ) : converting.method && restCents <= 0 ? (
                 <p className="field-hint">El saldo a favor cubre el total.</p>
-              ) : mixed || later ? (
+              ) : full || partial ? (
                 <>
-                  {parts.length > 0 && <PaymentParts parts={parts} due={restCents} exact={mixed} busy={busy}
-                    entities={transferEntities.data ?? []} onChange={(parts) => setConverting({ ...converting, parts })} />}
+                  {parts.length > 0 && <PaymentParts parts={parts} due={restCents} exact={full} busy={busy}
+                    entities={transferEntities.data ?? (transferEntities.error ? [] : null)} onChange={(parts) => setConverting({ ...converting, parts })} />}
                   {transferEntities.error && <p className="field-hint">{transferEntities.error}</p>}
-                  {later && (
+                  {full ? <p className="field-hint">Se registra con fecha de hoy. Si solo recibió una parte, elige «Abono».</p> : null}
+                  {partial && (
                     <button type="button" className="text-button" disabled={busy} onClick={() => setConverting({ ...converting, parts: parts.length ? [] : [newPart()] })}>
                       {parts.length ? 'Quitar abono inicial' : '+ Registrar abono de hoy'}
                     </button>
                   )}
-                  {later && <p className="field-hint">Puedes registrar otros abonos desde la orden, con su fecha y observación.</p>}
-                </>
-              ) : converting.method === 'CASH' || converting.method === 'TRANSFER' ? (
-                <>
-                  {converting.method === 'TRANSFER' ? <div className="form-grid">{entityField}</div> : null}
-                  <p className="field-hint">
-                    Se registra el pago {creditCents ? 'de lo que queda' : 'completo'}, {formatMoney(restCents / 100)}, en {converting.method === 'CASH' ? 'efectivo' : 'transferencia'}, con fecha de hoy. Si solo recibió una parte, elige «Abono».
-                  </p>
+                  {partial && <p className="field-hint">Puedes registrar otros abonos desde la orden, con su fecha y observación.</p>}
                 </>
               ) : null}
               <label className="check billing-check">
@@ -954,8 +937,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                       terms: converting.terms,
                       billing: converting.billing,
                       customerData: converting.billing && customerNeedsData ? { taxId: converting.taxId.trim(), email: converting.email.trim() } : null,
-                      parts,
-                      transferEntityId: needsEntity ? converting.entity : null,
+                      parts: paidParts,
                       creditAmount: creditCents ? String(creditCents / 100) : null,
                     })
                   }

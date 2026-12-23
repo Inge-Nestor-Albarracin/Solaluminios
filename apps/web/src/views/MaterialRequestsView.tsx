@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Page } from '../api/types'
 import { Empty, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { formatDateTime } from '../lib/format'
@@ -6,6 +5,7 @@ import { REQUEST_STATUS_LABEL, type MaterialRequestRow } from '../lib/materialRe
 import { useLoad } from '../lib/useLoad'
 import { canSell, useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
+import { useKept } from '../lib/viewHistory'
 
 const FILTERS = [
   { id: 'OPEN', label: 'Por preparar' },
@@ -18,8 +18,8 @@ const FILTERS = [
 // they prepare or receive and those of their location; ADMIN all.
 export function MaterialRequestsView({ navigate }: { navigate: Navigate }) {
   const { user } = useSession()
-  const [status, setStatus] = useState<(typeof FILTERS)[number]['id']>('OPEN')
-  const [page, setPage] = useState(1)
+  const [status, setStatus] = useKept<(typeof FILTERS)[number]['id']>('requests.status', 'OPEN')
+  const [page, setPage] = useKept('requests.page', 1)
   const list = useLoad<Page<MaterialRequestRow>>(`/material-requests?status=${status}&page=${page}&pageSize=20`)
 
   return (
