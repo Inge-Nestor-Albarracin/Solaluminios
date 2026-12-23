@@ -12,6 +12,7 @@ import { ApiError, describeError } from '../api/client'
 import type { Bundle } from '../api/types'
 import { describeChip, type DecodedEpc } from '../lib/epc'
 import { AnnulPanel } from '../components/AnnulPanel'
+import { BulkExitPanel } from '../components/BulkExitPanel'
 import { BulkTransferPanel } from '../components/BulkTransferPanel'
 import { SerialBatchPanel } from '../components/SerialBatchPanel'
 import { IconScan } from '../components/icons'
@@ -528,6 +529,8 @@ export function BulkReadView({
                   su chip es solo consulta. Si hay que mover sus sueltos, hazlo desde el detalle del paquete.
                 </p>
               ) : null}
+              {/* Gone for good, e.g. sold before the system was in use. */}
+              {closed.length > 0 && canAdjust(user?.role) ? <BulkExitPanel bundles={closed.map((chip) => chip.bundle!)} onExited={moved} /> : null}
               {/* Registered by mistake (chips from a pocket): the administrator annuls them. */}
               {found.length > 0 && canAdjust(user?.role) ? <AnnulPanel bundles={found.map((chip) => chip.bundle!)} onAnnulled={annulled} /> : null}
               {/* Serialized chips not registered yet: register them in one aisle. */}

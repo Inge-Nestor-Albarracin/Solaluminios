@@ -16,6 +16,7 @@ import { Roles } from '../auth/auth.metadata.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import {
   BundleAdjustmentDto,
+  BundleExitBatchDto,
   BundleExitDto,
   BundleOpenDto,
   BundleAnnulDto,
@@ -196,6 +197,13 @@ export class InventoryController {
       response,
       await this.operations.transfer(id, await withTransferRack(this.prisma, dto), sessionUser(request)),
     );
+  }
+
+  // «Salida masiva»: ADMIN only (one bundle: also the warehouse).
+  @Roles('ADMIN')
+  @Post('bundles/exit')
+  async exitMany(@Body() dto: BundleExitBatchDto, @Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
+    return withStatus(response, await this.operations.exitMany(dto, sessionUser(request)));
   }
 
   // «Anular registro» (docs/bitacora.md#anular-registro): bundles registered by

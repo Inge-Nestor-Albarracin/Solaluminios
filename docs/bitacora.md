@@ -300,6 +300,9 @@ Código del API en `apps/api/src/modules`, pantallas en `apps/web/src/views` y
 - **Traslado:** a bodega exige pasillo **y burro**; a almacén, solo el almacén.
   Se pueden trasladar hasta 200 paquetes juntos (1.000 el administrador), todo o
   nada.
+- **Salida masiva** (Lectura masiva, solo administrador): paquetes cerrados que ya
+  no están, p. ej. vendidos antes de usar el sistema. Motivo obligatorio, hasta
+  1.000, todo o nada; no salen los abiertos ni los reservados. No es una venta.
 - **Inventario** (antes «Resumen»; vista `summary`): `bundles` cuenta solo cerrados; los sueltos van aparte y el total
   se cuenta una vez. Se filtra por familia, referencia, color y lugar.
 - **Buscar referencia:** en todas las pantallas se escribe código, nombre o marca
@@ -763,7 +766,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (23/12):** 396 e2e, 150 unitarias, 104 de
+- **Última corrida completa local (23/12):** 399 e2e, 150 unitarias, 107 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1135,7 +1138,10 @@ no es confirmada y una lectura de antena no es un movimiento.
   Compras, de familia, referencia y color en Precios de venta, y de categoría en
   Referencias.
 - **23:** siete cambios pequeños del cliente (7, 8, 13, 25, 27, 30, 41): ver «Reglas
-  vigentes». De los 50 puntos van 24 hechos.
+  vigentes». De los 50 puntos van 24 hechos. Salida masiva. Evaluación: aguanta
+  40.000 paquetes y 20.000 órdenes; pendiente que cada renglón de cotización no
+  vuelva a cargar el catálogo (105 consultas con 20 renglones; límite 600/min por
+  IP) y comprimir el JavaScript en nginx.
 
 ---
 

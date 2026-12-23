@@ -16,6 +16,7 @@ import {
   MAX_TRANSFER_BATCH,
   MAX_TRANSFER_BATCH_ADMIN,
   type BundleAdjustmentDto,
+  type BundleExitBatchDto,
   type BundleExitDto,
   type BundleOpenDto,
   type BundleTransferBatchDto,
@@ -61,6 +62,7 @@ interface Operation {
 
 // Key prefix of the movements of one multiple transfer.
 const batchTransferPrefix = (operationKey: string) => `bundle-transfer:${operationKey}:`;
+const batchExitPrefix = (operationKey: string) => `bundle-exit:${operationKey}:`;
 
 // Exits, transfers, adjustments and openings.
 //
@@ -274,6 +276,80 @@ export class InventoryOperationsService {
     };
   }
 
+  // «Salida masiva» (user, 23/12/2026): whole closed bundles that are gone
+  // leave with one reason, in ONE transaction. Each keeps its row and history
+  // with an EXIT movement (key `bundle-exit:<key>:<bundleId>`). It is not a sale.
+  async exitMany(dto: BundleExitBatchDto, user: SafeUser) {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+          const ids = [...dto.bundleIds].sort();
+          await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+          const replayed = await this.replayExitMany(tx, dto, user);
+          if (replayed) return replayed;
+
+          const bundles = await tx.bundle.findMany({ where: { id: { in: ids } }, orderBy: { epc: 'asc' } });
+          if (bundles.length < ids.length) throw new NotFoundException('Un paquete de la lista no existe; no salió ninguno');
+          const reserved = await tx.stockReservation.groupBy({ by: ['bundleId'], where: { bundleId: { in: ids }, status: 'ACTIVE' }, _sum: { quantity: true } });
+          const held = new Set(reserved.map((row) => row.bundleId));
+          const problems = bundles.flatMap((bundle) => {
+            const message = notRemovable(bundle, held.has(bundle.id));
+            return message ? [{ bundleId: bundle.id, epc: bundle.epc, message }] : [];
+          });
+          if (problems.length > 0) {
+            throw new ConflictException({
+              statusCode: 409,
+              error: 'Conflict',
+              message: `No salió ningún paquete. ${problems.map((p) => `${p.epc}: ${p.message}`).join(' · ')}`,
+              problems,
+            });
+          }
+          const profiles = bundles.reduce((total, bundle) => total + bundle.quantity, 0);
+          if (profiles !== dto.profiles) {
+            throw new ConflictException(`Los paquetes cambiaron desde que los leíste: ahora suman ${profiles} perfiles, no ${dto.profiles}. No salió ninguno; vuelve a leerlos.`);
+          }
+          const now = new Date();
+          await tx.inventoryMovement.createMany({
+            data: bundles.map((bundle) => ({
+              bundleId: bundle.id,
+              type: 'EXIT' as const,
+              quantity: bundle.quantity,
+              quantityBefore: bundle.quantity,
+              quantityAfter: 0,
+              sourceLocationId: bundle.inventoryLocationId,
+              sourceRackId: bundle.rackId,
+              reason: dto.reason,
+              occurredAt: now,
+              performedById: user.id,
+              operationKey: batchExitPrefix(dto.operationKey) + bundle.id,
+            })),
+          });
+          await tx.bundle.updateMany({ where: { id: { in: ids } }, data: { quantity: 0 } });
+          return { replayed: false, ...(await this.transferResult(tx, dto.bundleIds)), profiles };
+        },
+        { maxWait: 10000, timeout: 60000 },
+      );
+    } catch (error: unknown) {
+      if (isLockTimeout(error)) {
+        throw new RetryableException('Uno de los paquetes está siendo modificado por otra operación. Reintenta en unos segundos con la misma solicitud.');
+      }
+      throw error;
+    }
+  }
+
+  private async replayExitMany(client: Tx, dto: BundleExitBatchDto, user: SafeUser) {
+    const prefix = batchExitPrefix(dto.operationKey);
+    const saved = await client.inventoryMovement.findMany({ where: { operationKey: { startsWith: prefix } } });
+    if (saved.length === 0) return null;
+    const same =
+      saved.length === dto.bundleIds.length &&
+      dto.bundleIds.every((id) => saved.some((m) => m.bundleId === id)) &&
+      saved.every((m) => m.performedById === user.id && m.reason === dto.reason);
+    if (!same) throw new ConflictException('La clave de operación ya se usó con otros datos');
+    return { replayed: true, ...(await this.transferResult(client, dto.bundleIds)), profiles: saved.reduce((total, m) => total + m.quantity, 0) };
+  }
+
   adjust(bundleId: string, dto: BundleAdjustmentDto, user: SafeUser) {
     return this.execute(bundleId, user, {
       operationKey: dto.operationKey,
@@ -449,6 +525,15 @@ function basketNotHere() {
   return new BadRequestException(
     'Es una canasta de accesorios: sus ingresos y salidas se registran desde Accesorios, y solo el administrador la ajusta',
   );
+}
+
+// Why a bundle cannot leave with «Salida masiva» (null when it can).
+function notRemovable(bundle: Bundle, reserved: boolean): string | null {
+  if (bundle.basket) return 'Es una canasta de accesorios: sus salidas se registran desde Accesorios';
+  if (bundle.quantity === 0) return 'Ya está agotado';
+  if (bundle.openedAt) return 'Está abierto (ya se vendió una parte): saca lo que falte desde su detalle';
+  if (reserved) return 'Está reservado para una orden o una solicitud: cancélala antes de sacarlo';
+  return null;
 }
 
 function openedByReading() {

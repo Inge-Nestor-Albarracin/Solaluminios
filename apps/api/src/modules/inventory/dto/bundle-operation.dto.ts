@@ -112,6 +112,30 @@ export class BundleTransferBatchDto extends BundleTransferDto {
   fromReading?: boolean;
 }
 
+// Several whole bundles leave for good (e.g. sold before the system was in
+// use, 23/12/2026): all or none, always with the reason.
+export class BundleExitBatchDto extends OperationDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Elige al menos un paquete' })
+  @ArrayMaxSize(MAX_TRANSFER_BATCH_ADMIN, { message: `Máximo ${MAX_TRANSFER_BATCH_ADMIN} paquetes por salida` })
+  @ArrayUnique({ message: 'Un paquete está repetido en la lista' })
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(50, { each: true })
+  bundleIds!: string[];
+
+  // Profiles the screen showed: if one bundle changed meanwhile, none leaves.
+  @IsInt()
+  @Min(1)
+  profiles!: number;
+
+  @Transform(trim)
+  @IsString({ message: 'El motivo de la salida es obligatorio' })
+  @IsNotEmpty({ message: 'El motivo de la salida es obligatorio' })
+  @MaxLength(500)
+  reason!: string;
+}
+
 export const ADJUSTMENT_TYPES = ['ADJUSTMENT_IN', 'ADJUSTMENT_OUT'] as const;
 
 export class BundleAdjustmentDto extends OperationDto {
