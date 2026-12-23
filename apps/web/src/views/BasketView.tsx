@@ -2,6 +2,7 @@ import { Empty, Kpi, Loading, Notice, PageHeader } from '../components/ui'
 import { MOVEMENT_LABEL, ORIGIN_LABEL, basketLabel, type BasketDetail } from '../lib/accessories'
 import { formatDateTime } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
+import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
 // One basket and its history (kárdex): every unit that came in or went out,
@@ -9,6 +10,7 @@ import type { Navigate } from './navigation'
 export function BasketView({ id, navigate }: { id: string; navigate: Navigate }) {
   const basket = useLoad<BasketDetail>(`/accessories/baskets/${encodeURIComponent(id)}`)
   const data = basket.data
+  const isAdmin = useSession().user?.role === 'ADMIN'
 
   return (
     <>
@@ -37,7 +39,7 @@ export function BasketView({ id, navigate }: { id: string; navigate: Navigate })
           <div className="kpis">
             <Kpi label="Unidades hoy" value={data.quantity.toLocaleString('es-CO')} dark />
             <Kpi label="Disponibles" value={data.available.toLocaleString('es-CO')} hint={data.reserved > 0 ? `${data.reserved} reservadas para ventas` : 'Nada reservado'} />
-            <Kpi label="Origen" value={data.origin ? ORIGIN_LABEL[data.origin] : 'Sin origen'} />
+            {isAdmin ? <Kpi label="Origen" value={data.origin ? ORIGIN_LABEL[data.origin] : 'Sin origen'} /> : null}
             <Kpi label="Bodega" value={data.inventoryLocation.name} hint={data.inventoryLocation.branch.name} />
           </div>
 

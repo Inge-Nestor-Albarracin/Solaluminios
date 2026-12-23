@@ -142,7 +142,7 @@ describe('Material requests (e2e)', () => {
         () => prisma.auditEvent.deleteMany({ where: { userId: { in: users } } }),
         () => prisma.user.deleteMany({ where: { id: { in: users } } }),
         () => prisma.reference.deleteMany({ where: { id: ids.ref } }),
-        () => prisma.finish.deleteMany({ where: { id: { in: [ids.finishA, ids.finishB, ids.finishC, ids.finishD].filter(Boolean) } } }),
+        () => prisma.finish.deleteMany({ where: { id: { in: [ids.finishA, ids.finishB, ids.finishC, ids.finishD, ids.finishE].filter(Boolean) } } }),
         () => prisma.rack.deleteMany({ where: { id: ids.rack } }),
         () => prisma.aisle.deleteMany({ where: { id: ids.aisle } }),
         () => prisma.inventoryLocation.deleteMany({ where: { id: { in: [ids.bodega, ids.store] } } }),
@@ -307,7 +307,8 @@ describe('Material requests (e2e)', () => {
   });
 
   it('a request sent before 18/12/2026 (no assigned bundles) gets them when its worker opens it, once', async () => {
-    // As an old request: its reservations did not exist.
+    // As an old request: it required an origin and had no reservations.
+    await prisma.materialRequestLine.updateMany({ where: { requestId: s.b }, data: { origin: 'NATIONAL' } });
     await prisma.stockReservation.deleteMany({ where: { materialRequestLine: { requestId: s.b } } });
     const old = await get(s.b, 'W2');
     expect(old.lines[0]).toMatchObject({ assigned: 0, unassigned: 25, bundles: [] });
@@ -317,6 +318,22 @@ describe('Material requests (e2e)', () => {
     expect(assigned.lines[0].bundles.map((b) => b.epc)).toEqual([s.epc3]);
     await http().post(`/material-requests/${s.b}/assign`).set(as('W2')).expect(200);
     expect(await active({ materialRequestLine: { requestId: s.b } })).toBe(30);
+  });
+
+  it('any origin serves; only the administrator requires one', async () => {
+    ids.finishE = (await prisma.finish.create({ data: { code: `MR-E-${S}`, description: 'Prueba origen' } })).id;
+    const national = await register(12, 'NATIONAL', ids.finishE);
+    const asked = (extra: object = {}) => ({ lines: [line(12, { finishId: ids.finishE, ...extra })] });
+    // The administrator asks for China: there is none.
+    expect((await send(asked({ origin: 'CHINA' }), 'ADMIN').expect(409)).body.message).toMatch(/no hay paquetes cerrados disponibles/);
+    // From a seller it is ignored (an application not updated yet sends it).
+    const got = (await send(asked({ origin: 'CHINA', supplierId: ids.cn })).expect(201)).body as RequestBody & { lines: { origin: string | null }[] };
+    expect(got.lines[0].bundles.map((b) => b.bundleId)).toEqual([national.id]);
+    expect(got.lines[0].origin).toBeNull();
+    expect(await prisma.materialRequestLine.findFirstOrThrow({ where: { requestId: got.id } })).toMatchObject({ origin: null, supplierId: null, supplierName: null });
+    const worker = Object.entries(U).find(([, id]) => id === got.assignee.id)![0];
+    expect((await pick(got.id, { epc: national.epc }, worker).expect(200)).body.message).toMatch(/^Coincide/);
+    expect((await prisma.task.findFirstOrThrow({ where: { materialRequestId: got.id } })).description).not.toMatch(/China|Nacional/);
   });
 
   it('a line is taken out only without closed bundles (material in bundles without chip); with every line out the request is cancelled', async () => {

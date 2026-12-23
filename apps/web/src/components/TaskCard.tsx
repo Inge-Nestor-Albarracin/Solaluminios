@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { describeError } from '../api/client'
 import { formatDateTime } from '../lib/format'
-import { bogotaTime, relative, type Task } from '../lib/tasks'
+import { bogotaTime, durationText, relative, type Task } from '../lib/tasks'
 import { useSession } from '../session/session-context'
+import { ReopenTask } from './ReopenTask'
 import { IconCheck, IconClock, IconUser } from './icons'
 
 const STATUS_LABEL = { pending: 'Pendiente', completed: 'Completada', incomplete: 'Incompleta' } as const
@@ -112,7 +113,7 @@ export function TaskCard({
           <span>
             <IconClock />
             {status === 'completed' && task.completedAt
-              ? `Completada ${formatDateTime(task.completedAt)}`
+              ? `Completada ${formatDateTime(task.completedAt)} · tardó ${durationText(task.createdAt, task.completedAt)}`
               : status === 'incomplete'
                 ? `Venció ${formatDateTime(task.dueAt)}`
                 : `Vence ${relative(task.dueAt, now)} · ${bogotaTime(task.dueAt)}`}
@@ -123,6 +124,7 @@ export function TaskCard({
               {task.assignee.name}
             </span>
           ) : null}
+          {task.dispatch?._count?.comments ? <span>💬 {task.dispatch._count.comments} {task.dispatch._count.comments === 1 ? 'comentario' : 'comentarios'}</span> : null}
           {assignedByOther ? <span className="task-assigned-by">Asignada por {task.createdBy.name}</span> : null}
         </p>
         {error ? <p className="field-error">{error}</p> : null}
@@ -209,6 +211,8 @@ export function TaskCard({
           </button>
         </div>
       ) : null}
+
+      {status === 'incomplete' && user?.role === 'ADMIN' ? <ReopenTask task={task} onReopened={onCompleted} /> : null}
 
       {canComplete ? (
         <div className="task-actions">

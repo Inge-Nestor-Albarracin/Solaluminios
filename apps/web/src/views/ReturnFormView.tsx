@@ -24,6 +24,7 @@ import type { Navigate } from './navigation'
 // approved at once. The warehouse receives it afterwards (its own task).
 export function ReturnFormView({ orderId, navigate }: { orderId: string; navigate: Navigate }) {
   const { request, user } = useSession()
+  const isAdmin = user?.role === 'ADMIN'
   const admin = user?.role === 'ADMIN'
   const data = useLoad<Returnable>(`/sales-orders/${encodeURIComponent(orderId)}/returnable`)
   const approvers = useLoad<{ id: string; name: string }[]>(admin ? null : '/sales/discount-approvers')
@@ -138,7 +139,7 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
               <tr>
                 <th>#</th>
                 <th>Material</th>
-                <th>Origen</th>
+                {isAdmin ? <th>Origen</th> : null}
                 <th className="num">Entregado</th>
                 <th className="num">Ya devuelto o en trámite</th>
                 <th className="num">Devuelve ahora</th>
@@ -155,7 +156,7 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
                     ) : null}
                     {line.referenceDescription ? <small className="cell-sub">{line.referenceDescription}</small> : null}
                   </td>
-                  <td data-label="Origen">{originText(line.origin)}</td>
+                  {isAdmin ? <td data-label="Origen">{originText(line.origin)}</td> : null}
                   <td className="num" data-label="Entregado">
                     {line.delivered} de {line.quantity}
                   </td>

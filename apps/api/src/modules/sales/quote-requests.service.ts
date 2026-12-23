@@ -11,7 +11,7 @@ import { sellerGlobalLimit } from './discount-authorization.js';
 import { QuotesService } from './quotes.service.js';
 import { PricesService } from './prices.service.js';
 import { closeRequest } from './quote-request-close.js';
-import { manualSignature, type ManualPriceItem, type ManualPriceDetails, globalBase, percentText, moneyText } from './sales-shared.js';
+import { bothDiscounts, manualSignature, type ManualPriceItem, type ManualPriceDetails, globalBase, percentText, moneyText } from './sales-shared.js';
 
 // Time the chosen administrator has to answer a discount request. After it the
 // task stays pending, flagged as overdue (it is never lost).
@@ -105,6 +105,7 @@ export class QuoteRequestsService {
           if (pending.requestedPercent?.equals(percent) && pending.approverId === dto.approverId) return;
           throw new ConflictException('Esta cotización ya tiene una solicitud de descuento pendiente; cancélala para enviar otra');
         }
+        await this.requireNoLineDiscount(tx, quoteId);
         if (percent.greaterThan(100)) throw new BadRequestException('El descuento global no puede superar 100 %');
         const saved = await tx.quote.findUniqueOrThrow({
           where: { id: quoteId },
@@ -164,6 +165,7 @@ export class QuoteRequestsService {
       if (request.status === decision) return;
       if (request.status !== 'PENDING') throw new ConflictException(`La solicitud ya está ${DISCOUNT_STATUS[request.status]}`);
       if (locked.status !== 'DRAFT') throw new ConflictException('La cotización ya no está vigente');
+      if (decision === 'APPROVED') await this.requireNoLineDiscount(tx, quoteId);
       await closeRequest(tx, request, decision, decision === 'REJECTED' ? resolution || null : null, user);
       if (decision === 'APPROVED') {
         await this.quotes.reapplyGlobalDiscount(tx, quoteId, request.requestedPercent!);
@@ -183,6 +185,11 @@ export class QuoteRequestsService {
       await enqueue(tx, [{ userId: request.requestedById, kind, dedupeKey: `${kind}:${request.id}` }]);
     });
     return this.quotes.getQuote(quoteId, user);
+  }
+
+  private async requireNoLineDiscount(tx: Tx, quoteId: string) {
+    const line = await tx.quoteLine.findFirst({ where: { quoteId, discountPercent: { gt: 0 } }, orderBy: { lineNo: 'asc' }, select: { lineNo: true } });
+    if (line) throw new ConflictException(bothDiscounts(line.lineNo));
   }
 
   // The request of that kind on that quote, which only the administrator the

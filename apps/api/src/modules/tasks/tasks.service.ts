@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma, Task } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { audit } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { PushService } from '../push/push.service.js';
 import {
@@ -16,6 +17,7 @@ import {
 import type {
   CreateTaskDto,
   ListTasksQueryDto,
+  ReopenTaskDto,
   TaskStatus,
   TaskSummaryQueryDto,
 } from './dto/task.dto.js';
@@ -28,7 +30,7 @@ const taskInclude = {
   assignee: personSelect,
   createdBy: personSelect,
   // Dispatch tasks: link only; requirements come from the dispatch itself.
-  dispatch: { select: { id: true, number: true, status: true, salesOrder: { select: { number: true, customerName: true } } } },
+  dispatch: { select: { id: true, number: true, status: true, salesOrder: { select: { number: true, customerName: true } }, _count: { select: { comments: true } } } },
   // Discount approval tasks: the request and its quote (no prices here).
   discountRequest: { select: { id: true, kind: true, status: true, requestedPercent: true, quote: { select: { id: true, number: true } } } },
   // Material request tasks (prepare / receive): link only.
@@ -94,20 +96,7 @@ export class TasksService {
     }
 
     const now = new Date();
-    const dueAt = new Date(dto.dueAt);
-    if (Number.isNaN(dueAt.getTime())) {
-      throw new BadRequestException('dueAt no es una fecha válida');
-    }
-    if (dueAt.getTime() <= now.getTime() + 60_000) {
-      throw new BadRequestException(
-        'El vencimiento debe ser al menos un minuto en el futuro',
-      );
-    }
-    if (dueAt.getTime() > now.getTime() + MAX_DUE_DAYS * 86_400_000) {
-      throw new BadRequestException(
-        `El vencimiento no puede superar ${MAX_DUE_DAYS} días`,
-      );
-    }
+    const dueAt = futureDue(dto.dueAt, now);
 
     if (assigneeId !== user.id) {
       const assignee = await this.prisma.user.findUnique({
@@ -267,6 +256,27 @@ export class TasksService {
     );
   }
 
+  // «Reanudar» (user, 23/12/2026): the administrator gives a common task that
+  // expired without being done a new deadline. A completed one stays closed,
+  // and the tasks of a flow never expire.
+  async reopen(id: string, dto: ReopenTaskDto, user: SafeUser) {
+    const now = new Date();
+    const dueAt = futureDue(dto.dueAt, now);
+    const task = await this.prisma.$transaction(async (tx) => {
+      const before = await tx.task.findUnique({ where: { id }, include: { assignee: { select: { name: true, active: true } } } });
+      if (!before) throw new NotFoundException('La tarea no existe');
+      if (before.kind !== 'GENERAL') throw new ConflictException('Esa tarea se cierra desde su propio proceso: no se reanuda');
+      if (before.completedAt) throw new ConflictException('La tarea ya está completada: no se reanuda');
+      if (!before.assignee.active) throw new ConflictException(`${before.assignee.name} está inactivo: crea la tarea de nuevo para otra persona`);
+      const { count } = await tx.task.updateMany({ where: { id, completedAt: null, dueAt: { lte: now } }, data: { dueAt } });
+      if (count === 0) throw new ConflictException('La tarea sigue pendiente: no ha vencido');
+      await audit(tx, { entity: 'Task', entityId: id, action: 'REOPENED', userId: user.id, data: { previousDueAt: before.dueAt.toISOString(), dueAt: dueAt.toISOString() } });
+      return tx.task.findUniqueOrThrow({ where: { id }, include: taskInclude });
+    });
+    if (task.assigneeId !== user.id) this.push.notifyTaskAssigned(task.assigneeId);
+    return withStatus(task, now);
+  }
+
   private canSee(task: Pick<Task, 'assigneeId' | 'createdById'>, user: SafeUser) {
     return user.role === 'ADMIN' || task.assigneeId === user.id || task.createdById === user.id;
   }
@@ -279,6 +289,14 @@ export class TasksService {
     }
     return user.id;
   }
+}
+
+function futureDue(value: string, now: Date) {
+  const dueAt = new Date(value);
+  if (Number.isNaN(dueAt.getTime())) throw new BadRequestException('dueAt no es una fecha válida');
+  if (dueAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('El vencimiento debe ser al menos un minuto en el futuro');
+  if (dueAt.getTime() > now.getTime() + MAX_DUE_DAYS * 86_400_000) throw new BadRequestException(`El vencimiento no puede superar ${MAX_DUE_DAYS} días`);
+  return dueAt;
 }
 
 function withStatus<T extends Pick<Task, 'completedAt' | 'dueAt'> & Partial<Pick<Task, 'kind' | 'cancelledAt'>>>(task: T, now: Date) {

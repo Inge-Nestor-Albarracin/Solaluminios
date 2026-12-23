@@ -238,6 +238,7 @@ model Finish {
 }
 
 model User {
+  dispatchComments DispatchComment[] @relation("DispatchCommentAuthor")
   id                         String   @id @default(cuid())
   name                       String
   // Login name, e.g. «pedro.alvarez»: lowercase letters, digits and . _ -
@@ -1432,6 +1433,22 @@ enum DispatchStatus {
   CANCELLED
 }
 
+// Never edited nor deleted; operationKey: a retry does not repeat it.
+model DispatchComment {
+  id           String   @id @default(cuid())
+  dispatchId   String
+  authorId     String
+  text         String
+  operationKey String   @unique
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  dispatch Dispatch @relation(fields: [dispatchId], references: [id], onDelete: Restrict)
+  author   User     @relation("DispatchCommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([dispatchId, createdAt])
+  @@map("dispatch_comments")
+}
+
 model Dispatch {
   id                  String         @id @default(cuid())
   number              String         @unique
@@ -1465,6 +1482,7 @@ model Dispatch {
   readerSessions    ReaderSession[]
   observations      ReaderObservation[]
   notifications     NotificationOutbox[]
+  comments          DispatchComment[]
 
   @@index([salesOrderId])
   @@index([assigneeId, status])
@@ -1777,7 +1795,8 @@ model MaterialRequestLine {
   lineNo               Int
   referenceId          String
   finishId             String
-  origin               MaterialOrigin
+  // null: any origin (only the administrator requires one).
+  origin               MaterialOrigin?
   supplierId           String?
   // Profiles asked (not bundles).
   quantity             Int

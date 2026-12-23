@@ -60,7 +60,8 @@ export function LineEditor({
 }) {
   const { referenceId, finishId } = line.catalog
   const { user } = useSession()
-  const discountError = lineDiscountError(line, user?.role === 'ADMIN', discountAuthorisation)
+  const isAdmin = user?.role === 'ADMIN'
+  const discountError = lineDiscountError(line, isAdmin, discountAuthorisation)
   const discountBy = discountAuthorisation && 'by' in discountAuthorisation ? discountAuthorisation.by : null
   const enc = encodeURIComponent
   const loadedAvailability = useLoad<AvailabilityGroup[]>(referenceId && finishId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}` : null)
@@ -83,7 +84,7 @@ export function LineEditor({
   const chips = untracked && priceData?.chips && priceData.chips.bundles > 0 ? priceData.chips : null
   // An accessory: sold by units from the baskets of the accessories warehouse.
   const accessory = Boolean(referenceId && finishId && priceData?.accessory)
-  const unit = accessory ? 'unid.' : 'perfil'
+  const unit = accessory ? 'unidad' : 'perfil'
   const units = accessory ? 'unidades' : 'perfiles'
   useEffect(() => onPrice(loadedPrice), [loadedPrice]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<LineDraft>) => onChange({ ...line, ...patch })
@@ -151,23 +152,16 @@ export function LineEditor({
             {lengthErr ? <span className="field-error">{lengthErr}</span> : null}
           </Field>
         ) : null}
-        <Field
-          label={untracked ? 'Precio de lista sin IVA' : 'Precio habilitado sin IVA'}
-          hint={
-            untracked
-              ? 'Perfil sin inventario: lo fija administración en la lista de precios; si no hay, usa precio manual.'
-              : 'Lo fija administración; si no hay, o el caso lo pide, usa precio manual.'
-          }
-        >
-          <input readOnly value={enabledPrice ? `${formatMoney(enabledPrice)} / ${unit}` : untracked ? 'Sin precio de lista' : 'Sin precio habilitado'} />
+        {/* Only what the customer pays: unit and total, VAT included (user, 23/12/2026). */}
+        <Field label="Valor unitario" hint={unitWithVat === null ? 'Lo fija administración; si no hay, usa precio manual.' : `Con IVA, por ${length ? `pieza de ${metres(length)} m` : unit}.`}>
+          <input readOnly value={unitWithVat !== null ? formatMoney(unitWithVat) : referenceId && finishId ? 'Sin precio habilitado' : '—'} />
         </Field>
         <Field label="Descuento (%)" hint={discountBy && !discountError ? `Autorizado por ${discountBy}` : undefined}>
           <input inputMode="decimal" value={line.discountPercent} onChange={(e) => set({ discountPercent: e.target.value })} />
           {discountError ? <span className="field-error">{discountError}</span> : null}
         </Field>
-        {/* Fixed at 19 % (user, 17/12/2026): shown, never edited. */}
-        <Field label="IVA de venta (%)" hint="Fijo: 19 %.">
-          <input readOnly value="19" aria-readonly="true" />
+        <Field label="Valor total" hint="Con IVA y con el descuento del renglón.">
+          <input readOnly value={amounts ? formatMoney(amounts.total) : '—'} />
         </Field>
       </div>
       <label className="check manual-toggle">
@@ -226,9 +220,9 @@ export function LineEditor({
         ) : null}
         {availability.data && !untracked && !retal ? (
           <span>
-            Disponible{line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}{line.supplierId ? ' de ese proveedor' : ''}
+            Disponible{line.origin && isAdmin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}{line.supplierId ? ' de ese proveedor' : ''}
             {myPlace ? ` en ${myPlace.name} (tu sucursal)` : accessory ? ' en las canastas' : ''}: <strong>{available.toLocaleString('es-CO')}</strong> {units}
-            {unknown > 0 ? ` · ${unknown.toLocaleString('es-CO')} más de origen desconocido (no se usan sin clasificar)` : ''}
+            {unknown > 0 ? ` · ${unknown.toLocaleString('es-CO')} más sin clasificar (no se usan)` : ''}
             {!myPlace && elsewhere.length > 0 ? ` (${elsewhereText})` : ''}
           </span>
         ) : null}
@@ -243,9 +237,9 @@ export function LineEditor({
         ) : null}
         {line.origin ? (
           <span>
-            Esta cotización exige origen {ORIGIN_LABEL[line.origin]}.{' '}
+            {isAdmin ? `Esta cotización exige origen ${ORIGIN_LABEL[line.origin]}.` : 'Este renglón exige un material en particular.'}{' '}
             <button type="button" className="text-button" onClick={() => set({ origin: null })}>
-              Vender de cualquier origen
+              {isAdmin ? 'Vender de cualquier origen' : 'Vender del que haya'}
             </button>
           </span>
         ) : null}
@@ -261,23 +255,6 @@ export function LineEditor({
             <button type="button" className="text-button" onClick={() => set({ lengthMeters: '' })}>
               Vender perfiles completos
             </button>
-          </span>
-        ) : null}
-        {length && pieceUnit !== null ? (
-          <span>
-            Cada pieza de {metres(length)} m vale el {(Math.round((length / 6) * 1000) / 10).toLocaleString('es-CO')} % del perfil: <strong>{formatMoney(pieceUnit)}</strong> sin IVA
-          </span>
-        ) : null}
-        {unitWithVat !== null ? (
-          <span>
-            {length ? `Precio de cada pieza con IVA de venta: ` : 'Precio unitario con IVA de venta: '}<strong>{formatMoney(unitWithVat)}</strong>
-          </span>
-        ) : null}
-        {amounts ? (
-          <span>
-            Subtotal sin IVA {formatMoney(amounts.subtotal)}
-            {amounts.discount > 0 ? ` · Descuento ${formatMoney(amounts.discount)}` : ''} · IVA {formatMoney(amounts.tax)} ·{' '}
-            <strong>Total {formatMoney(amounts.total)}</strong>
           </span>
         ) : null}
         {priceData && !priceData.available && !line.manual ? <span className="field-error">{priceData.message} También puedes usar precio manual.</span> : null}

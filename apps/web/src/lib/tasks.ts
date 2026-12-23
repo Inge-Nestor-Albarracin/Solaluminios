@@ -51,7 +51,7 @@ export interface Task {
   // Material request tasks: prepare and ship / mark received.
   materialRequest?: { id: string; number: string; status: string } | null
   dispatchId?: string | null
-  dispatch?: { id: string; number: string; status: 'OPEN' | 'CONFIRMED' | 'CANCELLED'; salesOrder?: { number: string; customerName: string } } | null
+  dispatch?: { id: string; number: string; status: 'OPEN' | 'CONFIRMED' | 'CANCELLED'; salesOrder?: { number: string; customerName: string }; _count?: { comments: number } } | null
   discountRequest?: {
     id: string
     status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
@@ -83,6 +83,13 @@ export function addDaysIso(date: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+export const DEFAULT_TIME = '18:00'
+// Today at 18:00 if still ahead, otherwise tomorrow (Bogotá time).
+export function defaultDueDate(): string {
+  const today = todayIso()
+  return new Date(dueAtIso(today, DEFAULT_TIME)).getTime() > Date.now() + 60_000 ? today : addDaysIso(today, 1)
+}
+
 // Calendar day (YYYY-MM-DD) of an instant, in Bogotá.
 export function bogotaDay(value: string | Date): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -99,6 +106,17 @@ export function bogotaTime(value: string | Date): string {
     hour: 'numeric',
     minute: '2-digit',
   }).format(new Date(value))
+}
+
+// How long it took, from when it was assigned until it was done (nights and
+// Sundays included): «2 h 15 min», «3 d 4 h».
+export function durationText(from: string, to: string): string {
+  const minutes = Math.floor((new Date(to).getTime() - new Date(from).getTime()) / 60_000)
+  if (minutes < 1) return 'menos de 1 min'
+  const [days, hours, rest] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60), minutes % 60]
+  if (days > 0) return `${days} d${hours ? ` ${hours} h` : ''}`
+  if (hours > 0) return `${hours} h${rest ? ` ${rest} min` : ''}`
+  return `${rest} min`
 }
 
 // Group label for the pending list (weekly view).

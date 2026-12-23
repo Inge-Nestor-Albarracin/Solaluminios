@@ -204,10 +204,12 @@ describe('Authorisation of discounts above the seller limit (e2e)', () => {
     await convert(older.id, 'ADMIN').expect(200);
     expect(await orderOf(older.id)).toMatchObject({ globalDiscountApprovedById: U.ADMIN });
     // Up to 3 % the order needs no authorisation (and records none).
-    const plain = (await create('SALES', [line({ discountPercent: '3' })], { globalDiscountPercent: '3' }).expect(201)).body as QuoteBody;
+    const plain = (await create('SALES', [line()], { globalDiscountPercent: '3' }).expect(201)).body as QuoteBody;
     await convert(plain.id).expect(200);
     expect(await orderOf(plain.id)).toMatchObject({ globalDiscountApprovedById: null });
-    expect((await orderOf(plain.id)).lines[0]).toMatchObject({ discountApprovedById: null });
+    const perLine = (await create('SALES', [line({ discountPercent: '3' })]).expect(201)).body as QuoteBody;
+    await convert(perLine.id).expect(200);
+    expect((await orderOf(perLine.id)).lines[0]).toMatchObject({ discountApprovedById: null });
   });
 
   // QA SEC-02: when an administrator approves manual prices and the base

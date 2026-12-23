@@ -3,6 +3,7 @@ import { ApiError, describeError } from '../api/client'
 import { FixedReaderPanel } from '../components/FixedReaderPanel'
 import { ReadRange } from '../components/ReadRange'
 import { IconScan } from '../components/icons'
+import { DispatchComments } from '../components/DispatchComments'
 import { DispatchLineGuide } from '../components/DispatchLineGuide'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
 import type { TagRead } from '../lib/chafon'
@@ -238,6 +239,8 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
       {data.progress.overdue ? <Notice kind="warning">Despacho atrasado: sigue pendiente; el plazo vencido no libera reservas ni confirma nada.</Notice> : null}
       {data.status === 'CONFIRMED' ? <Notice kind="success">Salida confirmada {data.confirmedAt ? formatDateTime(data.confirmedAt) : ''}{data.confirmedBy ? ` por ${data.confirmedBy.name}` : ''}.</Notice> : null}
       {data.status === 'CANCELLED' ? <Notice kind="warning">Despacho cancelado: {data.cancelReason}</Notice> : null}
+
+      <DispatchComments dispatchId={data.id} comments={data.comments} />
 
       {/* What is left, in one sentence, before anything else. */}
       {open ? (

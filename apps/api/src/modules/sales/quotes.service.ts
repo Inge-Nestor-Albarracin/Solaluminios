@@ -38,6 +38,7 @@ import { closeRequest } from './quote-request-close.js';
 import {
   forViewer,
   authorSelect,
+  bothDiscounts,
   manualKey,
   manualSignature,
   type ManualPriceDetails,
@@ -493,6 +494,9 @@ export class QuotesService {
         supplierName,
       });
     }
+    // A quote takes discounts per line or one global, never both (user, 23/12/2026).
+    const discounted = rows.findIndex((row) => dec(row.discountPercent as Decimal).greaterThan(0));
+    if (discounted >= 0 && globalDiscountPercent.greaterThan(0)) throw new BadRequestException(bothDiscounts(discounted + 1));
     // The global discount needs every line: it is split over them by base.
     const base = bases.reduce((total, line) => total.plus(line.lineSubtotal).minus(line.discountAmount), ZERO);
     // Money columns are Decimal(18,2): an absurd amount is a typing mistake

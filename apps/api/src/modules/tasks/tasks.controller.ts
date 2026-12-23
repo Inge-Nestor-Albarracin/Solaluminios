@@ -16,6 +16,7 @@ import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import {
   CreateTaskDto,
   ListTasksQueryDto,
+  ReopenTaskDto,
   TaskSummaryQueryDto,
 } from './dto/task.dto.js';
 import { TasksService } from './tasks.service.js';
@@ -50,6 +51,13 @@ export class TasksController {
   @Get(':id')
   get(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.tasks.get(id, sessionUser(request));
+  }
+
+  @Roles('ADMIN')
+  @Patch(':id/reopen')
+  @HttpCode(HttpStatus.OK)
+  reopen(@Param('id') id: string, @Body() dto: ReopenTaskDto, @Req() request: AuthenticatedRequest) {
+    return this.tasks.reopen(id, dto, sessionUser(request));
   }
 
   @Roles(...ALL_ROLES)

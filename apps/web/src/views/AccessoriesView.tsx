@@ -131,7 +131,7 @@ export function AccessoriesView({ navigate }: { navigate: Navigate }) {
                 <small>
                   <span className="mono">{basket.epc}</span>
                   {basket.reference.brand ? ` · ${basket.reference.brand}` : ''}
-                  {basket.origin ? ` · ${ORIGIN_LABEL[basket.origin]}` : ''}
+                  {admin && basket.origin ? ` · ${ORIGIN_LABEL[basket.origin]}` : ''}
                   {admin ? ` · ${basket.inventoryLocation.branch.name} · ${basket.inventoryLocation.name}` : ''}
                 </small>
               </span>

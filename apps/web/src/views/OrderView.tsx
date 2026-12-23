@@ -242,7 +242,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                   <td data-label="#">{line.lineNo}</td>
                   <td data-label="Material">
                     {lineMaterial(line)} · {line.finishDescription ?? line.finishCode}
-                    {restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
+                    {isAdmin && restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
                     {line.accessory ? <span className="cell-sub"> Accesorio (unidades)</span> : null}
                     {line.manualPrice ? (
                       <span className="cell-sub" title={line.priceReason ?? undefined}>
@@ -322,7 +322,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
               <ul>
                 {shortages.map((s) => (
                   <li key={s.lineNo}>
-                    Renglón {s.lineNo} ({s.referenceCode} {s.finishCode}{s.origin ? `, ${ORIGIN_LABEL[s.origin]}` : ''}): requiere {s.required}, disponibles {s.available}, faltan <strong>{s.missing}</strong>
+                    Renglón {s.lineNo} ({s.referenceCode} {s.finishCode}{isAdmin && s.origin ? `, ${ORIGIN_LABEL[s.origin]}` : ''}): requiere {s.required}, disponibles {s.available}, faltan <strong>{s.missing}</strong>
                   </li>
                 ))}
               </ul>
@@ -386,7 +386,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
               {data.lines.filter((line) => line.unauthorisedQuantity > 0 && Boolean(line.accessory) === dispatchForm.accessories).map((line) => (
                 <Field
                   key={line.id}
-                  label={`Renglón ${line.lineNo}: ${lineMaterial(line)}${line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}`}
+                  label={`Renglón ${line.lineNo}: ${lineMaterial(line)}${isAdmin && line.origin ? ` ${ORIGIN_LABEL[line.origin]}` : ''}`}
                   hint={`Hasta ${line.unauthorisedQuantity} ${line.accessory ? 'unidades' : 'perfiles'}`}
                 >
                   <input

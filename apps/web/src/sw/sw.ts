@@ -54,6 +54,7 @@ const MESSAGES: Record<string, { body: string; view: View }> = {
   'dispatch-incident': { body: 'Hay una incidencia en un despacho. Revísala en la aplicación.', view: 'dispatches' },
   'dispatch-confirmed': { body: 'Se confirmó la salida de un despacho de tu orden.', view: 'sales' },
   'dispatch-overdue': { body: 'Un despacho está atrasado. Revísalo en la aplicación.', view: 'dispatches' },
+  'dispatch-comment': { body: 'Hay un comentario nuevo en un despacho. Ábrelo en Despachos.', view: 'dispatches' },
   'discount-requested': { body: 'Te pidieron autorizar un descuento. Revísalo en Tareas.', view: 'tasks' },
   'discount-approved': { body: 'Aprobaron tu solicitud de descuento. Revisa la cotización en Ventas.', view: 'sales' },
   'discount-rejected': { body: 'Rechazaron tu solicitud de descuento. Revisa la cotización en Ventas.', view: 'sales' },

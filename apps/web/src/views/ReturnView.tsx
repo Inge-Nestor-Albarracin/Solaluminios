@@ -24,6 +24,7 @@ const dayLabel = (value: string) => value.split('-').reverse().join('/')
 // The warehouse never sees money.
 export function ReturnView({ id, navigate, onChanged }: { id: string; navigate: Navigate; onChanged?: () => void }) {
   const { request, user } = useSession()
+  const isAdmin = user?.role === 'ADMIN'
   const role = user?.role
   const item = useLoad<SalesReturn>(`/sales-returns/${encodeURIComponent(id)}`)
   const [busy, setBusy] = useState(false)
@@ -125,7 +126,7 @@ export function ReturnView({ id, navigate, onChanged }: { id: string; navigate: 
               <tr>
                 <th>#</th>
                 <th>Material</th>
-                <th>Origen</th>
+                {isAdmin ? <th>Origen</th> : null}
                 <th className="num">Pedido a devolver</th>
                 {data.status === 'RECEIVED' ? (
                   <>
@@ -152,7 +153,7 @@ export function ReturnView({ id, navigate, onChanged }: { id: string; navigate: 
                       </small>
                     ) : null}
                   </td>
-                  <td data-label="Origen">{originText(line.origin)}</td>
+                  {isAdmin ? <td data-label="Origen">{originText(line.origin)}</td> : null}
                   <td className="num" data-label="Pedido a devolver">
                     {line.quantity} de {line.orderedQuantity}
                   </td>

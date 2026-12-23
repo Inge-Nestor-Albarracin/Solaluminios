@@ -10,6 +10,7 @@ export type NotificationKind =
   | 'dispatch-incident'
   | 'dispatch-confirmed'
   | 'dispatch-overdue'
+  | 'dispatch-comment'
   // Global discount of a quote: to the chosen administrator / to the seller
   // (approved or rejected; «resolved» only for notices queued before).
   | 'discount-requested'

@@ -63,6 +63,7 @@ export function DispatchesView({ navigate }: { navigate: Navigate }) {
                 <span className="doc-side">
                   <small>{formatDateTime(item.dueAt)}</small>
                   {overdue ? <span className="badge badge-warning">Atrasado</span> : null}
+                  {item._count.comments > 0 ? <small>💬 {item._count.comments}</small> : null}
                   {item._count.incidents > 0 ? <span className="badge badge-warning">{item._count.incidents} incidencias</span> : null}
                   <span className="badge">{DISPATCH_STATUS_LABEL[item.status]}</span>
                 </span>

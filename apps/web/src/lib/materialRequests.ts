@@ -48,7 +48,7 @@ export interface MaterialRequestLine {
   referenceDescription: string | null
   finishCode: string
   finishDescription: string | null
-  origin: MaterialOrigin
+  origin: MaterialOrigin | null
   supplierName: string | null
   requested: number
   prepared: number

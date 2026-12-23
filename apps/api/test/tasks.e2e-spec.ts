@@ -54,6 +54,7 @@ describe('Tasks (e2e)', () => {
       const removed = await prisma.task.deleteMany({
         where: { OR: [{ assigneeId: { in: users } }, { createdById: { in: users } }] },
       });
+      await prisma.auditEvent.deleteMany({ where: { userId: { in: users } } });
       await prisma.user.deleteMany({ where: { id: { in: users } } });
       console.info('E2E tasks removed:', removed.count, 'users:', users.length);
     }
@@ -194,6 +195,26 @@ describe('Tasks (e2e)', () => {
     expect(ids1).not.toContain(soon.id);
     const ids2 = (await list('?status=incomplete&pageSize=100').expect(200)).body.items.map((t: { id: string }) => t.id);
     expect(ids2).toContain(soon.id);
+  });
+
+  it('only ADMIN gives an expired task a new deadline; completed, pending and flow tasks are not reopened', async () => {
+    const reopen = (id: string, dueAt: string, role: UserRole = 'ADMIN') => http().patch(`/tasks/${id}/reopen`).set(headers[role]).send({ dueAt });
+    const expired = await insertExpired('WAREHOUSE', 'Contar burro 9');
+    for (const role of ['WAREHOUSE', 'SALES', 'READ_ONLY'] as const) await reopen(expired.id, inHours(3), role).expect(403);
+    await reopen(expired.id, new Date(Date.now() - 1000).toISOString()).expect(400);
+    const back = (await reopen(expired.id, inHours(3)).expect(200)).body;
+    expect(back).toMatchObject({ status: 'pending', assigneeId: ids.WAREHOUSE });
+    // Since it was assigned, not since it was reopened.
+    expect(new Date(back.createdAt).getTime()).toBe(expired.createdAt.getTime());
+    expect((await prisma.auditEvent.findFirstOrThrow({ where: { entityId: expired.id, action: 'REOPENED' } })).data).toMatchObject({ previousDueAt: expired.dueAt.toISOString() });
+    expect((await reopen(expired.id, inHours(5)).expect(409)).body.message).toMatch(/no ha vencido/);
+    await http().patch(`/tasks/${expired.id}/complete`).set(headers.WAREHOUSE).expect(200);
+    expect((await reopen(expired.id, inHours(5)).expect(409)).body.message).toMatch(/completada/);
+    const notice = await prisma.task.create({ data: { title: 'x', kind: 'INCOMPLETE_BUNDLE', dueAt: new Date(Date.now() - 1000), createdAt: new Date(Date.now() - 5000), assigneeId: ids.ADMIN, createdById: ids.ADMIN } });
+    await reopen(notice.id, inHours(3)).expect(409);
+    const gone = await insertExpired('WAREHOUSE', 'De alguien inactivo');
+    await prisma.task.update({ where: { id: gone.id }, data: { assigneeId: ids.INACTIVE } });
+    expect((await reopen(gone.id, inHours(3)).expect(409)).body.message).toMatch(/inactivo/);
   });
 
   it('summary counts match the lists', async () => {

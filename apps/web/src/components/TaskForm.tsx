@@ -1,20 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { describeError } from '../api/client'
 import { todayIso } from '../lib/format'
-import { addDaysIso, bogotaTime, dueAtIso, relative, type Task, type TaskPerson } from '../lib/tasks'
+import { DEFAULT_TIME, bogotaTime, defaultDueDate, dueAtIso, relative, type Task, type TaskPerson } from '../lib/tasks'
 import { useNow } from '../lib/useNow'
 import { useUnsavedWork } from '../pwa/workGuard'
 import { useSession } from '../session/session-context'
 import { IconArrow } from './icons'
 import { Field, Notice } from './ui'
-
-const DEFAULT_TIME = '18:00'
-
-// Today at 18:00 if still ahead, otherwise tomorrow (Bogotá time).
-function defaultDate(): string {
-  const today = todayIso()
-  return new Date(dueAtIso(today, DEFAULT_TIME)).getTime() > Date.now() + 60_000 ? today : addDaysIso(today, 1)
-}
 
 // New task. Employees create tasks for themselves; ADMIN can also assign
 // them to another active user ("people" is only passed for ADMIN).
@@ -22,7 +14,7 @@ export function TaskForm({ people, onCreated }: { people: TaskPerson[] | null; o
   const { request, user } = useSession()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [date, setDate] = useState(defaultDate)
+  const [date, setDate] = useState(defaultDueDate)
   const [time, setTime] = useState(DEFAULT_TIME)
   const [assigneeId, setAssigneeId] = useState('')
   const [pending, setPending] = useState(false)

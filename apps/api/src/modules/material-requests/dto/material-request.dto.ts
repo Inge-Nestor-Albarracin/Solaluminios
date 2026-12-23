@@ -39,8 +39,11 @@ export class MaterialRequestLineDto {
   @MaxLength(50)
   finishId!: string;
 
+  // Omitted: any origin. Only the administrator requires one (or a
+  // supplier); from anybody else it is ignored.
+  @IsOptional()
   @IsEnum(MaterialOrigin, { message: 'El origen es China (CHINA) o Nacional (NATIONAL)' })
-  origin!: MaterialOrigin;
+  origin?: MaterialOrigin;
 
   // Only when the material must come from one supplier.
   @Transform(trim)
@@ -132,8 +135,9 @@ export class ClosedStockQueryDto extends WorkersQueryDto {
   @MaxLength(50)
   finishId!: string;
 
+  @IsOptional()
   @IsEnum(MaterialOrigin)
-  origin!: MaterialOrigin;
+  origin?: MaterialOrigin;
 
   @Transform(trim)
   @IsOptional()

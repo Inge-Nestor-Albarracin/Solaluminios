@@ -80,6 +80,10 @@ export function pieceLength(line: LineDraft): number | null | undefined {
   if (length <= 0 || length > 6) return undefined
   return length === 6 ? null : length
 }
+// What the customer pays for each profile, piece or unit, with sales VAT.
+export const unitWithTax = (unitPrice: string, taxRatePercent: string, length: number | null) =>
+  Math.round((length ? pieceCents(unitPrice, length) : Math.round(Number(unitPrice) * 100)) * (1 + Number(decimal(taxRatePercent)) / 100)) / 100
+
 export function lengthError(line: LineDraft, saleType: SaleType): string | null {
   const length = pieceLength(line)
   if (length === undefined) return 'Escribe la medida en metros, hasta 6 y con máximo 2 decimales (p. ej. 3,5).'

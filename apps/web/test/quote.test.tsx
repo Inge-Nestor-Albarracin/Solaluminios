@@ -105,6 +105,33 @@ describe('Cotización nueva', () => {
     expect(line1().getByLabelText<HTMLInputElement>(/^Cantidad/).value).toBe('2')
   })
 
+  it('por renglón solo muestra valor unitario y total, con IVA; el desglose queda al final', async () => {
+    const { user } = await filled()
+    const value = (label: RegExp) => line1().getByLabelText<HTMLInputElement>(label).value.replace(/\s/g, ' ')
+    await waitFor(() => expect(value(/^Valor unitario/)).toBe('$ 11.900'))
+    expect(value(/^Valor total/)).toBe('$ 23.800')
+    expect(textOf(document.querySelector('.quote-line'))).not.toMatch(/sin IVA|Subtotal|IVA de venta/)
+    expect(totals()).toMatch(/Subtotal.*IVA.*Total \$ 23\.800/)
+    await user.type(line1().getByLabelText(/^Medida por pieza/), '3')
+    expect(value(/^Valor unitario/)).toBe('$ 5.950')
+    expect(value(/^Valor total/)).toBe('$ 11.900')
+    await retype(user, line1().getByLabelText(/^Descuento \(%\)/), '2')
+    expect(value(/^Valor total/)).toBe('$ 11.662')
+  })
+
+  it('descuento por renglón y global no se combinan, tampoco el administrador', async () => {
+    const { user } = await filled({}, person('ADMIN'))
+    const global = screen.getByLabelText<HTMLInputElement>(/^Descuento global/)
+    await retype(user, global, '2')
+    await waitFor(() => expect(blocker()).toBe(''))
+    await retype(user, line1().getByLabelText(/^Descuento \(%\)/), '1')
+    expect(blocker()).toContain('El renglón 1 ya tiene descuento: no se combina con el global')
+    expect(saveButton()).toHaveProperty('disabled', true)
+    await retype(user, global, '0')
+    expect(blocker()).toBe('')
+    expect(global.disabled).toBe(true)
+  })
+
   it('avisa en rojo si no hay material o no alcanza', async () => {
     const { user } = await filled()
     const warning = () => textOf(document.querySelector('.stock-warning'))

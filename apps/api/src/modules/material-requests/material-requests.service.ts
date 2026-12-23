@@ -136,8 +136,10 @@ export class MaterialRequestsService {
 
           const lines: Prisma.MaterialRequestLineUncheckedCreateWithoutRequestInput[] = [];
           const seen = new Map<string, number>();
-          for (const [index, line] of dto.lines.entries()) {
-            const key = [line.referenceId, line.finishId, line.origin, line.supplierId ?? ''].join('|');
+          for (const [index, sent] of dto.lines.entries()) {
+            // Origin and supplier: only the administrator chooses them.
+            const line = user.role === 'ADMIN' ? sent : { ...sent, origin: undefined, supplierId: undefined };
+            const key = [line.referenceId, line.finishId, line.origin ?? '', line.supplierId ?? ''].join('|');
             if (seen.has(key)) throw new BadRequestException(`Renglón ${index + 1}: repite el material del renglón ${seen.get(key)}; suma las cantidades en uno`);
             seen.set(key, index + 1);
             const reference = await tx.reference.findUnique({ where: { id: line.referenceId }, include: withFamilyKind });
@@ -149,7 +151,7 @@ export class MaterialRequestsService {
             let supplierName: string | null = null;
             if (line.supplierId) {
               const supplier = await tx.supplier.findUnique({ where: { id: line.supplierId } });
-              if (!supplier?.active || !supplier.origins.includes(line.origin)) {
+              if (!supplier?.active || (line.origin && !supplier.origins.includes(line.origin))) {
                 throw new BadRequestException(`Renglón ${index + 1}: el proveedor no está activo o no suministra ese origen`);
               }
               supplierName = supplier.name;
@@ -158,7 +160,7 @@ export class MaterialRequestsService {
               lineNo: index + 1,
               referenceId: reference.id,
               finishId: finish.id,
-              origin: line.origin,
+              origin: line.origin ?? null,
               supplierId: line.supplierId ?? null,
               quantity: line.quantity,
               referenceCode: reference.code,
@@ -194,7 +196,7 @@ export class MaterialRequestsService {
               );
             }
           }
-          const summary = lines.map((line) => `${line.quantity} perfiles ${line.referenceCode} ${line.finishCode} (${line.origin === 'CHINA' ? 'China' : 'Nacional'})`).join('; ');
+          const summary = lines.map((line) => `${line.quantity} perfiles ${line.referenceCode} ${line.finishCode}${line.origin ? ` (${line.origin === 'CHINA' ? 'China' : 'Nacional'})` : ''}`).join('; ');
           await tx.task.create({
             data: {
               title: `Solicitud ${request.number} · ${source.name} → ${destination.name}`,
@@ -429,7 +431,7 @@ export class MaterialRequestsService {
   private closedBundles(
     client: Tx | PrismaService,
     sourceLocationId: string,
-    line: { referenceId: string; finishId: string; origin: 'CHINA' | 'NATIONAL'; supplierId: string | null },
+    line: { referenceId: string; finishId: string; origin: 'CHINA' | 'NATIONAL' | null; supplierId: string | null },
   ) {
     return client.bundle.findMany({
       where: {
@@ -440,7 +442,9 @@ export class MaterialRequestsService {
         openedAt: null,
         chipless: false,
         basket: false,
-        lot: { origin: line.origin, ...(line.supplierId ? { supplierId: line.supplierId } : {}) },
+        // Never one without provenance: it is classified first.
+        lotId: { not: null },
+        lot: { ...(line.origin ? { origin: line.origin } : {}), ...(line.supplierId ? { supplierId: line.supplierId } : {}) },
         reservations: { none: { status: 'ACTIVE' } },
       },
       orderBy: [{ quantity: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
@@ -453,7 +457,7 @@ export class MaterialRequestsService {
   // available.
   private async assignLine(
     tx: Tx,
-    line: { id: string; referenceId: string; finishId: string; origin: 'CHINA' | 'NATIONAL'; supplierId: string | null },
+    line: { id: string; referenceId: string; finishId: string; origin: 'CHINA' | 'NATIONAL' | null; supplierId: string | null },
     sourceLocationId: string,
     needed: number,
     userId: string,
@@ -485,7 +489,7 @@ export class MaterialRequestsService {
     const bundles = await this.closedBundles(this.prisma, query.sourceLocationId, {
       referenceId: query.referenceId,
       finishId: query.finishId,
-      origin: query.origin,
+      origin: query.origin ?? null,
       supplierId: query.supplierId ?? null,
     });
     return { bundles: bundles.length, profiles: bundles.reduce((sum, bundle) => sum + bundle.quantity, 0) };

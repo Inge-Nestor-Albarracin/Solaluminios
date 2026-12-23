@@ -62,9 +62,20 @@ estado, funcionamiento, servidor e historia.
 - En despachos y solicitudes la pistola arranca en alcance corto; ella guarda ese
   alcance, así que en Buscar chip o Lectura masiva puede haber que subirlo.
 - La tarea y la pantalla de un despacho llevan de título al cliente.
+- **Origen y proveedor** solo los ve el administrador. Una solicitud a bodega
+  acepta cualquier origen; solo él puede exigir uno. Bodega lo indica al
+  registrar paquetes.
+- La cotización muestra por renglón solo valor unitario y total, **con IVA**; el
+  desglose va en los totales. El PDF conserva el detalle sin IVA.
+- El despacho tiene comentarios (vendedor, bodega y administrador), también
+  después de salir; no se editan ni borran y avisan a los demás.
+- Una tarea completada dice cuánto tardó desde que se asignó. Solo el
+  administrador reanuda una tarea común vencida, con nueva fecha.
 - El vendedor escoge referencia y color, no el origen. Se vende al precio
   habilitado más caro entre China y Nacional.
 - El precio más caro queda habilitado y **no baja solo**.
+- Descuento por renglón **o** global, nunca los dos en una cotización, tampoco el
+  administrador (las viejas con ambos se convierten; al editarlas se quita uno).
 - Descuento por renglón o global: hasta 3 % sin permiso. Más, o un precio
   manual, lo autoriza un administrador.
 - IVA de venta: 19 % fijo. Ensamble e instalación van sin IVA ni descuento y no
@@ -698,7 +709,7 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 | Monorepo | pnpm 11.4.0, Node 24 |
 | `apps/api` | NestJS 12 ESM, TypeScript 6, Prisma 7.8.0 con adapter-pg, ExcelJS, PDFKit, web-push, vitest, oxlint |
 | `apps/web` | React 19, Vite 8, vite-plugin-pwa (`src/sw/sw.ts`), vitest con testing-library |
-| Base | PostgreSQL 18; 53 modelos y 58 migraciones (última `20261222150000`) |
+| Base | PostgreSQL 18; 54 modelos y 59 migraciones (última `20261223090000`) |
 
 - **Módulos:** accessories, auth, catalog, dispatch, inventory, locations,
   material-requests, notifications, packing-lists, push, readers, returns, sales,
@@ -752,7 +763,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (22/12):** 393 e2e, 150 unitarias, 96 de
+- **Última corrida completa local (23/12):** 396 e2e, 150 unitarias, 104 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1123,6 +1134,8 @@ no es confirmada y una lectura de antena no es un movimiento.
   (21, 22, 34, 35, 37, 42, 44, 48): ver «Reglas vigentes»; filtros de color en
   Compras, de familia, referencia y color en Precios de venta, y de categoría en
   Referencias.
+- **23:** siete cambios pequeños del cliente (7, 8, 13, 25, 27, 30, 41): ver «Reglas
+  vigentes». De los 50 puntos van 24 hechos.
 
 ---
 

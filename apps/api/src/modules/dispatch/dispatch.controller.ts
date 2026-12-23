@@ -19,6 +19,7 @@ import { DispatchService } from './dispatch.service.js';
 import {
   ConfirmDispatchDto,
   CreateDispatchDto,
+  DispatchCommentDto,
   DispatchQueryDto,
   PrepareLooseDto,
   ReassignDispatchDto,
@@ -124,6 +125,13 @@ export class DispatchController {
   @HttpCode(HttpStatus.OK)
   confirm(@Param('id') id: string, @Body() dto: ConfirmDispatchDto, @Req() request: AuthenticatedRequest) {
     return this.dispatches.confirm(id, dto.operationKey, sessionUser(request));
+  }
+
+  // Whoever sees the dispatch writes in it, open or already closed.
+  @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
+  @Post('dispatches/:id/comments')
+  comment(@Param('id') id: string, @Body() dto: DispatchCommentDto, @Req() request: AuthenticatedRequest) {
+    return this.dispatches.comment(id, dto, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')

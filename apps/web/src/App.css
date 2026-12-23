@@ -2430,6 +2430,69 @@ tr.subrow td:first-child {
   color: var(--muted);
 }
 
+/* The new deadline takes the row below the task. */
+.task-card:has(.task-reopen) {
+  flex-direction: column;
+}
+
+.task-reopen {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  width: 100%;
+}
+
+.task-reopen .field {
+  flex: 1 1 130px;
+  width: auto;
+}
+
+.task-reopen .button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* Conversation of a dispatch. */
+.comment-list {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.comment-list li {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.comment-list li.own {
+  background: var(--info-bg);
+}
+
+.comment-list p {
+  margin-top: 2px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.comment-form {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.comment-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+
 /* Numbers of the dispatch, under its customer. */
 .task-subtitle {
   margin-top: 2px;

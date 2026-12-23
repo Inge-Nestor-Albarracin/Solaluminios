@@ -7,6 +7,7 @@ import { ORIGIN_LABEL, type Supplier } from '../lib/commerce'
 import { formatDateTime, rackLabel, referenceParts } from '../lib/format'
 import { EMPTY_CATALOG, EMPTY_LOCATION, type CatalogValue, type LocationValue } from '../lib/forms'
 import { queryString, useLoad } from '../lib/useLoad'
+import { useSession } from '../session/session-context'
 import type { Navigate } from './navigation'
 
 const PAGE_SIZE = 25
@@ -18,6 +19,7 @@ export function BundlesView({
   navigate: Navigate
   initialCatalog?: Partial<CatalogValue>
 }) {
+  const isAdmin = useSession().user?.role === 'ADMIN'
   const [catalog, setCatalog] = useState<CatalogValue>({ ...EMPTY_CATALOG, ...initialCatalog })
   const [location, setLocation] = useState<LocationValue>(EMPTY_LOCATION)
   const [available, setAvailable] = useState('')
@@ -26,7 +28,7 @@ export function BundlesView({
   const [supplierId, setSupplierId] = useState('')
   const [page, setPage] = useState(1)
   // Inactive suppliers too: older bundles may come from them.
-  const suppliers = useLoad<Supplier[]>('/suppliers')
+  const suppliers = useLoad<Supplier[]>(isAdmin ? '/suppliers' : null)
   const supplierOptions = (suppliers.data ?? []).filter((supplier) => origin === '' || supplier.origins.includes(origin as Supplier['origins'][number]))
 
   const path = `/inventory/bundles${queryString({
@@ -73,7 +75,7 @@ export function BundlesView({
       <PageHeader
         eyebrow="Inventario · Paquetes"
         title="Paquetes"
-        description="Todos los paquetes registrados, del más reciente al más antiguo. Filtra por producto, ubicación, procedencia o estado."
+        description="Todos los paquetes registrados, del más reciente al más antiguo. Filtra por producto, ubicación o estado."
       />
 
       <FilterPanel activeCount={activeCount} onClear={clear}>
@@ -86,6 +88,8 @@ export function BundlesView({
             <option value="false">Agotados</option>
           </select>
         </Field>
+        {/* Origin and supplier: only the administrator (user, 23/12/2026). */}
+        {isAdmin ? <>
         <Field label="Procedencia">
           <select
             value={origin}
@@ -114,6 +118,7 @@ export function BundlesView({
             ))}
           </select>
         </Field>
+        </> : null}
       </FilterPanel>
 
       {bundles.error ? <Notice kind="error">{bundles.error}</Notice> : null}
@@ -145,7 +150,7 @@ export function BundlesView({
                   <th>Referencia</th>
                   <th>Acabado</th>
                   <th className="num">Perfiles</th>
-                  <th>Procedencia</th>
+                  {isAdmin ? <th>Procedencia</th> : null}
                   <th>Ubicación</th>
                   <th>Registrado</th>
                 </tr>
@@ -173,7 +178,7 @@ export function BundlesView({
                       {bundle.quantity === 0 ? <span className="badge badge-muted">Agotado</span> : bundle.quantity}
                       {bundle.openedAt && bundle.quantity > 0 ? <span className="badge badge-loose">Sueltos</span> : null}
                     </td>
-                    <td data-label="Procedencia">
+                    {isAdmin ? <td data-label="Procedencia">
                       {bundle.lot ? (
                         <>
                           <span className="cell-main">{ORIGIN_LABEL[bundle.lot.origin]}</span>
@@ -182,7 +187,7 @@ export function BundlesView({
                       ) : (
                         <span className="badge badge-warning">Sin procedencia</span>
                       )}
-                    </td>
+                    </td> : null}
                     <td data-label="Ubicación">
                       <span className="cell-main">{bundle.inventoryLocation.name}</span>
                       <span className="cell-sub">

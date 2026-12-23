@@ -45,7 +45,7 @@ import {
   DECIMAL,
   pieceLength,
   lengthError,
-  pieceCents,
+  unitWithTax,
   priceWithTax,
   PRICE_REASON_MIN,
   MONEY_HINT,
@@ -463,12 +463,17 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
     </Field>
   ) : null
   const incompleteLine = lines.find((line) => !line.catalog.referenceId || !line.catalog.finishId || !(Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0))
+  // Discounts per line or one global, never both.
+  const discountedLine = lines.find((line) => Number(decimal(line.discountPercent || '0')) > 0)
+  const bothDiscounts = discountedLine !== undefined && Number(globalValue) > 0
   // What is missing to save, shown next to the button (a tooltip is not
   // visible on phones).
   const blocker = !customerId
     ? 'Elige el cliente.'
     : incompleteLine
       ? `Completa el renglón ${drafts.indexOf(incompleteLine) + 1}: referencia, color y cantidad.`
+    : bothDiscounts
+      ? `El renglón ${drafts.indexOf(discountedLine) + 1} ya tiene descuento: no se combina con el global. Deja uno de los dos.`
     : !discountsValid
         ? 'Revisa el descuento de los renglones marcados.'
         : !lengthsValid
@@ -656,12 +661,14 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
               <Field
                 label="Descuento global (%)"
                 hint={
-                  isAdmin
+                  discountedLine
+                    ? 'No aplica: ya hay descuento en un renglón. Se usa uno o el otro.'
+                    : isAdmin
                     ? 'Sobre toda la cotización: después de los descuentos por renglón y antes del IVA.'
                     : `Sobre toda la cotización, antes del IVA. Hasta ${formatPercent(globalLimit)} lo aplicas tú; más requiere autorización de un administrador.`
                 }
               >
-                <input inputMode="decimal" value={globalDiscount} onChange={(e) => { setGlobalDiscount(e.target.value); setDirty(true) }} />
+                <input inputMode="decimal" value={globalDiscount} disabled={discountedLine !== undefined && !bothDiscounts} onChange={(e) => { setGlobalDiscount(e.target.value); setDirty(true) }} />
                 {globalValid ? null : <span className="field-error">Escribe 0 o un porcentaje entre 0,1 y 100, p. ej. 2 o 2,5.</span>}
               </Field>
               {willRequest ? (
@@ -730,11 +737,12 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       {quote ? (
         <section className="card">
           <h2 className="subtitle">Condiciones guardadas</h2>
+          <p className="field-hint">Valores con IVA. El desglose está en el total.</p>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>#</th><th>Material</th><th className="num">Perfiles</th><th>Precio</th><th className="num">Unitario</th><th className="num">Desc.</th><th className="num">IVA</th><th className="num">Total</th>
+                  <th>#</th><th>Material</th><th className="num">Perfiles</th><th>Precio</th><th className="num">Valor unitario</th><th className="num">Desc.</th><th className="num">Valor total</th>
                 </tr>
               </thead>
               <tbody>
@@ -743,7 +751,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                     <td data-label="#">{line.lineNo}</td>
                     <td data-label="Material">
                       {lineMaterial(line)} · {line.finishDescription ?? line.finishCode}
-                      {restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
+                      {isAdmin && restrictionText(line.origin, line.supplierName) ? <span className="cell-sub"> {restrictionText(line.origin, line.supplierName)}</span> : null}
                     </td>
                     <td className="num" data-label="Perfiles">{piecesText(line.quantity, line.lengthMeters)}</td>
                     <td data-label="Precio">
@@ -761,18 +769,12 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
                         </>
                       )}
                     </td>
-                    <td className="num" data-label="Unitario">
-                      {formatMoney(line.unitPrice)}
-                      {line.lengthMeters ? (
-                        <span className="cell-sub"> por perfil de 6 m · pieza {formatMoney(pieceCents(line.unitPrice, Number(line.lengthMeters)) / 100)}</span>
-                      ) : null}
-                    </td>
+                    <td className="num" data-label="Valor unitario">{formatMoney(unitWithTax(line.unitPrice, line.taxRatePercent, line.lengthMeters ? Number(line.lengthMeters) : null))}</td>
                     <td className="num" data-label="Desc.">
-                      {formatMoney(line.discountAmount)}
-                      {line.discountApprovedBy ? <span className="cell-sub"> {formatPercent(Number(line.discountPercent))} autorizado por {line.discountApprovedBy.name}</span> : null}
+                      {Number(line.discountPercent) > 0 ? formatPercent(Number(line.discountPercent)) : '—'}
+                      {line.discountApprovedBy ? <span className="cell-sub"> autorizado por {line.discountApprovedBy.name}</span> : null}
                     </td>
-                    <td className="num" data-label="IVA">{formatMoney(line.taxAmount)}</td>
-                    <td className="num" data-label="Total">{formatMoney(line.lineTotal)}</td>
+                    <td className="num" data-label="Valor total">{formatMoney(line.lineTotal)}</td>
                   </tr>
                 ))}
               </tbody>

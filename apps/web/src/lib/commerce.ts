@@ -515,7 +515,15 @@ export interface DispatchIncident {
   resolvedBy: { id: string; name: string } | null
 }
 
+export interface DispatchComment {
+  id: string
+  text: string
+  createdAt: string
+  author: { id: string; name: string }
+}
+
 export interface DispatchDetail {
+  comments: DispatchComment[]
   id: string
   number: string
   status: 'OPEN' | 'CONFIRMED' | 'CANCELLED'
@@ -543,7 +551,7 @@ export interface DispatchListItem {
   salesOrder: { id: string; number: string; customerName: string }
   inventoryLocation: { id: string; code: string; name: string; type: LocationType; branch: { id: string; name: string } }
   assignee: { id: string; name: string }
-  _count: { incidents: number }
+  _count: { incidents: number; comments: number }
 }
 
 export const DISPATCH_STATUS_LABEL = { OPEN: 'Abierto', CONFIRMED: 'Salida confirmada', CANCELLED: 'Cancelado' } as const

@@ -138,6 +138,18 @@ export class PrepareLooseDto {
   lines!: LooseLineDto[];
 }
 
+export class DispatchCommentDto {
+  // One UUID per comment: a retry (lost answer) does not repeat it.
+  @IsUUID('all', { message: 'operationKey debe ser un UUID generado por el cliente' })
+  operationKey!: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Escribe el comentario' })
+  @MaxLength(500, { message: 'El comentario admite hasta 500 caracteres' })
+  text!: string;
+}
+
 export class ReassignDispatchDto {
   @IsString()
   @IsNotEmpty()

@@ -5,7 +5,7 @@ import { CatalogSelectors } from '../components/CatalogSelectors'
 import { RequestLineCard } from '../components/RequestLineCard'
 import { RequestReaderPanel } from '../components/RequestReaderPanel'
 import { Field, Loading, Notice, PageHeader } from '../components/ui'
-import { ORIGIN_LABEL, type MaterialOrigin, type Supplier } from '../lib/commerce'
+import { ORIGIN_LABEL, originText, type MaterialOrigin, type Supplier } from '../lib/commerce'
 import { EMPTY_CATALOG, type CatalogValue } from '../lib/forms'
 import { formatDateTime } from '../lib/format'
 import { REQUEST_STATUS_LABEL, type MaterialRequest, type Workers } from '../lib/materialRequests'
@@ -24,12 +24,13 @@ export function MaterialRequestView({ id, navigate }: { id?: string; navigate: N
 interface LineDraft {
   key: string
   catalog: CatalogValue
-  origin: MaterialOrigin
+  // '' = any; only the administrator requires one.
+  origin: MaterialOrigin | ''
   supplierId: string
   quantity: string
 }
 
-const newLine = (): LineDraft => ({ key: uuid(), catalog: EMPTY_CATALOG, origin: 'CHINA', supplierId: '', quantity: '' })
+const newLine = (): LineDraft => ({ key: uuid(), catalog: EMPTY_CATALOG, origin: '', supplierId: '', quantity: '' })
 
 type LocationOption = InventoryLocation & { branch: { id: string; name: string } }
 
@@ -100,7 +101,7 @@ function NewRequest({ navigate }: { navigate: Navigate }) {
           lines: lines.map((line) => ({
             referenceId: line.catalog.referenceId,
             finishId: line.catalog.finishId,
-            origin: line.origin,
+            ...(line.origin ? { origin: line.origin } : {}),
             ...(line.supplierId ? { supplierId: line.supplierId } : {}),
             quantity: Number(line.quantity),
           })),
@@ -212,21 +213,23 @@ function RequestLineEditor({
   // Only whole closed bundles travel: that is what the request can get.
   const closed = useLoad<{ bundles: number; profiles: number }>(
     referenceId && finishId && sourceId
-      ? `/material-requests/closed-stock?sourceLocationId=${enc(sourceId)}&referenceId=${enc(referenceId)}&finishId=${enc(finishId)}&origin=${line.origin}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
+      ? `/material-requests/closed-stock?sourceLocationId=${enc(sourceId)}&referenceId=${enc(referenceId)}&finishId=${enc(finishId)}${line.origin ? `&origin=${line.origin}` : ''}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
       : null,
   )
   const asked = Number(line.quantity)
+  const isAdmin = useSession().user?.role === 'ADMIN'
   return (
     <fieldset className="card quote-line">
       <legend className="quote-line-title">Renglón {index + 1}</legend>
       <div className="form-grid">
         <CatalogSelectors mode="form" value={line.catalog} onChange={(catalog) => onChange({ catalog })} />
-        <Field label="Origen requerido" hint="China y Nacional son materiales distintos aunque coincidan referencia y color.">
-          <select value={line.origin} onChange={(e) => onChange({ origin: e.target.value as MaterialOrigin, supplierId: '' })}>
+        {isAdmin ? <Field label="Origen requerido" hint="Solo lo ve administración. Sin elegir, bodega manda el que haya.">
+          <select value={line.origin} onChange={(e) => onChange({ origin: e.target.value as MaterialOrigin | '', supplierId: '' })}>
+            <option value="">Cualquiera</option>
             <option value="CHINA">China</option>
             <option value="NATIONAL">Nacional</option>
           </select>
-        </Field>
+        </Field> : null}
         {line.origin === 'NATIONAL' ? (
           <Field label="Proveedor (opcional)" hint="Solo si debe ser de un proveedor en particular.">
             <select value={line.supplierId} onChange={(e) => onChange({ supplierId: e.target.value })}>
@@ -242,7 +245,7 @@ function RequestLineEditor({
       <div className="quote-line-info">
         {closed.data ? (
           <span>
-            En paquetes cerrados de la bodega ({ORIGIN_LABEL[line.origin]}): <strong>{closed.data.profiles.toLocaleString('es-CO')}</strong> perfiles en{' '}
+            En paquetes cerrados de la bodega{line.origin ? ` (${ORIGIN_LABEL[line.origin]})` : ''}: <strong>{closed.data.profiles.toLocaleString('es-CO')}</strong> perfiles en{' '}
             {closed.data.bundles} {closed.data.bundles === 1 ? 'paquete' : 'paquetes'}
             {asked > closed.data.profiles ? <strong> · no alcanza: pide como máximo {closed.data.profiles.toLocaleString('es-CO')}</strong> : null}
           </span>
@@ -259,7 +262,8 @@ function RequestLineEditor({
 const stamp = () => Date.now()
 
 function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
-  const { request } = useSession()
+  const { request, user } = useSession()
+  const isAdmin = user?.role === 'ADMIN'
   const detail = useLoad<MaterialRequest>(`/material-requests/${encodeURIComponent(id)}`)
   // The answer of the last action, until a newer load replaces it.
   const [local, setLocal] = useState<{ data: MaterialRequest; at: number } | null>(null)
@@ -413,7 +417,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
           <table>
             <thead>
               <tr>
-                <th>#</th><th>Material</th><th>Origen</th><th className="num">Solicitado</th><th className="num">Preparado</th><th className="num">Despachado</th><th className="num">Pendiente</th>
+                <th>#</th><th>Material</th>{isAdmin ? <th>Origen</th> : null}<th className="num">Solicitado</th><th className="num">Preparado</th><th className="num">Despachado</th><th className="num">Pendiente</th>
               </tr>
             </thead>
             <tbody>
@@ -424,7 +428,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
                     {line.referenceCode} · {line.finishDescription ?? line.finishCode}
                     {line.referenceDescription ? <span className="cell-sub"> {line.referenceDescription}</span> : null}
                   </td>
-                  <td data-label="Origen">{ORIGIN_LABEL[line.origin]}{line.supplierName ? ` · ${line.supplierName}` : ''}</td>
+                  {isAdmin ? <td data-label="Origen">{originText(line.origin)}{line.supplierName ? ` · ${line.supplierName}` : ''}</td> : null}
                   <td className="num" data-label="Solicitado">{line.requested.toLocaleString('es-CO')}</td>
                   <td className="num" data-label="Preparado">{line.prepared.toLocaleString('es-CO')}</td>
                   <td className="num" data-label="Despachado">{line.shipped.toLocaleString('es-CO')}</td>
@@ -491,7 +495,7 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
                   <span className="mono">{pick.bundle.epc}</span>
                   <small>
                     Renglón {data.lines.find((l) => l.id === pick.lineId)?.lineNo} · {pick.quantity} perf.{pick.bundle.loose ? ' · sueltos' : ''}
-                    {pick.bundle.origin ? ` · ${ORIGIN_LABEL[pick.bundle.origin]}` : ''}{pick.bundle.supplier ? ` · ${pick.bundle.supplier}` : ''}{pick.bundle.lot ? ` · lote ${pick.bundle.lot}` : ''}
+                    {isAdmin && pick.bundle.origin ? ` · ${ORIGIN_LABEL[pick.bundle.origin]}` : ''}{isAdmin && pick.bundle.supplier ? ` · ${pick.bundle.supplier}` : ''}{pick.bundle.lot ? ` · lote ${pick.bundle.lot}` : ''}
                   </small>
                 </span>
               </li>

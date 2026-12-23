@@ -24,7 +24,7 @@ import { completeOrderIfDelivered } from '../sales/order-completion.js';
 import { aisleLabel } from '../locations/aisle-rack.js';
 import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
 import { cancelOpenDispatches } from './dispatch-cancel.js';
-import type { CreateDispatchDto, DispatchQueryDto, PrepareLooseDto, ReassignDispatchDto } from './dto/dispatch.dto.js';
+import type { CreateDispatchDto, DispatchCommentDto, DispatchQueryDto, PrepareLooseDto, ReassignDispatchDto } from './dto/dispatch.dto.js';
 import { matchBundle, type DispatchLineRequirement, type ScannedBundle } from './validation.js';
 
 const MAX_DUE_DAYS = 366;
@@ -72,6 +72,11 @@ const finishLabel = (finish: { code: string; description: string | null }) =>
 // assigned to each line and what is still missing, and they are prepared
 // without reading a chip (prepareLoose). A closed bundle that leaves only in
 // part is opened at the confirmation; its remainder stays loose.
+const commentsInclude = {
+  orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+  select: { id: true, text: true, createdAt: true, author: { select: { id: true, name: true } } },
+};
+
 @Injectable()
 export class DispatchService {
   constructor(
@@ -401,7 +406,7 @@ export class DispatchService {
           salesOrder: { select: { id: true, number: true, customerName: true } },
           inventoryLocation: { select: { id: true, code: true, name: true, type: true, branch: { select: { id: true, name: true } } } },
           assignee: { select: { id: true, name: true } },
-          _count: { select: { incidents: { where: { status: 'OPEN' } } } },
+          _count: { select: { incidents: { where: { status: 'OPEN' } }, comments: true } },
         },
         orderBy: [{ status: 'asc' }, { dueAt: 'asc' }],
         skip: (page - 1) * pageSize,
@@ -477,6 +482,7 @@ export class DispatchService {
             },
           },
         },
+        comments: commentsInclude,
         incidents: { orderBy: [{ status: 'asc' }, { lastSeenAt: 'desc' }], take: 50, include: { resolvedBy: { select: { id: true, name: true } } } },
         movements: { select: { id: true, quantity: true, quantityBefore: true, quantityAfter: true, occurredAt: true, bundle: { select: { epc: true, lot: { select: { code: true, origin: true, supplier: { select: { name: true } } } } } } } },
       },
@@ -593,6 +599,31 @@ export class DispatchService {
         readyToConfirm: dispatch.status === 'OPEN' && openIncidents === 0 && lines.every((l) => l.pending === 0 && (!l.pieces || l.pieces.decided) && (!l.untracked.asked || l.untracked.quantity !== null)),
       },
     };
+  }
+
+  // --- Comments (user, 23/12/2026) ------------------------------------------------
+
+  // Notice to the others concerned: the assignee, the seller of the order and
+  // whoever already wrote. Answers the whole conversation.
+  async comment(id: string, dto: DispatchCommentDto, user: SafeUser) {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const dispatch = await tx.dispatch.findFirst({
+          where: { id, ...this.scope(user) },
+          select: { assigneeId: true, salesOrder: { select: { createdById: true } }, comments: { select: { authorId: true } } },
+        });
+        if (!dispatch) throw new NotFoundException('El despacho no existe');
+        const comment = await tx.dispatchComment.create({ data: { dispatchId: id, authorId: user.id, text: dto.text, operationKey: dto.operationKey } });
+        const others = new Set([dispatch.assigneeId, dispatch.salesOrder.createdById, ...dispatch.comments.map((c) => c.authorId)]);
+        others.delete(user.id);
+        await enqueue(tx, [...others].map((userId) => ({ userId, kind: 'dispatch-comment' as const, dedupeKey: `dispatch-comment:${comment.id}`, dispatchId: id })));
+      });
+    } catch (error) {
+      // The same comment sent again: it was already saved.
+      const saved = isUniqueViolation(error) ? await this.prisma.dispatchComment.findUnique({ where: { operationKey: dto.operationKey } }) : null;
+      if (!saved || saved.dispatchId !== id || saved.authorId !== user.id) throw error;
+    }
+    return this.prisma.dispatchComment.findMany({ where: { dispatchId: id }, ...commentsInclude });
   }
 
   // --- Scan / observe -----------------------------------------------------------

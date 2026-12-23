@@ -58,10 +58,9 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     }
   };
 
-  // Two lines with different VAT: 10 × price with 3 % line discount and 19 %
-  // VAT, and 3 × price without discount and 0 % VAT.
+  // Two lines without discount of their own (never both kinds).
   const lines = [
-    { referenceId: '', finishId: '', origin: 'NATIONAL', quantity: 10, discountPercent: '3', taxRatePercent: '19' },
+    { referenceId: '', finishId: '', origin: 'NATIONAL', quantity: 10, discountPercent: '0', taxRatePercent: '19' },
     { referenceId: '', finishId: '', origin: 'NATIONAL', quantity: 3, discountPercent: '0', taxRatePercent: '19' },
   ];
   const body = (globalDiscountPercent?: string) => ({
@@ -172,10 +171,30 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     expect(Number((await newQuote()).globalDiscountPercent)).toBe(0);
   });
 
-  it('applies after the line discounts and before VAT; the order copies it', async () => {
+  it('discounts per line and global never go together, not even for an administrator; an older quote with both still converts', async () => {
+    const both = { ...body('2'), lines: [{ ...body().lines[0], discountPercent: '0' }, { ...body().lines[1], discountPercent: '1' }] };
+    for (const who of ['SALES', 'ADMIN']) {
+      expect((await http().post('/quotes').set(as(who)).send(both).expect(400)).body.message).toMatch(/^El renglón 2 ya tiene descuento: no se combina con el descuento global/);
+    }
+    const perLine = (await http().post('/quotes').set(as('SALES')).send({ ...both, globalDiscountPercent: '0' }).expect(201)).body as QuoteBody;
+    expect((await ask(perLine.id, '5').expect(409)).body.message).toMatch(/no se combina/);
+    expect(await prisma.quoteDiscountRequest.count({ where: { quoteId: perLine.id } })).toBe(0);
+
+    // A request asked before the rule: approving it would combine them.
+    const asked = await newQuote();
+    await ask(asked.id, '5').expect(200);
+    await prisma.quoteLine.updateMany({ where: { quoteId: asked.id, lineNo: 1 }, data: { discountPercent: '2' } });
+    expect((await answer(asked.id, await pendingOf(asked.id), 'approve').expect(409)).body.message).toMatch(/renglón 1/);
+    await answer(asked.id, await pendingOf(asked.id), 'reject', 'ADMIN', { resolution: 'Ya tiene descuento' }).expect(200);
+
+    const older = (await create('SALES', '2').expect(201)).body as QuoteBody;
+    await prisma.quoteLine.updateMany({ where: { quoteId: older.id, lineNo: 1 }, data: { discountPercent: '1' } });
+    await convert(older.id).expect(200);
+  });
+
+  it('applies before VAT; the order copies it', async () => {
     const q = (await create('SALES', '2.5').expect(201)).body as QuoteBody;
     expectConsistent(q);
-    expect(Number(q.discountTotal)).toBeGreaterThan(0);
     expect(Number(q.globalDiscountAmount)).toBeGreaterThan(0);
     const order = (await convert(q.id).expect(200)).body as QuoteBody;
     for (const field of ['subtotal', 'discountTotal', 'globalDiscountPercent', 'globalDiscountAmount', 'taxTotal', 'total'] as const) {

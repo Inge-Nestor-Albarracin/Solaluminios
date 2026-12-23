@@ -18,7 +18,7 @@ const dispatch = (lines: DispatchLine[], extra: Partial<DispatchDetail> = {}, re
   id: 'd-1', number: 'DES-1', status: 'OPEN', dueAt: '2026-12-22T22:00:00.000Z', partial: false, confirmedAt: null, cancelReason: null,
   salesOrder: { id: 'ov-1', number: 'OV-1', customerName: 'Cliente de prueba', status: 'CONFIRMED' },
   inventoryLocation: { id: 'loc-1', code: 'BOD', name: 'Bodega', type: 'WAREHOUSE', branch: { id: 'b-1', name: 'Principal' } },
-  assignee: { id: 'user-WAREHOUSE', name: 'Bodeguero' }, createdBy: { id: 'user-SALES', name: 'Vendedor' }, confirmedBy: null, lines, incidents: [],
+  assignee: { id: 'user-WAREHOUSE', name: 'Bodeguero' }, createdBy: { id: 'user-SALES', name: 'Vendedor' }, confirmedBy: null, lines, incidents: [], comments: [],
   progress: {
     authorised: lines.reduce((sum, l) => sum + l.authorised, 0), prepared: lines.reduce((sum, l) => sum + l.prepared, 0), dispatched: 0,
     openIncidents: 0, overdue: false, readyToConfirm: ready,

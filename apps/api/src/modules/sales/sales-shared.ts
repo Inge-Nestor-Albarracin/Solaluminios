@@ -97,6 +97,9 @@ export const describeManual = (line: QuoteLine) => ({
 });
 
 // A line discount an administrator authorised (audit trail).
+// A quote takes discounts per line or one global, never both (user, 23/12/2026).
+export const bothDiscounts = (lineNo: number) => `El renglón ${lineNo} ya tiene descuento: no se combina con el descuento global. Deja uno de los dos`;
+
 export const describeDiscount = (line: Pick<QuoteLine, 'lineNo' | 'referenceCode' | 'finishCode' | 'quantity' | 'discountPercent'>) => ({
   lineNo: line.lineNo,
   referenceCode: line.referenceCode,

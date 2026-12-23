@@ -167,10 +167,25 @@ describe('Accessory sales (e2e)', () => {
     expect(dispatch.lines[0]).toMatchObject({ accessory: true, supplierCode, referenceDescription: description, referenceCode: code });
     const task = ((await http().get('/tasks').set(as('ACCESSORIES')).expect(200)).body as { items: { dispatchId: string; description: string; dispatch: object }[] }).items.find((t) => t.dispatchId === dispatch.id)!;
     expect(task.dispatch).toMatchObject({ salesOrder: { customerName: 'Mostrador' } });
+    // Comments: whoever sees the dispatch; a retry does not repeat it.
+    const comment = (who: string, text: string, operationKey = randomUUID()) => http().post(`/dispatches/${dispatch.id}/comments`).set(as(who)).send({ operationKey, text });
+    const key = randomUUID();
+    await comment('OWNER', '  Entregar en la obra  ', key).expect(201);
+    const again = (await comment('OWNER', 'Entregar en la obra', key).expect(201)).body as { text: string; author: { id: string } }[];
+    expect(again.map((c) => [c.text, c.author.id])).toEqual([['Entregar en la obra', U.OWNER]]);
+    await comment('OWNER', '   ').expect(400);
+    await comment('SALES', 'No es mío').expect(404);
+    await comment('WAREHOUSE', 'Tampoco').expect(404);
+    expect(await prisma.notificationOutbox.count({ where: { dispatchId: dispatch.id, kind: 'dispatch-comment' } })).toBe(1);
     expect(task.description).toContain(`2 unid. ${description ?? code}`);
 
     const done = await confirmDispatch('ACCESSORIES', dispatch.id, ids.basketEpc);
     expect(done.status).toBe('CONFIRMED');
+    // Also after it leaves; the owner, who wrote before, is told.
+    await http().post(`/dispatches/${dispatch.id}/comments`).set(as('ACCESSORIES')).send({ operationKey: randomUUID(), text: 'Entregado' }).expect(201);
+    const talk = (await http().get(`/dispatches/${dispatch.id}`).set(as('ACCESSORIES')).expect(200)).body as { comments: { text: string }[] };
+    expect(talk.comments.map((c) => c.text)).toEqual(['Entregar en la obra', 'Entregado']);
+    expect(await prisma.notificationOutbox.count({ where: { dispatchId: dispatch.id, kind: 'dispatch-comment', userId: U.OWNER } })).toBe(1);
     const basket = await prisma.bundle.findUniqueOrThrow({ where: { id: ids.basket }, include: { movements: true } });
     // A basket gives units and never opens.
     expect(basket).toMatchObject({ quantity: 4, openedAt: null });

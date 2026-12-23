@@ -80,8 +80,9 @@ describe('Nueva solicitud a bodega', () => {
     expect(first).toMatchObject({
       sourceLocationId: 'bod-1',
       destinationLocationId: 'alm-1',
-      lines: [{ referenceId: 'ref-1', finishId: 'fin-1', origin: 'CHINA', quantity: 100 }],
+      lines: [{ referenceId: 'ref-1', finishId: 'fin-1', quantity: 100 }],
     })
+    expect(first.lines[0]).not.toHaveProperty('origin')
     expect(first.dueAt).toMatch(/^\d{4}-\d\d-\d\dT17:00:00-05:00$/)
     expect(first).not.toHaveProperty('assigneeId') // The turn decides.
     expect(second.operationKey).toBe(first.operationKey)
