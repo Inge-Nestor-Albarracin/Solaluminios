@@ -54,9 +54,9 @@ describe('Preparar un despacho', () => {
       },
     })
     expect(summary()).toContain('REVISA PRIMERO EL ALMACÉN')
-    expect(card().queryByText(/Lee con la pistola/)).toBeNull()
+    expect(card().queryByText(/Paquete sugerido/)).toBeNull()
     await user.click(card().getByRole('button', { name: 'No hay sueltos (0)' }))
-    expect(await card().findByText('Lee con la pistola el paquete de 10 perfiles')).toBeTruthy()
+    expect(await card().findByText('Paquete sugerido: 10 perfiles')).toBeTruthy()
     expect(card().getByText('Bodega · Pasillo 3 · Burro 7')).toBeTruthy()
     expect(api.sent('POST /dispatches/d-1/lines/dl-1/untracked')).toEqual([{ quantity: 0 }])
   })
@@ -87,7 +87,7 @@ describe('Preparar un despacho', () => {
     const { api, user } = await opened(dispatch([line({ authorised: 4, pending: 4, suggested: [{ ...bundle, quantity: 4, needsOpening: true }] })]), {
       'POST /inventory/bundles/bun-1/open': inOrder(LOST, {}),
     })
-    expect(card().getByText('Abre el paquete de 10 y saca 4')).toBeTruthy()
+    expect(card().getByText('Sugerido: abre el paquete de 10 y saca 4')).toBeTruthy()
     await user.click(card().getByRole('button', { name: 'Abrir paquete' }))
     expect(api.sent('POST /inventory/bundles/bun-1/open')).toEqual([])
     const confirm = () => card().getByRole('button', { name: 'Confirmar: abrir paquete de 10' })
@@ -108,6 +108,30 @@ describe('Preparar un despacho', () => {
     expect(textOf(document.querySelector('.task-loose'))).toContain('Bodega · Almacén')
     await user.click(card().getByRole('button', { name: 'Ya los retiré (10 perfiles)' }))
     await waitFor(() => expect(api.sent('POST /dispatches/d-1/loose/prepare')).toEqual([{ lines: [{ dispatchLineId: 'dl-1', quantity: 10 }] }]))
+  })
+})
+
+describe('Un paquete sugerido para varios renglones iguales', () => {
+  const shared = { ...bundle, quantity: 5 }
+  const pick = { bundleId: 'bun-1', epc: 'CHIP1', loose: false, chipless: false, quantity: 5, bundleQuantity: 10, lot: null, origin: null, supplier: null, location: 'Bodega', aisle: 3, rack: 7 }
+
+  it('dice que el chip es una sugerencia y cuenta el paquete una sola vez', async () => {
+    await opened(dispatch([line({ authorised: 5, pending: 5, suggested: [shared] }), line({ id: 'dl-2', lineNo: 2, authorised: 5, pending: 5, suggested: [shared] })]))
+    expect(card().getByText('Paquete sugerido: 10 perfiles')).toBeTruthy()
+    expect(textOf(document.querySelector('.task-any'))).toContain('Puedes leer otro paquete disponible de S100 · Blanco, en cualquier orden.')
+    expect(summary()).toContain('Leer 1 paquete con la pistola')
+  })
+
+  it('corregir la cantidad cambia solo el renglón que se edita', async () => {
+    const prepared = { authorised: 5, prepared: 5, pending: 0, picks: [pick] }
+    const { api, user } = await opened(dispatch([line(prepared), line({ ...prepared, id: 'dl-2', lineNo: 2 })]), { 'PATCH /dispatches/d-1/picks/bun-1': {} })
+    const second = within(screen.getByRole('region', { name: 'Renglón 2' }))
+    for (const region of [card(), second]) await user.click(region.getByRole('button', { name: 'Corregir cantidades' }))
+    await user.clear(second.getByLabelText('Perfiles de CHIP1'))
+    await user.type(second.getByLabelText('Perfiles de CHIP1'), '3')
+    expect(card().getByLabelText('Perfiles de CHIP1')).toHaveProperty('value', '5')
+    await user.click(second.getByRole('button', { name: 'Aplicar' }))
+    await waitFor(() => expect(api.sent('PATCH /dispatches/d-1/picks/bun-1')).toEqual([{ quantity: 3, dispatchLineId: 'dl-2' }]))
   })
 })
 

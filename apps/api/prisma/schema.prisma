@@ -1530,7 +1530,8 @@ model DispatchPick {
   bundle       Bundle       @relation(fields: [bundleId], references: [id], onDelete: Restrict)
   createdBy    User         @relation("PickCreator", fields: [createdById], references: [id], onDelete: Restrict)
 
-  @@unique([dispatchId, bundleId])
+  // A bundle may cover several equal lines: one pick for each.
+  @@unique([dispatchId, bundleId, dispatchLineId])
   @@map("dispatch_picks")
 }
 

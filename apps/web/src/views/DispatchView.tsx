@@ -168,12 +168,14 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
     }
   }
 
-  const setPick = (bundleId: string, quantity: number) =>
+  // Unsaved quantities by line and bundle: one bundle may cover several lines.
+  const editKey = (lineId: string, bundleId: string) => `${lineId}:${bundleId}`
+  const setPick = (lineId: string, bundleId: string, quantity: number) =>
     act(async () => {
-      await request(`/dispatches/${enc(id)}/picks/${enc(bundleId)}`, { method: 'PATCH', body: { quantity } })
+      await request(`/dispatches/${enc(id)}/picks/${enc(bundleId)}`, { method: 'PATCH', body: { quantity, dispatchLineId: lineId } })
       setEdits((current) => {
         const next = { ...current }
-        delete next[bundleId]
+        delete next[editKey(lineId, bundleId)]
         return next
       })
     })
@@ -287,16 +289,17 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
             setEditingPieces((prev) => ({ ...prev, [line.id]: active }))
             setConfirming(false)
           }}
-          edits={edits}
+          edits={Object.fromEntries(Object.entries(edits).filter(([key]) => key.startsWith(`${line.id}:`)).map(([key, value]) => [key.slice(line.id.length + 1), value]))}
           busy={busy}
           onEdit={(bundleId, value) =>
             setEdits((current) => {
               // Back to the saved value: nothing left to apply.
-              const { [bundleId]: _previous, ...rest } = current
-              return value === null ? rest : { ...rest, [bundleId]: value }
+              const key = editKey(line.id, bundleId)
+              const { [key]: _previous, ...rest } = current
+              return value === null ? rest : { ...rest, [key]: value }
             })
           }
-          onSetPick={(bundleId, quantity) => void setPick(bundleId, quantity)}
+          onSetPick={(bundleId, quantity) => void setPick(line.id, bundleId, quantity)}
           onChanged={detail.reload}
         />
       ))}

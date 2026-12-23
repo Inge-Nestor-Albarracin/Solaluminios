@@ -87,7 +87,7 @@ export class DispatchController {
   @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Patch('dispatches/:id/picks/:bundleId')
   setPick(@Param('id') id: string, @Param('bundleId') bundleId: string, @Body() dto: SetPickDto, @Req() request: AuthenticatedRequest) {
-    return this.dispatches.setPick(id, bundleId, dto.quantity, sessionUser(request));
+    return this.dispatches.setPick(id, bundleId, dto.quantity, sessionUser(request), dto.dispatchLineId);
   }
 
   @Roles('ADMIN', 'WAREHOUSE')

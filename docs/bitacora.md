@@ -98,8 +98,11 @@ completa lugar por lugar, los más grandes primero.
 
 - Uno por sucursal; lo prepara y confirma cualquier bodeguero de ella. Los
   accesorios salen en un despacho aparte.
-- Se puede leer otro paquete que corresponda al material: la reserva se
-  reacomoda.
+- **El chip que muestra la guía es una sugerencia.** Sirve cualquier paquete del
+  material con perfiles libres, en cualquier orden, y la reserva se reacomoda
+  sola. Nunca se usa lo reservado para otra orden, otro despacho o una
+  solicitud a bodega.
+- Un paquete puede cubrir varios renglones iguales con una sola lectura.
 - Con almacén en la sucursal, primero se responde cuántos **sueltos sin
   inventariar** se tomaron (puede ser 0). Nunca suman ni descuentan.
 - El inventario baja al **confirmar la salida física**.
@@ -176,6 +179,12 @@ devoluciones).
   entonces, no vender accesorios ni subir otro archivo.
 - Producción quedó en `78c0524` el 22/12. El servidor no tiene llave de GitHub:
   se descargó con `git pull --ff-only https://github.com/Inge-Nestor-Albarracin/Solaluminios.git main`.
+- **Desplegar la corrección de lectura en despachos** (rama
+  `fix/despachos-reservas-rfid`): respaldo, código, `prisma migrate deploy` y
+  reiniciar. La migración `20261223200000` solo cambia un índice. Los despachos
+  abiertos siguen donde van, sin cancelarlos. **Para volver atrás** basta el código
+  anterior, sin tocar la base; antes, confirmar los despachos en que un paquete
+  cubra varios renglones, porque la versión vieja no los puede confirmar.
 - Crear la llave de lectura de GitHub y después volver **privado** el
   repositorio. Hoy es público.
 - Probar una restauración y llevar una copia del respaldo fuera del servidor.
@@ -545,6 +554,15 @@ Tope de 10.000 órdenes. El sistema no calcula la comisión.
   chip. Las cantidades se corrigen en «Corregir cantidades».
 - Leer algo que no corresponde abre una **incidencia** con aviso al responsable
   y al supervisor; se cierra con una nota.
+- **A qué renglón va lo leído** (`shareBundle`, `dispatch/validation.ts`):
+  primero los renglones que tienen reservado ese paquete; lo libre sigue con los
+  demás que lo admiten, primero el que necesita justo esa cantidad. Un renglón
+  no toma lo reservado para otro. Cada renglón libera lo que tenía en otros
+  paquetes, en la misma transacción.
+- Un paquete que cubre varios renglones tiene una preparación por renglón y una
+  sola salida. Leer otra vez no suma, salvo que se haya quitado de un renglón.
+- La incidencia «está reservado para…» dice quién lo tiene, y se cierra sola si
+  el paquete después se acepta (queda en el historial).
 - Leer un paquete abierto no prepara nada: sus perfiles son sueltos.
 - Entrega parcial solo si Ventas la autoriza. Repetir la confirmación no
   descuenta dos veces.
@@ -712,7 +730,7 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 | Monorepo | pnpm 11.4.0, Node 24 |
 | `apps/api` | NestJS 12 ESM, TypeScript 6, Prisma 7.8.0 con adapter-pg, ExcelJS, PDFKit, web-push, vitest, oxlint |
 | `apps/web` | React 19, Vite 8, vite-plugin-pwa (`src/sw/sw.ts`), vitest con testing-library |
-| Base | PostgreSQL 18; 54 modelos y 59 migraciones (última `20261223090000`) |
+| Base | PostgreSQL 18; 54 modelos y 60 migraciones (última `20261223200000`) |
 
 - **Módulos:** accessories, auth, catalog, dispatch, inventory, locations,
   material-requests, notifications, packing-lists, push, readers, returns, sales,
@@ -766,7 +784,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (23/12):** 399 e2e, 150 unitarias, 107 de
+- **Última corrida completa local (23/12):** 411 e2e (3 archivos repetidos aparte por cortes de conexión), 154 unitarias, 109 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1141,7 +1159,15 @@ no es confirmada y una lectura de antena no es un movimiento.
   vigentes». De los 50 puntos van 24 hechos. Salida masiva. Evaluación: aguanta
   40.000 paquetes y 20.000 órdenes; pendiente que cada renglón de cotización no
   vuelva a cargar el catálogo (105 consultas con 20 renglones; límite 600/min por
-  IP) y comprimir el JavaScript en nginx.
+  IP) y comprimir el JavaScript en nginx. **Lectura en despachos** (DES-000010,
+  cinco renglones iguales de T101): solo aceptaba los paquetes en un orden y decía
+  «reservado para otra orden». Causa: la lectura iba al primer renglón pendiente y
+  lo reservado para otro renglón del mismo despacho contaba como ajeno. Al
+  probarlo apareció otro bloqueo: un paquete para dos renglones solo cabía en uno
+  (y abierto daba 409 siempre), por el índice único de `dispatch_picks`; de ahí la
+  migración. Probadas las 120 combinaciones de cinco paquetes, dos pistolas a la
+  vez, sustituciones, cancelar, confirmar y un despacho ya empezado. Las
+  solicitudes a bodega siguen exigiendo el paquete asignado.
 
 ---
 

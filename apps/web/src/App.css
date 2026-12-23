@@ -5703,6 +5703,7 @@ td .search-picker-list {
   background: var(--error-bg);
 }
 
+.guide-tasks > li.task-any,
 .guide-tasks > li.task-action {
   border: 0;
   padding: 0;

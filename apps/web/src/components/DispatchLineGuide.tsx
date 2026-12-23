@@ -32,6 +32,7 @@ export function DispatchLineGuide({
   edits: Record<string, string>
   busy: boolean
   onPieceEdit: (editing: boolean) => void
+  // `edits`: by bundle within this line (a bundle may cover several lines).
   onEdit: (bundleId: string, value: string | null) => void
   onSetPick: (bundleId: string, quantity: number) => void
   onChanged: () => void
@@ -229,8 +230,8 @@ export function DispatchLineGuide({
               <div className="task-body">
                 <strong>
                   {s.needsOpening
-                    ? `Abre el paquete de ${s.bundleQuantity} y saca ${s.quantity}`
-                    : `Lee con la pistola el paquete de ${plural(s.bundleQuantity, 'perfil', 'perfiles')}`}
+                    ? `Sugerido: abre el paquete de ${s.bundleQuantity} y saca ${s.quantity}`
+                    : `Paquete sugerido: ${plural(s.bundleQuantity, 'perfil', 'perfiles')}`}
                 </strong>
                 <span className="task-place">{placeText(s.location, s.aisle, s.rack)}</span>
                 <small>
@@ -254,6 +255,15 @@ export function DispatchLineGuide({
               </div>
             </li>
           ))}
+          {/* The chip is only a suggestion (user, 23/12/2026): the bundle at hand serves. */}
+          {executor && line.suggested.length > 0 ? (
+            <li className="task-any">
+              <small>
+                Puedes leer otro paquete disponible de {lineMaterial(line)} · {colour}
+                {restriction ? ` (${restriction})` : ''}, en cualquier orden.
+              </small>
+            </li>
+          ) : null}
           {missing > 0 ? (
             <li className="task-missing">
               <span className="task-icon" aria-hidden="true">⚠️</span>

@@ -35,7 +35,8 @@ export interface DispatchLineRequirement {
 }
 
 export type MatchResult =
-  | { ok: true; line: DispatchLineRequirement }
+  // `lines`: every line that admits the bundle and still needs profiles.
+  | { ok: true; line: DispatchLineRequirement; lines: DispatchLineRequirement[] }
   | { ok: false; kind: IncidentKind; message: string; line?: DispatchLineRequirement };
 
 const ORIGIN_ADJECTIVE: Record<MaterialOrigin, string> = { CHINA: 'de origen China', NATIONAL: 'nacionales' };
@@ -102,5 +103,38 @@ export function matchBundle(bundle: ScannedBundle, lines: DispatchLineRequiremen
   if (open.length === 0) {
     return { ok: false, kind: 'OTHER', line: allowed[0], message: 'Ese renglón ya tiene preparada toda la cantidad autorizada; el paquete no se agrega.' };
   }
-  return { ok: true, line: open[0] };
+  return { ok: true, line: open[0], lines: open };
+}
+
+// A line that admits the bundle that was read.
+export interface ShareCandidate {
+  dispatchLineId: string;
+  // Profiles it still needs from closed bundles.
+  need: number;
+  // Profiles of THIS bundle already reserved for the line.
+  own: number;
+}
+
+// How a bundle is shared among the lines of the dispatch that admit it, given
+// in order of preference (matchBundle). The chip shown in the guide is only a
+// suggestion: the lines that have this bundle reserved go first, whatever
+// their position; what nobody holds (`free`) then goes to the lines that
+// still need profiles, one that needs exactly that amount before the rest. A
+// line never takes what is reserved for another line of the dispatch.
+export function shareBundle(lines: ShareCandidate[], free: number): { dispatchLineId: string; quantity: number }[] {
+  const holders = lines.filter((line) => line.own > 0);
+  const others = lines.filter((line) => line.own <= 0);
+  const exact = others.findIndex((line) => line.need === free);
+  if (exact > 0) others.unshift(...others.splice(exact, 1));
+  const shares: { dispatchLineId: string; quantity: number }[] = [];
+  let left = Math.max(0, free);
+  // First what each holder already has; then the free part, holders first.
+  const taken = new Map(holders.map((line) => [line.dispatchLineId, Math.min(line.need, line.own)]));
+  for (const line of [...holders, ...others]) {
+    const base = taken.get(line.dispatchLineId) ?? 0;
+    const extra = Math.min(left, Math.max(0, line.need - base));
+    left -= extra;
+    if (base + extra > 0) shares.push({ dispatchLineId: line.dispatchLineId, quantity: base + extra });
+  }
+  return shares;
 }

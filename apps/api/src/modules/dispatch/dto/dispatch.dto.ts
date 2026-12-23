@@ -108,6 +108,13 @@ export class SetPickDto {
   @Min(0)
   @Max(1000000)
   quantity!: number;
+
+  // Needed when the same bundle covers several lines of the dispatch.
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  dispatchLineId?: string;
 }
 
 export class ConfirmDispatchDto {
