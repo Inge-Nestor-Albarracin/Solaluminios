@@ -293,13 +293,11 @@ describe('Stock without chip (e2e)', () => {
     // A registration keeps the time it was asked, before waiting its turn, so
     // the race is checked by its balances: a single chain up to the quantity.
     const moves = await prisma.inventoryMovement.findMany({ where: { bundleId: source, type: { not: 'OPENING' } }, select: { quantityBefore: true, quantityAfter: true } });
-    let balance = 0;
-    while (moves.length > 0) {
-      const next = moves.findIndex((m) => m.quantityBefore === balance);
-      expect(next, `saldo ${balance}`).toBeGreaterThanOrEqual(0);
-      balance = moves.splice(next, 1)[0].quantityAfter;
-    }
-    expect(balance).toBe((await bundle(source)).quantity);
+    // The same balance can come up twice, so every way to go on is tried.
+    const end = (await bundle(source)).quantity;
+    const chains = (balance: number, left: typeof moves): boolean =>
+      left.length === 0 ? balance === end : left.some((m, i) => m.quantityBefore === balance && chains(m.quantityAfter, left.filter((_, k) => k !== i)));
+    expect(chains(0, moves), `${JSON.stringify(moves)} hasta ${end}`).toBe(true);
   });
 
   it('a chip of a saved list («bundles/batch») also gives its profiles back', async () => {
