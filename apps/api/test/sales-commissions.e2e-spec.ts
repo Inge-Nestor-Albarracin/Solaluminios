@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { businessToday } from '../src/shared/db.js';
 import { PrismaService } from '../src/infrastructure/database/prisma.service.js';
 import { Decimal } from '../src/shared/money.js';
 import { createE2eApp, createTestUser, uniqueSuffix } from './support/e2e.js';
@@ -100,7 +101,7 @@ describe('Sales by seller and payment state (e2e)', () => {
     orders.cash = await sell('SALES', 'CASH', 3);
     orders.credit = await sell('SALES', 'CREDIT', 5);
     orders.byAdmin = await sell('SALES', 'PARTIAL', 2, 'ADMIN');
-    await http().patch(`/sales-orders/${orders.credit.id}/payment-status`).set(as('SALES')).send({ status: 'PAID' }).expect(200);
+    await http().post(`/sales-orders/${orders.credit.id}/payments`).set(as('SALES')).send({ operationKey: randomUUID(), medium: 'CASH', amount: orders.credit.total, paidOn: businessToday() }).expect(201);
     // SALES2: one pending credit and one cancelled order.
     orders.other = await sell('SALES2', 'CREDIT', 4);
     orders.cancelled = await sell('SALES2', 'TRANSFER', 6);

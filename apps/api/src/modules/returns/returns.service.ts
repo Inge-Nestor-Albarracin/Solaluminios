@@ -9,7 +9,7 @@ import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { inSameScope, profileScope, sameScopeAs } from '../locations/branch-scope.js';
 import { enqueue } from '../notifications/outbox.js';
-import { COLLECTED_LATER, CONTADO, customerCredit, day, parsePaymentDay, pesos, requireTransferEntity } from '../sales/order-payments.js';
+import { COLLECTED_LATER, CONTADO, customerCredit, day, paidWithoutPayments, parsePaymentDay, pesos, requireTransferEntity } from '../sales/order-payments.js';
 import { ReservationsService } from '../sales/reservations.service.js';
 import { OrdersService } from '../sales/orders.service.js';
 import { billingAssignee } from '../sales/order-billing.js';
@@ -46,6 +46,10 @@ const STATUS_TEXT: Record<SalesReturnStatus, string> = {
 const ACTIVE: SalesReturnStatus[] = ['REQUESTED', 'APPROVED', 'RECEIVED'];
 
 const person = { select: { id: true, name: true } } as const;
+
+const NO_PAYMENTS =
+  'La orden figura pagada, pero sin pagos registrados: no se sabe cuánto dinero le corresponde al cliente. ' +
+  'Ventas la vuelve a «Pago pendiente», registra lo que pagó en «Agregar abono» y luego sigue la devolución';
 
 const hours = (count: number) => new Date(Date.now() + count * 3_600_000);
 const lineBase = (line: { lineSubtotal: Decimal; discountAmount: Decimal; globalDiscountAmount: Decimal }) =>
@@ -110,7 +114,9 @@ export class ReturnsService {
           ? 'La orden está cancelada: no recibe devoluciones.'
           : locations.length > 1
             ? 'El material de esta orden salió de varias ubicaciones: por ahora una devolución se recibe en una sola. Pide ayuda al administrador.'
-            : null,
+            : (await paidWithoutPayments(this.prisma, order))
+              ? `${NO_PAYMENTS}.`
+              : null,
       lines: order.lines.map((line) => {
         const s = state.get(line.id)!;
         return {
@@ -461,6 +467,7 @@ export class ReturnsService {
             return replay.id;
           }
           if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada: no recibe devoluciones');
+          if (await paidWithoutPayments(tx, order)) throw new ConflictException(NO_PAYMENTS);
           const ids = dto.lines.map((line) => line.salesOrderLineId);
           if (new Set(ids).size !== ids.length) throw new BadRequestException('Un renglón está repetido en la devolución');
           const orderLines = await tx.salesOrderLine.findMany({ where: { salesOrderId: orderId, id: { in: ids } } });
@@ -646,6 +653,7 @@ export class ReturnsService {
       if (item.status !== 'REQUESTED') throw new ConflictException(`La devolución está ${STATUS_TEXT[item.status]}`);
       const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: item.salesOrderId } });
       if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada: cancela la devolución');
+      if (await paidWithoutPayments(tx, order)) throw new ConflictException(NO_PAYMENTS);
       const receiver = await this.nextReceiver(tx, item.inventoryLocationId);
       const now = new Date();
       await tx.salesReturn.update({
@@ -731,6 +739,8 @@ export class ReturnsService {
         received += c.good + c.damaged;
       }
       if (received === 0) throw new BadRequestException('No se recibió nada: si el cliente no trajo el material, cancela la devolución');
+      const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: item.salesOrderId } });
+      if (await paidWithoutPayments(tx, order)) throw new ConflictException(NO_PAYMENTS);
 
       // Where each line goes back to.
       const orderLineIds = lines.map((l) => l.salesOrderLineId);
@@ -786,7 +796,6 @@ export class ReturnsService {
 
       // Stock: RETURN movements into those bundles.
       const now = new Date();
-      const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: item.salesOrderId } });
       await this.reservations.lockBundles(tx, [...new Set(plan.map((p) => p.bundleId))]);
       for (const step of [...plan].sort((a, b) => a.bundleId.localeCompare(b.bundleId) || a.lineId.localeCompare(b.lineId))) {
         const bundle = await tx.bundle.findUniqueOrThrow({ where: { id: step.bundleId } });
@@ -841,12 +850,12 @@ export class ReturnsService {
 
       // Money: first lowers what the customer owed; the excess goes back.
       const payments = await tx.salesOrderPayment.findMany({ where: { salesOrderId: order.id }, select: { amount: true } });
-      // Orders from before payments were recorded: contado (or marked paid)
-      // was paid in full; otherwise nothing is known to be paid.
+      // Contado orders from before payments were recorded were paid in full;
+      // any other order without payments is not paid.
       const paid =
         payments.length > 0
           ? sum(payments.map((p) => p.amount))
-          : order.paymentMethod && (CONTADO.includes(order.paymentMethod) || order.paymentStatus === 'PAID')
+          : order.paymentMethod && CONTADO.includes(order.paymentMethod)
             ? order.total
             : ZERO;
       const before = await tx.salesReturn.aggregate({ where: { salesOrderId: order.id, status: 'RECEIVED' }, _sum: { amount: true, settledAmount: true } });

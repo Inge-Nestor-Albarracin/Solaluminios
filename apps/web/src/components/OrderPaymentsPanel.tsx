@@ -8,6 +8,7 @@ import {
   ENTITY_UNKNOWN,
   PAYMENT_MEDIUM_LABEL,
   formatMoney,
+  paidByHand,
   type OrderPayment,
   type PaymentMedium,
   type SalesOrder,
@@ -77,10 +78,9 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
   const collectedLater = order.paymentMethod === 'PARTIAL' || order.paymentMethod === 'CREDIT'
   const cancelled = order.status === 'CANCELLED'
   const balanceCents = asCents(summary.balance)
-  // Abono / cartera marked paid by hand before abonos existed: its abonos are
-  // recorded only after putting it back to pending.
-  const paidByHand = !summary.recorded && order.paymentStatus === 'PAID'
-  const canAdd = canRecord && collectedLater && !cancelled && balanceCents > 0 && !paidByHand
+  // Its abonos are recorded only after putting it back to pending.
+  const byHand = paidByHand(order)
+  const canAdd = canRecord && collectedLater && !cancelled && balanceCents > 0 && !byHand
   // Returns: the net total is what the order is worth now; what was given
   // back to the customer (saldo a favor / reintegro) no longer counts as paid.
   const returnedCents = asCents(summary.returned ?? '0')
@@ -110,10 +110,10 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
           Orden de pago total anterior al registro de pagos: se toma como pagada al vender, sin detalle de efectivo o transferencia.
         </Notice>
       ) : null}
-      {paidByHand ? (
-        <Notice kind="info">
-          La orden se marcó como pagada a mano, antes de que existieran los abonos, y no tiene abonos registrados.
-          {canRecord && !cancelled ? ' Para registrar sus abonos, vuélvela primero a «Pago pendiente».' : ''}
+      {byHand ? (
+        <Notice kind="warning">
+          La orden se marcó como pagada a mano y no tiene pagos registrados: no se sabe cuánto pagó el cliente y no recibe devoluciones.
+          {canRecord && !cancelled ? ' Pulsa «Volver a pendiente» y registra lo recibido en «Agregar abono».' : ''}
         </Notice>
       ) : null}
 
@@ -129,8 +129,8 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
           <Kpi
             label="Saldo pendiente"
             value={formatMoney(summary.balance)}
-            hint={summary.complete ? 'Pago completo' : paidByHand ? 'Marcada pagada a mano' : 'Por pagar'}
-            dark={!summary.complete && !paidByHand}
+            hint={summary.complete ? 'Pago completo' : byHand ? 'Marcada pagada a mano' : 'Por pagar'}
+            dark={!summary.complete && !byHand}
           />
         </div>
       )}
@@ -249,7 +249,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
             </tbody>
           </table>
         </div>
-      ) : collectedLater && !paidByHand ? (
+      ) : collectedLater && !byHand ? (
         <p className="cell-sub">Todavía no hay abonos registrados.</p>
       ) : null}
     </section>

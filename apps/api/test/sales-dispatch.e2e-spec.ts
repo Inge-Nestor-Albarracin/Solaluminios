@@ -491,20 +491,24 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     const adminOrders = (await http().get('/sales-orders?pageSize=100').set(as('ADMIN')).expect(200)).body.items as { id: string; createdBy: { id: string }; convertedBy: { id: string } }[];
     expect(adminOrders.find((o) => o.id === order1)).toMatchObject({ createdBy: { id: U.SALES }, convertedBy: { id: U.SALES } });
 
-    // Credit order: pending until its owner or ADMIN records the payment.
+    // Credit order: pending until its payments cover it, never by hand. One
+    // marked paid by a previous version goes back to pending.
     expect(a.body.paymentStatus).toBe('PENDING');
     const pay = (role: Role, status: string) => http().patch(`/sales-orders/${order1}/payment-status`).set(as(role)).send({ status });
     await pay('SALES2', 'PAID').expect(404);
     await pay('WAREHOUSE', 'PAID').expect(403);
     await pay('SALES', 'LATER').expect(400);
-    const paid = await pay('SALES', 'PAID').expect(200);
+    await pay('SALES', 'PAID').expect(409);
+    await pay('ADMIN', 'PAID').expect(409);
+    await prisma.salesOrder.update({ where: { id: order1 }, data: { paymentStatus: 'PAID', paymentStatusAt: new Date(), paymentStatusById: U.SALES } });
+    const paid = await http().get(`/sales-orders/${order1}`).set(as('SALES')).expect(200);
     expect(paid.body).toMatchObject({ paymentStatus: 'PAID' });
     expect(paid.body).not.toHaveProperty('paymentStatusBy');
     expect((await http().get(`/sales-orders/${order1}`).set(as('ADMIN')).expect(200)).body.paymentStatusBy).toMatchObject({ id: U.SALES });
     expect((await pay('ADMIN', 'PENDING').expect(200)).body).toMatchObject({ paymentStatus: 'PENDING', paymentStatusBy: { id: U.ADMIN } });
     await pay('ADMIN', 'PENDING').expect(200); // same state: no new change
     const changes = await prisma.auditEvent.findMany({ where: { entityId: order1, action: 'PAYMENT_STATUS_CHANGED' }, orderBy: { at: 'asc' } });
-    expect(changes.map((c) => [c.userId, (c.data as { to: string }).to])).toEqual([[U.SALES, 'PAID'], [U.ADMIN, 'PENDING']]);
+    expect(changes.map((c) => [c.userId, (c.data as { to: string }).to])).toEqual([[U.ADMIN, 'PENDING']]);
     const other = await http().post(`/quotes/${quote.body.id}/convert`).set(as('SALES')).send({ operationKey: randomUUID() }).expect(409);
     expect(other.body.message).toMatch(/ya se convirtió/);
     expect(await prisma.salesOrder.count({ where: { quoteId: quote.body.id } })).toBe(1);

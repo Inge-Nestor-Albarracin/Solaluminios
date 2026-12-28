@@ -14,7 +14,7 @@ import type { ConfirmOrderDto, OrderListQueryDto } from './dto/sales.dto.js';
 import { mainProfileLocation, profileScope } from '../locations/branch-scope.js';
 import { ReservationsService, type Allocation } from './reservations.service.js';
 import { UntrackedDeliveryService } from './untracked-delivery.service.js';
-import { COLLECTED_LATER, customerCredit } from './order-payments.js';
+import { COLLECTED_LATER, customerCredit, paidWithoutPayments } from './order-payments.js';
 import { REASON_LABEL, SETTLEMENT_LABEL, orderMoney } from '../returns/returns.js';
 import { requireBillingData, openBillingTask, billingAfterCancel } from './order-billing.js';
 import { orderFilters } from './order-filters.js';
@@ -376,8 +376,10 @@ export class OrdersService {
     }
   }
 
-  // Abono / credit orders: the owner (SALES) or ADMIN records whether the
-  // customer already paid. Reversible; every change is audited with its author.
+  // Abono / cartera orders are paid when their payments cover the balance,
+  // never by hand: a hand-marked order let a return give back money that never
+  // came in (testers, 23/12/2026). Only orders marked by the previous version
+  // go back to pending here, to record their real payments.
   async setPaymentStatus(id: string, status: PaymentStatus, user: SafeUser) {
     await this.prisma.$transaction(async (tx) => {
       const order = await this.lockOrder(tx, id, user);
@@ -385,9 +387,11 @@ export class OrdersService {
         throw new ConflictException('Solo las órdenes con abono o a crédito (cartera) registran si ya están pagadas');
       }
       if (order.paymentStatus === status) return;
-      // With abonos recorded, they decide the status (paid when the balance is zero).
-      if ((await tx.salesOrderPayment.count({ where: { salesOrderId: id } })) > 0) {
-        throw new ConflictException('El estado de pago lo calculan los abonos registrados: agrega o corrige un abono');
+      if (status === 'PAID') {
+        throw new ConflictException('Una orden queda pagada con sus pagos: registra lo recibido en «Agregar abono» (valor, fecha y método) y el estado cambia solo al llegar a saldo cero');
+      }
+      if (!(await paidWithoutPayments(tx, order))) {
+        throw new ConflictException('El estado de pago lo calculan los pagos registrados: agrega o corrige un abono');
       }
       await tx.salesOrder.update({ where: { id }, data: { paymentStatus: status, paymentStatusAt: new Date(), paymentStatusById: user.id } });
       await audit(tx, { entity: 'SalesOrder', entityId: id, action: 'PAYMENT_STATUS_CHANGED', userId: user.id, data: { from: order.paymentStatus, to: status } });

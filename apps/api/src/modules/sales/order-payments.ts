@@ -125,18 +125,30 @@ export function contadoSplit(
 }
 
 // The customer's saldo a favor: credited by received returns (CREDIT) minus
-// what was already paid with it. Lock the customer row first when it is
-// about to be used (a trigger checks it too).
-export async function customerCredit(client: Pick<Tx, 'salesReturn' | 'salesOrderPayment'>, customerId: string): Promise<Decimal> {
-  const credited = await client.salesReturn.aggregate({ where: { customerId, status: 'RECEIVED', settlement: 'CREDIT' }, _sum: { settledAmount: true } });
-  // Credit used by an order that was later cancelled goes back to the
-  // customer (a cancelled order delivered nothing; see cancelOrder).
-  const used = await client.salesOrderPayment.aggregate({ where: { medium: 'CREDIT_BALANCE', salesOrder: { customerId, status: { not: 'CANCELLED' } } }, _sum: { amount: true } });
-  return dec(credited._sum.settledAmount).minus(dec(used._sum.amount));
+// what was already paid with it. What a cancelled order used goes back, less
+// what its returns already gave back. The rule lives in the database
+// (customer_credit_available), shared with the trigger that refuses to use
+// more. Lock the customer row first when it is about to be used.
+export async function customerCredit(client: Pick<Tx, '$queryRaw'>, customerId: string): Promise<Decimal> {
+  const [row] = await client.$queryRaw<{ available: Decimal }[]>`SELECT customer_credit_available(${customerId}) AS available`;
+  return dec(row.available);
 }
 
 export async function lockCustomer(tx: Tx, customerId: string) {
   await tx.$queryRaw`SELECT id FROM "customers" WHERE id = ${customerId} FOR UPDATE`;
+}
+
+// An abono / cartera order that says «Pagada» without a single payment: the
+// previous version let the seller mark it by hand. Nobody knows what the
+// customer paid, so nothing is given back until its payments are recorded.
+// (An order returned in full owes nothing: that one is right.)
+export async function paidWithoutPayments(
+  client: Pick<Tx, 'salesReturn' | 'salesOrderPayment'>,
+  order: { id: string; total: Decimal; paymentMethod: PaymentMethod | null; paymentStatus: 'PENDING' | 'PAID' | null },
+) {
+  if (!order.paymentMethod || !COLLECTED_LATER.includes(order.paymentMethod) || order.paymentStatus !== 'PAID') return false;
+  if ((await client.salesOrderPayment.count({ where: { salesOrderId: order.id } })) > 0) return false;
+  return order.total.gt((await orderReturns(client, order.id)).returned);
 }
 
 // Order money with received returns (see returns.ts orderMoney).

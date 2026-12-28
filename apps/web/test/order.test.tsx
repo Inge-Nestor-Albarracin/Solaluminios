@@ -152,6 +152,28 @@ describe('Pagos de la orden', () => {
     noButton('Guardar abono')
   })
 
+  it('una orden no se marca pagada a mano: solo con sus pagos', async () => {
+    await opened(order())
+    expect(button('Agregar abono')).toBeTruthy()
+    noButton('Marcar como pagada')
+    noButton('Volver a pendiente')
+  })
+
+  it('la que quedó pagada a mano sin pagos vuelve a pendiente para registrarlos', async () => {
+    const { api, user } = await opened(inOrder(order({ paymentStatus: 'PAID' }), order()), { 'PATCH /sales-orders/so-1/payment-status': {} })
+    expect(textOf(card('Pagos'))).toContain('no se sabe cuánto pagó el cliente')
+    noButton('Agregar abono')
+    await user.click(button('Volver a pendiente'))
+    await waitFor(() => expect(button('Agregar abono')).toBeTruthy())
+    expect(api.sent('PATCH /sales-orders/so-1/payment-status')).toEqual([{ status: 'PENDING' }])
+  })
+
+  it('una orden devuelta completa sin pagos no es «pagada a mano»', async () => {
+    await opened(order({ paymentStatus: 'PAID', paymentSummary: summary(0, { returned: '100000', net: '0', balance: '0' }) }))
+    expect(textOf(card('Pagos'))).not.toContain('a mano')
+    noButton('Volver a pendiente')
+  })
+
   it('no deja pasar del saldo; cada cuenta es un método', async () => {
     const { user } = await opened(order())
     await user.click(button('Agregar abono'))

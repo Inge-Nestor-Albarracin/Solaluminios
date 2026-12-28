@@ -119,6 +119,8 @@ completa lugar por lugar, los más grandes primero.
 - Los paquetes asignados son una **sugerencia**: sirve cualquier paquete cerrado y
   libre de la misma referencia y color, y reemplaza a los asignados que cubra. Lo
   reservado para otra orden o solicitud, lo abierto u otro material solo da alerta.
+- Tras cada lectura, y al quitar una, el renglón conserva solo los sugeridos que
+  aún le hacen falta; el resto queda libre.
 - La salida exige leer todos los renglones. Llegan como estaban.
 - Un renglón se quita solo si no hay paquetes cerrados de ese material; avisa al
   revisor. Sin renglones, la solicitud se cancela.
@@ -190,6 +192,9 @@ devoluciones).
   abiertos siguen donde van, sin cancelarlos. **Para volver atrás** basta el código
   anterior, sin tocar la base; antes, confirmar los despachos en que un paquete
   cubra varios renglones, porque la versión vieja no los puede confirmar.
+- **Desplegar las correcciones de pagos, anulación y solicitudes (24/12)** junto
+  con los puntos 1, 2 y 28: lleva la migración `20261224090000`, que
+  solo cambia funciones. Para volver atrás basta el código anterior.
 - Crear la llave de lectura de GitHub y después volver **privado** el
   repositorio. Hoy es público.
 - Probar una restauración y llevar una copia del respaldo fuera del servidor.
@@ -333,6 +338,8 @@ Código del API en `apps/api/src/modules`, pantallas en `apps/web/src/views` y
 Para paquetes registrados por error. Solo administrador, con motivo; todos o
 ninguno, hasta 200. Borra el paquete y su movimiento, libera el chip y deja lo
 borrado en auditoría (`BUNDLE_REGISTRATION_ANNULLED`). No se puede deshacer.
+Si el chip venía del inventario sin chip, sus perfiles vuelven a él; si ese
+paquete `SC-` ya está en otra bodega, no se anula.
 
 Se rechaza si ya le pasó algo: otro movimiento, reserva, despacho, solicitud,
 packing list cerrado, recepción de prerregistro, o si es canasta. Está en el
@@ -538,8 +545,13 @@ Inventario sin chip.
 - El saldo se calcula solo y la orden queda pagada al llegar a 0. Los pagos no
   superan el total. Se corrigen con «Editar» y queda auditoría.
 - Para informes, sumar cada pago; no el total de la orden por renglón.
-- Si se cancela una orden, vuelve el saldo a favor usado; el efectivo queda en
-  la orden.
+- **Una orden queda pagada solo con sus pagos**, nunca a mano. Las que una versión
+  anterior dejó «Pagada» sin pagos no reciben devoluciones hasta volverlas a
+  «Pago pendiente» y registrar lo que pagó el cliente.
+- Si se cancela una orden, vuelve el saldo a favor usado, sin pasar de lo que aún
+  es del cliente (sus pagos menos lo que ya le devolvieron las devoluciones); el
+  efectivo queda en la orden. La cuenta vive en la base:
+  `customer_credit_available`, la misma para el API y el trigger.
 
 ### Facturacion
 
@@ -740,7 +752,7 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 | Monorepo | pnpm 11.4.0, Node 24 |
 | `apps/api` | NestJS 12 ESM, TypeScript 6, Prisma 7.8.0 con adapter-pg, ExcelJS, PDFKit, web-push, vitest, oxlint |
 | `apps/web` | React 19, Vite 8, vite-plugin-pwa (`src/sw/sw.ts`), vitest con testing-library |
-| Base | PostgreSQL 18; 54 modelos y 60 migraciones (última `20261223200000`) |
+| Base | PostgreSQL 18; 54 modelos y 61 migraciones (última `20261224090000`) |
 
 - **Módulos:** accessories, auth, catalog, dispatch, inventory, locations,
   material-requests, notifications, packing-lists, push, readers, returns, sales,
@@ -794,7 +806,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (23/12):** 412 e2e, 155 unitarias, 114 de
+- **Última corrida completa local (24/12):** 424 e2e, 155 unitarias, 117 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1179,6 +1191,10 @@ no es confirmada y una lectura de antena no es un movimiento.
   vez, sustituciones, cancelar, confirmar y un despacho ya empezado.
   **Puntos 1, 2 y 28 del cliente:** otro paquete en solicitudes, «Atrás» sin perder
   lo buscado, y forma y método de pago separados. De los 50 van 26 hechos.
+- **24:** tras una ronda de pruebas por roles, corregidos el estado «Pagada» a
+  mano, el saldo a favor al cancelar una orden con devolución (además, el que
+  volvía no se podía usar), la anulación de paquetes que venían del inventario
+  sin chip y las solicitudes a bodega tras quitar una lectura equivocada.
 
 ---
 

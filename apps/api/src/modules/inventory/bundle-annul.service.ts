@@ -2,7 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import type { InventoryMovementType } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RetryableException } from '../../infrastructure/http/retryable.js';
-import { audit } from '../../shared/db.js';
+import { audit, type Tx } from '../../shared/db.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import type { BundleAnnulDto } from './dto/bundle-operation.dto.js';
 import { isLockTimeout, LOCK_TIMEOUT } from './inventory-operations.service.js';
@@ -40,6 +40,10 @@ const annulInclude = {
 // with nothing but its registration is annulled; anything else is corrected
 // with a transfer or an adjustment. Each one leaves an audit event with what
 // it was. A retry of an annulment already made is answered as such.
+//
+// A chip registered «from the stock without chip» took its profiles from
+// there: annulling it puts them back where they were, or they would vanish
+// from the inventory (testers, 23/12/2026).
 @Injectable()
 export class BundleAnnulService {
   constructor(private readonly prisma: PrismaService) {}
@@ -50,7 +54,11 @@ export class BundleAnnulService {
         async (tx) => {
           await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
           const ids = [...dto.bundleIds].sort();
-          await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+          // With the bundles without chip their profiles came from, all in id
+          // order (like every other flow). Those movements never change.
+          const taken = await takenFromChipless(tx, ids);
+          const locked = [...new Set([...ids, ...taken.map((row) => row.sourceId)])].sort();
+          await tx.$queryRaw`SELECT id FROM "bundles" WHERE id = ANY(${locked}::text[]) ORDER BY id FOR UPDATE`;
           const bundles = await tx.bundle.findMany({ where: { id: { in: ids } }, include: annulInclude });
 
           const found = new Set(bundles.map((bundle) => bundle.id));
@@ -68,7 +76,11 @@ export class BundleAnnulService {
           const byId = new Map(bundles.map((bundle) => [bundle.id, bundle]));
           const ordered = dto.bundleIds.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
           const problems = ordered
-            .map((bundle) => ({ bundleId: bundle.id, epc: bundle.epc, message: notAnnullable(bundle) }))
+            .map((bundle) => ({
+              bundleId: bundle.id,
+              epc: bundle.epc,
+              message: notAnnullable(bundle) ?? movedSource(taken.filter((row) => row.bundleId === bundle.id)),
+            }))
             .filter((row): row is { bundleId: string; epc: string; message: string } => row.message !== null);
           if (problems.length > 0) {
             throw new ConflictException({
@@ -80,6 +92,7 @@ export class BundleAnnulService {
           }
 
           const annulled = [];
+          let returnedToChipless = 0;
           for (const bundle of ordered) {
             const registration = bundle.movements.find((m) => REGISTRATIONS.includes(m.type))!;
             const snapshot = {
@@ -106,10 +119,38 @@ export class BundleAnnulService {
             };
             await tx.inventoryMovement.deleteMany({ where: { bundleId: bundle.id } });
             await tx.bundle.delete({ where: { id: bundle.id } });
-            await audit(tx, { entity: 'Bundle', entityId: bundle.id, action: BUNDLE_ANNULLED, userId: user.id, reason: dto.reason, data: snapshot });
+            const back = taken.filter((row) => row.bundleId === bundle.id);
+            for (const row of back) {
+              const source = await tx.bundle.findUniqueOrThrow({ where: { id: row.sourceId }, select: { quantity: true, inventoryLocationId: true, rackId: true } });
+              await tx.bundle.update({ where: { id: row.sourceId }, data: { quantity: source.quantity + row.quantity } });
+              await tx.inventoryMovement.create({
+                data: {
+                  bundleId: row.sourceId,
+                  type: 'ADJUSTMENT_IN',
+                  quantity: row.quantity,
+                  quantityBefore: source.quantity,
+                  quantityAfter: source.quantity + row.quantity,
+                  destinationLocationId: source.inventoryLocationId,
+                  destinationRackId: source.rackId,
+                  occurredAt: new Date(),
+                  performedById: user.id,
+                  reason: `Volvió al anular el registro del chip ${bundle.epc}`,
+                  operationKey: `annul:${bundle.id}:chipless:${row.sourceId}`,
+                },
+              });
+              returnedToChipless += row.quantity;
+            }
+            await audit(tx, {
+              entity: 'Bundle',
+              entityId: bundle.id,
+              action: BUNDLE_ANNULLED,
+              userId: user.id,
+              reason: dto.reason,
+              data: { ...snapshot, ...(back.length ? { returnedToChipless: back.map((row) => ({ bundleId: row.sourceId, epc: row.sourceEpc, quantity: row.quantity })) } : {}) },
+            });
             annulled.push({ id: bundle.id, ...snapshot });
           }
-          return { annulled: annulled.length, alreadyAnnulled: before.length, bundles: annulled };
+          return { annulled: annulled.length, alreadyAnnulled: before.length, returnedToChipless, bundles: annulled };
         },
         { maxWait: 10000, timeout: 60000 },
       );
@@ -120,6 +161,41 @@ export class BundleAnnulService {
       throw error;
     }
   }
+}
+
+interface TakenFromChipless {
+  bundleId: string;
+  sourceId: string;
+  sourceEpc: string;
+  quantity: number;
+  // The bundle without chip is still in the warehouse the profiles left.
+  inPlace: boolean;
+}
+
+// What each chip bundle took from the stock without chip when it was
+// registered (consumeChipless: same instant, key «<registration>:chipless:n»).
+async function takenFromChipless(tx: Tx, bundleIds: string[]): Promise<TakenFromChipless[]> {
+  const registrations = await tx.inventoryMovement.findMany({
+    where: { bundleId: { in: bundleIds }, type: { in: REGISTRATIONS } },
+    select: { bundleId: true, operationKey: true, occurredAt: true },
+  });
+  if (registrations.length === 0) return [];
+  const exits = await tx.inventoryMovement.findMany({
+    where: { type: 'ADJUSTMENT_OUT', occurredAt: { in: registrations.map((r) => r.occurredAt) }, bundle: { chipless: true }, operationKey: { contains: ':chipless:' } },
+    select: { bundleId: true, operationKey: true, quantity: true, sourceLocationId: true, bundle: { select: { epc: true, inventoryLocationId: true } } },
+  });
+  return exits.flatMap((exit) => {
+    const registration = registrations.find((r) => exit.operationKey.startsWith(`${r.operationKey}:chipless:`));
+    if (!registration) return [];
+    return [{ bundleId: registration.bundleId, sourceId: exit.bundleId, sourceEpc: exit.bundle.epc, quantity: exit.quantity, inPlace: exit.bundle.inventoryLocationId === exit.sourceLocationId }];
+  });
+}
+
+function movedSource(taken: TakenFromChipless[]): string | null {
+  const moved = taken.find((row) => !row.inPlace);
+  return moved
+    ? `Sus perfiles venían de ${moved.sourceEpc} (inventario sin chip), que ya está en otra bodega: no se anula; corrígelo con un ajuste`
+    : null;
 }
 
 type AnnulBundle = {

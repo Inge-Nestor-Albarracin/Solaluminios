@@ -222,4 +222,96 @@ describe('Stock without chip (e2e)', () => {
     expect((await bundle(s.chipless)).quantity).toBe(5);
     expect(await ledgerProblems(prisma, [s.chipless, moved.id])).toEqual([]);
   });
+
+  const total = async () => (await prisma.bundle.aggregate({ where: { referenceId: ids.ref }, _sum: { quantity: true } }))._sum.quantity ?? 0;
+  const annul = (bundleIds: string[]) => http().post('/inventory/bundles/annul').set(as('ADMIN')).send({ bundleIds, reason: 'Chip leído por error' });
+  const load = async (quantity: number) =>
+    (
+      await http()
+        .post('/inventory/chipless')
+        .set(as('WAREHOUSE'))
+        .send({ operationKey: randomUUID(), inventoryLocationId: ids.loc, nationalSupplierId: ids.n1, rows: [{ referenceId: ids.ref, finishId: ids.finish, origin: 'NATIONAL', quantity, aisleId: ids.aisle }] })
+        .expect(201)
+    ).body.bundles[0].id as string;
+
+  it('annulling a chip that came «from the stock without chip» gives its profiles back to where they were', async () => {
+    // Free without chip: 5 of the first load and 8 of another one.
+    const second = await load(8);
+    const before = await total();
+    const wrong = (await register(9, { fromChipless: true }).expect(201)).body as { id: string; epc: string };
+    expect([(await bundle(s.chipless)).quantity, (await bundle(second)).quantity]).toEqual([0, 4]);
+    expect(await total()).toBe(before);
+
+    const done = (await annul([wrong.id]).expect(201)).body;
+    expect(done).toMatchObject({ annulled: 1, returnedToChipless: 9 });
+    expect([(await bundle(s.chipless)).quantity, (await bundle(second)).quantity]).toEqual([5, 8]);
+    expect(await total()).toBe(before);
+    expect(await ledgerProblems(prisma, [s.chipless, second])).toEqual([]);
+    const audit = await prisma.auditEvent.findFirstOrThrow({ where: { entityId: wrong.id, action: 'BUNDLE_REGISTRATION_ANNULLED' } });
+    expect((audit.data as { returnedToChipless: { quantity: number }[] }).returnedToChipless.map((r) => r.quantity).sort((x, y) => x - y)).toEqual([4, 5]);
+    // A retry adds nothing; the chip is free and its material can pass again.
+    expect((await annul([wrong.id]).expect(201)).body).toMatchObject({ annulled: 0, alreadyAnnulled: 1, returnedToChipless: 0 });
+    expect(await total()).toBe(before);
+    const again = (await register(9, { fromChipless: true, epc: wrong.epc }).expect(201)).body as { id: string };
+    expect(await total()).toBe(before);
+    await annul([again.id]).expect(201);
+    expect(await total()).toBe(before);
+    expect(await ledgerProblems(prisma, [s.chipless, second])).toEqual([]);
+  });
+
+  it('several chips of a mass reading, some from the stock without chip, are annulled together (also twice at once)', async () => {
+    const before = await total();
+    const free = await prisma.bundle.findMany({ where: { referenceId: ids.ref, chipless: true }, orderBy: { id: 'asc' }, select: { id: true, quantity: true } });
+    const a = (await register(3, { fromChipless: true }).expect(201)).body as { id: string };
+    const b = (await register(4, { fromChipless: true }).expect(201)).body as { id: string };
+    const plain = (await register(6).expect(201)).body as { id: string };
+    expect(await total()).toBe(before + 6);
+    const results = await Promise.all([annul([a.id, b.id, plain.id]), annul([plain.id, b.id, a.id])]);
+    expect(results.map((r) => r.status)).toEqual([201, 201]);
+    expect(results.map((r) => r.body.annulled as number).sort((x, y) => x - y)).toEqual([0, 3]);
+    expect(await total()).toBe(before);
+    expect(await prisma.bundle.findMany({ where: { referenceId: ids.ref, chipless: true }, orderBy: { id: 'asc' }, select: { id: true, quantity: true } })).toEqual(free);
+    expect(await ledgerProblems(prisma, free.map((f) => f.id))).toEqual([]);
+  });
+
+  it('refused, changing nothing, when the stock without chip it came from is now in another warehouse', async () => {
+    const source = await load(500);
+    const chip = (await register(100, { fromChipless: true }).expect(201)).body as { id: string };
+    const other = await prisma.inventoryLocation.create({ data: { branchId: ids.branch, code: `SCH2-${S}`, name: 'Otra bodega' } });
+    const before = await total();
+    await prisma.bundle.update({ where: { id: source }, data: { inventoryLocationId: other.id, rackId: null } });
+    const refused = await annul([chip.id]).expect(409);
+    expect(refused.body.message).toMatch(/ya está en otra bodega/);
+    expect(await total()).toBe(before);
+    expect((await bundle(chip.id)).quantity).toBe(100);
+    await prisma.bundle.update({ where: { id: source }, data: { inventoryLocationId: ids.loc, rackId: ids.rack } });
+    await prisma.inventoryLocation.delete({ where: { id: other.id } });
+    // Back in its place: annulled while others keep passing profiles.
+    const racing = await Promise.all([annul([chip.id]), register(50, { fromChipless: true }), register(50, { fromChipless: true })]);
+    expect(racing.map((r) => r.status), JSON.stringify(racing.map((r) => r.body.message))).toEqual([201, 201, 201]);
+    expect(await total()).toBe(before);
+    // A registration keeps the time it was asked, before waiting its turn, so
+    // the race is checked by its balances: a single chain up to the quantity.
+    const moves = await prisma.inventoryMovement.findMany({ where: { bundleId: source, type: { not: 'OPENING' } }, select: { quantityBefore: true, quantityAfter: true } });
+    let balance = 0;
+    while (moves.length > 0) {
+      const next = moves.findIndex((m) => m.quantityBefore === balance);
+      expect(next, `saldo ${balance}`).toBeGreaterThanOrEqual(0);
+      balance = moves.splice(next, 1)[0].quantityAfter;
+    }
+    expect(balance).toBe((await bundle(source)).quantity);
+  });
+
+  it('a chip of a saved list («bundles/batch») also gives its profiles back', async () => {
+    const before = await total();
+    const row = { epc: epc(), referenceId: ids.ref, finishId: ids.finish, quantity: 2, inventoryLocationId: ids.loc, rackId: ids.rack, registrationType: 'ENTRY', arrivalDatePrecision: 'UNKNOWN', origin: 'NATIONAL', supplierId: ids.n1, fromChipless: true };
+    const saved = (await http().post('/inventory/bundles/batch').set(as('WAREHOUSE')).send({ operationKey: randomUUID(), bundles: [row, { ...row, epc: epc(), quantity: 3 }] }).expect(201)).body as { bundles: { id: string }[] };
+    expect(await total()).toBe(before);
+    // One at a time: each gives back its own profiles.
+    for (const { id } of saved.bundles) {
+      await annul([id]).expect(201);
+      expect(await total()).toBe(before);
+    }
+  });
+
 });

@@ -315,6 +315,118 @@ describe('Material requests (e2e)', () => {
     for (const r of [r1, r2]) await http().post(`/material-requests/${r.id}/cancel`).set(as('SALES')).send({ reason: 'Fin de la prueba' }).expect(200);
   });
 
+  // Testers, 23/12/2026: a reading by mistake, taken back, left its bundle
+  // assigned; the request then asked to read a bundle nobody needed.
+  describe('a mistaken reading never leaves the request stuck', () => {
+    const setup = async (quantity: number, sizes: number[]) => {
+      const finish = (await prisma.finish.create({ data: { code: `MR-ERR${finishes.length}-${S}`, description: `Error ${finishes.length} ${S}` } })).id;
+      finishes.push(finish);
+      const of = (size: number) => register(size, 'NATIONAL', finish);
+      const assigned = [];
+      for (const size of sizes) assigned.push(await of(size));
+      const asked = (await send({ lines: [line(quantity, { finishId: finish })] }).expect(201)).body as RequestBody;
+      const worker = asked.assignee.id === U.W1 ? 'W1' : 'W2';
+      const now = () => get(asked.id, worker);
+      return {
+        id: asked.id,
+        of,
+        assigned,
+        now,
+        read: async (bundle: { epc: string }) => {
+          const res = await pick(asked.id, { epc: bundle.epc }, worker);
+          expect(res.status, JSON.stringify(res.body.message)).toBe(200);
+          return res.body as { message: string; request: RequestBody };
+        },
+        undo: async (bundle: { id: string }) => {
+          const row = (await now()).picks.find((p) => p.bundle.id === bundle.id)!;
+          return (await http().post(`/material-requests/${asked.id}/picks/${row.id}/remove`).set(as(worker)).expect(200)).body as RequestBody;
+        },
+        ship: () => http().post(`/material-requests/${asked.id}/ship`).set(as(worker)).send({ operationKey: randomUUID() }).expect(200),
+        at: async (bundle: { id: string }) => (await prisma.bundle.findUniqueOrThrow({ where: { id: bundle.id } })).inventoryLocationId,
+      };
+    };
+
+    it('a smaller one read and taken back is free again; the assigned one completes the line', async () => {
+      const r = await setup(37, [37]);
+      const [right] = r.assigned;
+      const wrong = await r.of(4);
+      await r.read(wrong);
+      const undone = await r.undo(wrong);
+      expect(undone.status).toBe('SENT');
+      expect(undone.lines[0].bundles.map((b) => b.epc)).toEqual([right.epc]);
+      expect(await active({ bundleId: wrong.id })).toBe(0);
+      const done = await r.read(right);
+      expect(done.message).toMatch(/Renglón completo/);
+      expect(done.request.can.ship).toBe(true);
+      await r.ship();
+      expect([await r.at(right), await r.at(wrong)]).toEqual([ids.store, ids.bodega]);
+      expect(await ledgerProblems(prisma, [right.id, wrong.id])).toEqual([]);
+    });
+
+    it('small ones first, then the assigned one that covers all: the small ones can be taken back and none is asked again', async () => {
+      const r = await setup(10, [10]);
+      const [right] = r.assigned;
+      const [x, y] = [await r.of(4), await r.of(4)];
+      await r.read(x);
+      await r.read(y);
+      const full = await r.read(right);
+      expect(full.message).toMatch(/Van 8 perfiles más/);
+      expect(full.request.can.ship).toBe(true);
+      await r.undo(x);
+      const last = await r.undo(y);
+      expect(last.lines[0]).toMatchObject({ prepared: 10, assigned: 10 });
+      expect(last.can.ship).toBe(true);
+      expect([await active({ bundleId: x.id }), await active({ bundleId: y.id })]).toEqual([0, 0]);
+      await r.ship();
+      expect([await r.at(right), await r.at(x), await r.at(y)]).toEqual([ids.store, ids.bodega, ids.bodega]);
+    });
+
+    it('a bigger one that replaced the assigned stays suggested when taken back, and another one can take its place', async () => {
+      const r = await setup(40, [20, 20]);
+      const big = await r.of(50);
+      await r.read(big);
+      const undone = await r.undo(big);
+      expect(undone.lines[0]).toMatchObject({ prepared: 0, assigned: 50, unassigned: 0 });
+      expect(undone.can.ship).toBe(false);
+      // The two first ones, free since the big one was read, serve again.
+      expect((await r.read(r.assigned[0])).request.can.ship).toBe(false);
+      const done = await r.read(r.assigned[1]);
+      expect(done.message).toMatch(new RegExp(`Reemplaza a ${big.epc}`));
+      expect(done.request.can.ship).toBe(true);
+      expect(await active({ bundleId: big.id })).toBe(0);
+      await r.ship();
+    });
+
+    it('any order of readings and corrections ends covered, with nothing extra held', async () => {
+      const r = await setup(30, [12, 9, 11]);
+      const all = [...r.assigned, await r.of(5), await r.of(7), await r.of(30), await r.of(3)];
+      // Repeatable «random» steps.
+      let seed = 7;
+      const next = (max: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % max;
+      for (let step = 0; step < 40; step++) {
+        const before = await r.now();
+        const unread = all.filter((b) => !before.picks.some((p) => p.bundle.id === b.id));
+        if (before.picks.length > 0 && (before.can.ship || next(3) === 0)) await r.undo(before.picks[next(before.picks.length)].bundle);
+        else await r.read(unread[next(unread.length)]);
+        const [state] = (await r.now()).lines;
+        const left = state.bundles.filter((b) => !b.read);
+        const info = JSON.stringify({ step, state });
+        expect(state.assigned, info).toBeGreaterThanOrEqual(30);
+        if (state.prepared >= 30) expect(left, info).toEqual([]);
+        // Without any of the suggested ones the line would be short.
+        else expect(state.assigned - Math.min(...left.map((b) => b.quantity)), info).toBeLessThan(30);
+        expect(await active({ materialRequestLine: { requestId: r.id } }), info).toBe(state.assigned);
+      }
+      for (let guard = 0; guard < 8 && !(await r.now()).can.ship; guard++) {
+        const suggested = (await r.now()).lines[0].bundles.find((b) => !b.read)!;
+        await r.read({ epc: suggested.epc });
+      }
+      await r.ship();
+      expect(await active({ bundleId: { in: all.map((b) => b.id) } })).toBe(0);
+      expect(await ledgerProblems(prisma, all.map((b) => b.id))).toEqual([]);
+    });
+  });
+
   it('the shipment transfers each bundle to the store once, closed as it was; a repeated confirmation changes nothing', async () => {
     const key = randomUUID();
     const [one, two] = await Promise.all([

@@ -452,4 +452,146 @@ describe('Sales returns (e2e)', () => {
     const remaining = await http().get(`/sales-orders/${o.id}/returnable`).set(as('SALES')).expect(200);
     expect(remaining.body).toMatchObject({ lines: [{ delivered: 2, returned: 1, returnable: 1, lengthMeters: cut ? '3' : '1.5' }] });
   });
+
+  // --- Money that never came in, or that came back twice (testers, 23/12/2026) ---
+
+  const newCustomer = async (label: string) =>
+    (await prisma.customer.create({ data: { name: `${label} ${S}`, createdById: U.SALES } })).id;
+  const orderFor = async (customerId: string, quantity: number, paymentMethod: string, extra: Record<string, unknown> = {}) => {
+    const quote = (
+      await http()
+        .post('/quotes')
+        .set(as('SALES'))
+        .send({ customerId, lines: [{ referenceId: ids.ref, finishId: finishes.F4, origin: 'NATIONAL', quantity, discountPercent: '0', taxRatePercent: '19' }] })
+        .expect(201)
+    ).body as { id: string };
+    const res = await http().post(`/quotes/${quote.id}/convert`).set(as('SALES')).send({ operationKey: randomUUID(), paymentMethod, ...extra });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return res.body as OrderBody;
+  };
+  const creditOf = async (customerId: string) => Number((await http().get(`/customers/${customerId}/credit`).set(as('SALES')).expect(200)).body.available);
+  // The whole delivery comes back in good state.
+  const returnAll = async (o: OrderBody, quantity: number, settlement = 'CREDIT') => {
+    const asked = (await requestReturn(o, quantity, { settlement }, 'ADMIN').expect(201)).body as ReturnBody;
+    await receive(asked, quantity, 0).expect(200);
+    return (await getReturn(asked.id, 'ADMIN').expect(200)).body as ReturnBody;
+  };
+  // Dispatches with what the plan chose: chips and loose profiles.
+  const deliverAny = async (o: OrderBody, quantity: number) => {
+    await http().post(`/sales-orders/${o.id}/confirm`).set(as('SALES')).send({ inventoryLocationId: ids.loc }).expect(200);
+    const dispatch = (
+      await http()
+        .post(`/sales-orders/${o.id}/dispatches`)
+        .set(as('SALES'))
+        .send({ operationKey: randomUUID(), assigneeId: U.WAREHOUSE, dueAt: inHours(5), lines: [{ salesOrderLineId: o.lines[0].id, quantity }] })
+        .expect(201)
+    ).body as { id: string };
+    const detail = async () =>
+      (await http().get(`/dispatches/${dispatch.id}`).set(as('WAREHOUSE')).expect(200)).body as { lines: { id: string; suggested: { epc: string }[]; loose: { toTake: number } }[] };
+    for (const suggestion of (await detail()).lines[0].suggested) {
+      await http().post(`/dispatches/${dispatch.id}/scan`).set(as('WAREHOUSE')).send({ epc: suggestion.epc }).expect(200);
+    }
+    const [line] = (await detail()).lines;
+    if (line.loose.toTake > 0) {
+      await http().post(`/dispatches/${dispatch.id}/loose/prepare`).set(as('WAREHOUSE')).send({ lines: [{ dispatchLineId: line.id, quantity: line.loose.toTake }] }).expect(200);
+    }
+    const sent = await http().post(`/dispatches/${dispatch.id}/confirm`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+  };
+  // The order stays open, so it can be cancelled afterwards.
+  const deliverPart = async (o: OrderBody, quantity: number) => {
+    await deliverAny(o, quantity);
+    expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('CONFIRMED');
+  };
+  const cancelOrder = (o: OrderBody) => http().post(`/sales-orders/${o.id}/cancel`).set(as('SALES')).send({ reason: 'El cliente desistió' });
+  // A customer with 119.000 of saldo a favor (10 profiles paid and returned).
+  const withCredit = async (label: string) => {
+    const customerId = await newCustomer(label);
+    await bundle('F4', 10);
+    const paid = await orderFor(customerId, 10, 'CASH');
+    await deliverAny(paid, 10);
+    await returnAll(paid, 10);
+    expect(await creditOf(customerId)).toBe(119000);
+    return customerId;
+  };
+
+  it('an order is never marked paid by hand: only its payments say it, so a return gives back nothing that was not paid', async () => {
+    for (const method of ['CREDIT', 'PARTIAL']) {
+      const customerId = await newCustomer(`Sin pagos ${method}`);
+      await bundle('F4', 4);
+      const o = await orderFor(customerId, 4, method);
+      await deliverAny(o, 4);
+      for (const who of ['SALES', 'ADMIN']) {
+        const refused = await http().patch(`/sales-orders/${o.id}/payment-status`).set(as(who)).send({ status: 'PAID' }).expect(409);
+        expect(refused.body.message).toMatch(/Agregar abono/);
+      }
+      expect((await getOrder(o.id)).paymentStatus).toBe('PENDING');
+      expect(await returnAll(o, 4)).toMatchObject({ amount: '47600.00', settledAmount: '0.00' });
+      expect(await creditOf(customerId)).toBe(0);
+      expect((await getOrder(o.id)).paymentSummary).toMatchObject({ net: '0.00', paid: '0.00', balance: '0.00' });
+    }
+  });
+
+  it('an old order marked paid by hand returns nothing until its payments are recorded', async () => {
+    const customerId = await newCustomer('Pagada a mano');
+    await bundle('F4', 6);
+    const o = await orderFor(customerId, 6, 'CREDIT');
+    await deliverAny(o, 6);
+    const asked = (await requestReturn(o, 1).expect(201)).body as ReturnBody;
+    const approved = (await requestReturn(o, 1, {}, 'ADMIN').expect(201)).body as ReturnBody;
+    // As the previous version left it.
+    await prisma.salesOrder.update({ where: { id: o.id }, data: { paymentStatus: 'PAID', paymentStatusAt: new Date(), paymentStatusById: U.SALES } });
+
+    expect((await http().get(`/sales-orders/${o.id}/returnable`).set(as('SALES')).expect(200)).body.problem).toMatch(/sin pagos registrados/);
+    expect((await requestReturn(o, 1).expect(409)).body.message).toMatch(/sin pagos registrados/);
+    expect((await http().post(`/sales-returns/${asked.id}/approve`).set(as('ADMIN')).send({}).expect(409)).body.message).toMatch(/sin pagos registrados/);
+    expect((await receive(approved, 1, 0).expect(409)).body.message).toMatch(/sin pagos registrados/);
+    expect(await creditOf(customerId)).toBe(0);
+
+    // Back to pending, its real payment is recorded and the return goes on.
+    await http().patch(`/sales-orders/${o.id}/payment-status`).set(as('SALES')).send({ status: 'PENDING' }).expect(200);
+    await http().post(`/sales-orders/${o.id}/payments`).set(as('SALES')).send({ operationKey: randomUUID(), medium: 'CASH', amount: '71400', paidOn: businessToday() }).expect(201);
+    expect((await getOrder(o.id)).paymentStatus).toBe('PAID');
+    await receive(approved, 1, 0).expect(200);
+    expect(await creditOf(customerId)).toBe(11900);
+  });
+
+  it('cancelling after a return gives the saldo a favor back once, and it can be used again', async () => {
+    const customerId = await withCredit('Cancela con saldo');
+    // Paid with it, half delivered and returned, then cancelled.
+    await bundle('F4', 10);
+    const o = await orderFor(customerId, 10, 'CASH', { creditAmount: '119000' });
+    expect(await creditOf(customerId)).toBe(0);
+    await deliverPart(o, 5);
+    expect(await returnAll(o, 5)).toMatchObject({ settledAmount: '59500.00' });
+    expect(await creditOf(customerId)).toBe(59500);
+    await cancelOrder(o).expect(200);
+    expect(await creditOf(customerId)).toBe(119000);
+    await cancelOrder(o).expect(200); // a retry changes nothing
+    expect(await creditOf(customerId)).toBe(119000);
+    // The whole of it pays another order (the database agrees), and no more.
+    const next = await orderFor(customerId, 10, 'CASH', { creditAmount: '119000' });
+    expect(next.payments!.map((p) => [p.medium, Number(p.amount)])).toEqual([['CREDIT_BALANCE', 119000]]);
+    expect(await creditOf(customerId)).toBe(0);
+    await cancelOrder(next).expect(200);
+    expect(await creditOf(customerId)).toBe(119000);
+  });
+
+  it('cancelling an order paid with saldo a favor and cash never gives back more than was paid', async () => {
+    for (const settlement of ['CREDIT', 'REFUND']) {
+      const customerId = await withCredit(`Mixto ${settlement}`);
+      await bundle('F4', 10);
+      // 119.000 = 40.000 of saldo a favor + 79.000 in cash.
+      const o = await orderFor(customerId, 10, 'CASH', { creditAmount: '40000' });
+      expect(await creditOf(customerId)).toBe(79000);
+      await deliverPart(o, 8);
+      const back = Number((await returnAll(o, 8, settlement)).settledAmount);
+      expect(back).toBe(95200);
+      await cancelOrder(o).expect(200);
+      // Of the 119.000 paid, 95.200 already went back: only 23.800 is left.
+      const asCredit = settlement === 'CREDIT' ? back : 0;
+      expect(await creditOf(customerId)).toBe(79000 + asCredit + 23800);
+    }
+  });
+
 });

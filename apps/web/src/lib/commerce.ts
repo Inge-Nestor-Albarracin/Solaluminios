@@ -365,6 +365,11 @@ export function paymentLabel(document: { paymentMethod: PaymentMethod | null; pa
 // Abono / credit orders only (cash and transfer: null).
 export type PaymentStatus = 'PENDING' | 'PAID'
 
+// Marked paid by hand (previous versions) without recording what the customer
+// paid: nothing says how much money came in. One returned in full owes nothing.
+export const paidByHand = (order: Pick<SalesOrder, 'paymentStatus' | 'paymentSummary'>) =>
+  order.paymentStatus === 'PAID' && !!order.paymentSummary && !order.paymentSummary.recorded && Number(order.paymentSummary.balance) > 0
+
 export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
   PENDING: 'Pago pendiente',
   PAID: 'Pagada',

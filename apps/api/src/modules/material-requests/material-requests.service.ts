@@ -617,10 +617,14 @@ export class MaterialRequestsService {
       }
       await tx.materialRequestPick.create({ data: { requestId: id, requestLineId: line.id, bundleId: bundle.id, quantity: bundle.quantity, createdById: user.id } });
       if (request.status === 'SENT') await tx.materialRequest.update({ where: { id }, data: { status: 'PREPARING' } });
-      const left = await tx.stockReservation.count({
-        where: { materialRequestLineId: line.id, status: 'ACTIVE', bundle: { materialPicks: { none: { requestId: id } } } },
-      });
-      return `Coincide: paquete ${bundle.epc} con ${bundle.quantity} perfiles, renglón ${line.lineNo}.${left > 0 ? ` Faltan ${left} ${left === 1 ? 'paquete' : 'paquetes'} por leer en este renglón.` : ' Renglón completo.'}`;
+      const settled = await this.settleLine(tx, request, line.id);
+      if (settled.released.length > 0) {
+        await audit(tx, {
+          entity: 'MaterialRequest', entityId: id, action: 'BUNDLES_RELEASED', userId: user.id,
+          data: { lineId: line.id, lineNo: line.lineNo, read: bundle.epc, released: settled.released },
+        });
+      }
+      return readText(bundle, line.lineNo, settled);
     });
     return { message, request: await this.get(id, user) };
   }
@@ -635,7 +639,6 @@ export class MaterialRequestsService {
       orderBy: { lineNo: 'asc' },
       include: {
         picks: { select: { bundleId: true, quantity: true } },
-        reservations: { where: { status: 'ACTIVE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, bundleId: true, quantity: true, bundle: { select: { epc: true, rackId: true } } } },
       },
     });
     const bundle = await tx.bundle.findUniqueOrThrow({
@@ -694,37 +697,45 @@ export class MaterialRequestsService {
       throw new ConflictException(`El paquete ${bundle.epc} está reservado para ${holder}: busca otro del mismo material.`);
     }
     const line = lines.find((item) => item.id === match.line.dispatchLineId)!;
-    // What the line still lacks after this bundle, from the assigned ones not
-    // read yet; the rest of them is released.
-    const missing = Math.max(0, need(line) - bundle.quantity);
+    await tx.stockReservation.create({ data: { bundleId, materialRequestLineId: line.id, quantity: bundle.quantity, createdById: user.id } });
+    await tx.materialRequestPick.create({ data: { requestId: request.id, requestLineId: line.id, bundleId, quantity: bundle.quantity, createdById: user.id } });
+    if (request.status === 'SENT') await tx.materialRequest.update({ where: { id: request.id }, data: { status: 'PREPARING' } });
+    const settled = await this.settleLine(tx, request, line.id);
+    await audit(tx, {
+      entity: 'MaterialRequest', entityId: request.id, action: 'BUNDLE_REPLACED', userId: user.id,
+      data: { lineId: line.id, lineNo: line.lineNo, taken: bundle.epc, quantity: bundle.quantity, released: settled.released },
+    });
+    return readText(bundle, line.lineNo, settled);
+  }
+
+  // After every reading, or one taken back: the line keeps, of its assigned
+  // bundles not read yet, only the ones that cover what it still lacks; the
+  // rest are free again. Otherwise one read by mistake stayed assigned and the
+  // exit asked to read a bundle nobody needed (testers, 23/12/2026).
+  private async settleLine(tx: Tx, request: MaterialRequest, lineId: string) {
+    const line = await tx.materialRequestLine.findUniqueOrThrow({
+      where: { id: lineId },
+      select: {
+        quantity: true,
+        picks: { select: { bundleId: true, quantity: true } },
+        reservations: { where: { status: 'ACTIVE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, bundleId: true, quantity: true, bundle: { select: { epc: true, rackId: true } } } },
+      },
+    });
+    const missing = line.quantity - line.picks.reduce((sum, pick) => sum + pick.quantity, 0);
     const unread = line.reservations.filter((row) => !line.picks.some((pick) => pick.bundleId === row.bundleId));
     const keep = new Set(
       missing > 0
         ? chooseBundles(
-            unread.map((row) => ({ id: row.bundleId, free: row.quantity, locationId: row.bundle.rackId ?? source.id, tier: 1 as const })),
+            unread.map((row) => ({ id: row.bundleId, free: row.quantity, locationId: row.bundle.rackId ?? request.sourceLocationId, tier: 1 as const })),
             Math.min(missing, unread.reduce((sum, row) => sum + row.quantity, 0)),
           ).map((row) => row.bundleId)
         : [],
     );
-    const released = unread.filter((row) => !keep.has(row.bundleId));
-    if (released.length > 0) {
-      await tx.stockReservation.updateMany({ where: { id: { in: released.map((row) => row.id) } }, data: { status: 'RELEASED', closedAt: new Date() } });
+    const extra = unread.filter((row) => !keep.has(row.bundleId));
+    if (extra.length > 0) {
+      await tx.stockReservation.updateMany({ where: { id: { in: extra.map((row) => row.id) } }, data: { status: 'RELEASED', closedAt: new Date() } });
     }
-    await tx.stockReservation.create({ data: { bundleId, materialRequestLineId: line.id, quantity: bundle.quantity, createdById: user.id } });
-    await tx.materialRequestPick.create({ data: { requestId: request.id, requestLineId: line.id, bundleId, quantity: bundle.quantity, createdById: user.id } });
-    if (request.status === 'SENT') await tx.materialRequest.update({ where: { id: request.id }, data: { status: 'PREPARING' } });
-    await audit(tx, {
-      entity: 'MaterialRequest', entityId: request.id, action: 'BUNDLE_REPLACED', userId: user.id,
-      data: { lineId: line.id, lineNo: line.lineNo, taken: bundle.epc, quantity: bundle.quantity, released: released.map((row) => row.bundle.epc) },
-    });
-    const left = keep.size;
-    const over = line.picks.reduce((sum, pick) => sum + pick.quantity, 0) + bundle.quantity - line.quantity;
-    return (
-      `Coincide: paquete ${bundle.epc} con ${bundle.quantity} perfiles, renglón ${line.lineNo}.` +
-      (released.length > 0 ? ` Reemplaza a ${released.map((row) => row.bundle.epc).join(', ')}, que ${released.length === 1 ? 'queda libre' : 'quedan libres'}.` : '') +
-      (left > 0 ? ` Faltan ${left} ${left === 1 ? 'paquete' : 'paquetes'} por leer en este renglón.` : ' Renglón completo.') +
-      (over > 0 ? ` Van ${over} perfiles más de los pedidos.` : '')
-    );
+    return { released: extra.map((row) => row.bundle.epc), left: keep.size, over: Math.max(0, -missing) };
   }
 
   // Who reviews the lines taken out (setting); without an active one, the
@@ -791,7 +802,8 @@ export class MaterialRequestsService {
     return { message, request: await this.get(id, user) };
   }
 
-  // Undoes a reading: the bundle stays assigned (reserved) to its line.
+  // Undoes a reading: the bundle stays assigned (reserved) to its line only
+  // if the line still needs it.
   async unpick(id: string, pickId: string, user: SafeUser) {
     await this.run(async (tx) => {
       const request = await this.lockRequest(tx, id, user);
@@ -799,6 +811,10 @@ export class MaterialRequestsService {
       const pick = await tx.materialRequestPick.findFirst({ where: { id: pickId, requestId: id } });
       if (!pick) return;
       await tx.materialRequestPick.delete({ where: { id: pick.id } });
+      const { released } = await this.settleLine(tx, request, pick.requestLineId);
+      if (released.length > 0) {
+        await audit(tx, { entity: 'MaterialRequest', entityId: id, action: 'BUNDLES_RELEASED', userId: user.id, data: { lineId: pick.requestLineId, released } });
+      }
       if ((await tx.materialRequestPick.count({ where: { requestId: id } })) === 0) {
         await tx.materialRequest.update({ where: { id }, data: { status: 'SENT' } });
       }
@@ -954,4 +970,13 @@ export class MaterialRequestsService {
     });
     return this.get(id, user);
   }
+}
+
+function readText(bundle: { epc: string; quantity: number }, lineNo: number, { released, left, over }: { released: string[]; left: number; over: number }) {
+  return (
+    `Coincide: paquete ${bundle.epc} con ${bundle.quantity} perfiles, renglón ${lineNo}.` +
+    (released.length > 0 ? ` Reemplaza a ${released.join(', ')}, que ${released.length === 1 ? 'queda libre' : 'quedan libres'}.` : '') +
+    (left > 0 ? ` Faltan ${left} ${left === 1 ? 'paquete' : 'paquetes'} por leer en este renglón.` : ' Renglón completo.') +
+    (over > 0 ? ` Van ${over} perfiles más de los pedidos.` : '')
+  );
 }

@@ -234,7 +234,7 @@ describe('Order payments (e2e)', () => {
     await edit(body.id, seller.payments![0].id, { amount: '900' }).expect(409);
   });
 
-  it('orders made before payments existed open with their original values and keep the manual status', async () => {
+  it('orders made before payments existed open with their original values; one marked paid by hand goes back to pending', async () => {
     // As before the migration: no payment records.
     const cash = (await order(1, 'CASH')).body;
     const abono = (await order(1, 'PARTIAL')).body;
@@ -245,7 +245,9 @@ describe('Order payments (e2e)', () => {
     expect(oldCash).toMatchObject({ total: cash.total, paymentMethod: 'CASH', paymentStatus: null, payments: [] });
     expect(oldCash.paymentSummary).toMatchObject({ recorded: false, complete: false });
 
-    await http().patch(`/sales-orders/${abono.id}/payment-status`).set(as('SALES')).send({ status: 'PAID' }).expect(200);
+    // Marked paid by hand by a previous version (no longer possible).
+    await http().patch(`/sales-orders/${abono.id}/payment-status`).set(as('SALES')).send({ status: 'PAID' }).expect(409);
+    await prisma.salesOrder.update({ where: { id: abono.id }, data: { paymentStatus: 'PAID', paymentStatusAt: new Date(), paymentStatusById: U.SALES } });
     const oldAbono = await get(abono.id);
     expect(oldAbono).toMatchObject({ paymentStatus: 'PAID', payments: [] });
     // Marked paid by hand: to record abonos, back to pending first.

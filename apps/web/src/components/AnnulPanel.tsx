@@ -9,6 +9,7 @@ import { Field, Notice } from './ui'
 interface AnnulResult {
   annulled: number
   alreadyAnnulled: number
+  returnedToChipless?: number
   bundles: { id: string; epc: string }[]
 }
 
@@ -71,6 +72,7 @@ export function AnnulPanel({
         data.annulled === 0
           ? 'Ese registro ya estaba anulado; no se cambió nada.'
           : `Anulado el registro de ${data.annulled} ${data.annulled === 1 ? 'paquete' : 'paquetes'}. ${data.annulled === 1 ? 'Su chip quedó libre' : 'Sus chips quedaron libres'} para registrarse bien.` +
+            (data.returnedToChipless ? ` ${data.returnedToChipless} ${data.returnedToChipless === 1 ? 'perfil volvió' : 'perfiles volvieron'} al inventario sin chip.` : '') +
             (data.alreadyAnnulled > 0 ? ` ${data.alreadyAnnulled} ya estaban anulados.` : '')
       setDone(message)
       setConfirming(false)
@@ -117,7 +119,7 @@ export function AnnulPanel({
         <Notice kind="warning">
           Anular borra {many ? 'los paquetes' : 'el paquete'} del inventario como si nunca se {many ? 'hubieran' : 'hubiera'} registrado. Úsalo solo para
           registros hechos por error. Solo se anula un paquete al que no le ha pasado nada más desde su registro; queda constancia en la
-          auditoría con el motivo.
+          auditoría con el motivo. Los perfiles que venían del inventario sin chip vuelven a él.
         </Notice>
       </div>
       <Field label="Motivo de la anulación">

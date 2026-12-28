@@ -18,7 +18,7 @@ import {
   totalsParts,
   SALE_TYPE_LABEL,
   hasLabour,
-  type PaymentStatus,
+  paidByHand,
   type SalesOrder,
   type Shortage,
 } from '../lib/commerce'
@@ -85,11 +85,11 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
     }
   }
 
-  // Abono / credit: the owner (the only SALES user who sees the order) or
-  // ADMIN records whether the customer paid. Reversible and audited.
-  const setPaymentStatus = (status: PaymentStatus) =>
+  // An order marked paid by hand in a previous version goes back to pending to
+  // record its real payments. Paid is never set by hand: the payments say it.
+  const backToPending = () =>
     run(async () => {
-      await request(`/sales-orders/${enc(id)}/payment-status`, { method: 'PATCH', body: { status } })
+      await request(`/sales-orders/${enc(id)}/payment-status`, { method: 'PATCH', body: { status: 'PENDING' } })
       order.reload()
     })
 
@@ -204,16 +204,12 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
                 {isAdmin && data.paymentStatusBy ? ` por ${data.paymentStatusBy.name}` : ''}
               </small>
             ) : null}
-            {/* With abonos recorded, they decide the state (see Pagos). */}
-            {billingRole || data.paymentSummary?.recorded ? null : data.paymentStatus === 'PENDING' ? (
-              <button type="button" className="button button-secondary" disabled={busy} onClick={() => void setPaymentStatus('PAID')}>
-                Marcar como pagada
-              </button>
-            ) : (
-              <button type="button" className="text-button" disabled={busy} onClick={() => void setPaymentStatus('PENDING')}>
+            {/* The payments decide the state (see Pagos). */}
+            {paidByHand(data) && data.status !== 'CANCELLED' ? (
+              <button type="button" className="text-button" disabled={busy} onClick={() => void backToPending()}>
                 Volver a pendiente
               </button>
-            )}
+            ) : null}
           </span>
         ) : null}
         {(isAdmin || billingRole) && data.createdBy ? (
