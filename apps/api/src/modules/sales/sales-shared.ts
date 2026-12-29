@@ -1,4 +1,5 @@
 import type { MaterialOrigin, PaymentMethod, QuoteLine } from '../../generated/prisma/client.js';
+import { ConflictException } from '@nestjs/common';
 import { Decimal, dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 
@@ -28,6 +29,13 @@ export function forViewer<T extends object>(document: T, user: SafeUser): T {
     paymentStatusBy?: unknown;
   };
   return rest as T;
+}
+
+// The quote is locked by the caller. `seen`: its updatedAt on the screen.
+export function requireSeenQuote(quote: { updatedAt: Date }, seen: string | undefined) {
+  if (seen !== undefined && new Date(seen).getTime() !== quote.updatedAt.getTime()) {
+    throw new ConflictException('La cotización cambió después de que la abriste. Revisa cómo quedó y vuelve a intentarlo; no se hizo nada.');
+  }
 }
 
 export const authorSelect = { select: { id: true, name: true } } as const;

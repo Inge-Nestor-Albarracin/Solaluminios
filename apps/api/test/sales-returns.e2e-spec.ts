@@ -594,4 +594,134 @@ describe('Sales returns (e2e)', () => {
     }
   });
 
+  it('a return sent again with the same key and other data is refused, asking and receiving', async () => {
+    const customerId = await newCustomer('Misma clave');
+    await bundle('F4', 6);
+    const o = await orderFor(customerId, 6, 'CASH');
+    await deliverAny(o, 6);
+    const key = randomUUID();
+    const lines = (quantity: number) => ({ operationKey: key, lines: [{ salesOrderLineId: o.lines[0].id, quantity }] });
+    const asked = (await requestReturn(o, 0, lines(1), 'ADMIN').expect(201)).body as ReturnBody & { number: string };
+    expect((await requestReturn(o, 0, lines(3), 'ADMIN').expect(409)).body.message).toContain(asked.number);
+    expect((await requestReturn(o, 0, { ...lines(1), settlement: 'REFUND' }, 'ADMIN').expect(409)).body.message).toMatch(/no se aplicó/);
+    expect((await requestReturn(o, 0, lines(1), 'ADMIN').expect(201)).body.id).toBe(asked.id);
+    expect(await prisma.salesReturn.count({ where: { salesOrderId: o.id } })).toBe(1);
+    const receiveKey = { operationKey: randomUUID() };
+    await receive(asked, 1, 0, receiveKey).expect(200);
+    expect((await receive(asked, 0, 1, receiveKey).expect(409)).body.message).toMatch(/no se aplicó/);
+    expect((await receive(asked, 1, 0, receiveKey).expect(200)).body.lines[0]).toMatchObject({ goodQuantity: 1, damagedQuantity: 0 });
+  });
+
+  it('«Mostrador» neither keeps nor spends saldo a favor: its money is given back', async () => {
+    const customerId = await newCustomer('Mostrador de prueba');
+    // One counter customer in the whole system: the shared database may have
+    // its own, so this one takes its place only during the test.
+    const real = await prisma.customer.findFirst({ where: { counter: true } });
+    if (real) await prisma.customer.update({ where: { id: real.id }, data: { counter: false } });
+    try {
+      await bundle('F4', 12);
+      const o = await orderFor(customerId, 4, 'CASH');
+      await deliverAny(o, 4);
+      // Asked before the rule, when it was a customer like any other.
+      const older = (await requestReturn(o, 1, {}, 'ADMIN').expect(201)).body as ReturnBody;
+      const kept = (await requestReturn(o, 1, {}, 'ADMIN').expect(201)).body as ReturnBody;
+      await receive(kept, 1, 0).expect(200);
+      expect(await creditOf(customerId)).toBe(11900);
+      await prisma.customer.update({ where: { id: customerId }, data: { counter: true } });
+
+      expect(await creditOf(customerId)).toBe(0);
+      expect((await http().get(`/sales-orders/${o.id}/returnable`).set(as('SALES')).expect(200)).body).toMatchObject({ customerCredit: '0.00', order: { customer: { counter: true } } });
+      expect((await requestReturn(o, 1).expect(400)).body.message).toMatch(/Mostrador.*Reintegro/);
+      const refund = (await requestReturn(o, 1, { settlement: 'REFUND' }, 'ADMIN').expect(201)).body as ReturnBody;
+      await receive(refund, 1, 0).expect(200);
+      expect((await getReturn(refund.id, 'ADMIN').expect(200)).body).toMatchObject({ settledAmount: '11900.00', refundPending: true });
+      // The older request becomes a refund instead of lost money.
+      await receive(older, 1, 0).expect(200);
+      expect((await getReturn(older.id, 'ADMIN').expect(200)).body).toMatchObject({ settlement: 'REFUND', settledAmount: '11900.00', refundPending: true });
+
+      // Somebody else at the counter cannot pay with it, buying or as abono.
+      const quote = (await http().post('/quotes').set(as('SALES')).send({ customerId, lines: [{ referenceId: ids.ref, finishId: finishes.F4, origin: 'NATIONAL', quantity: 1, discountPercent: '0', taxRatePercent: '19' }] }).expect(201)).body as { id: string };
+      const buy = await http().post(`/quotes/${quote.id}/convert`).set(as('SALES')).send({ operationKey: randomUUID(), paymentMethod: 'CASH', creditAmount: '11900' }).expect(400);
+      expect(buy.body.message).toMatch(/no tiene saldo a favor/);
+      const owed = await orderFor(customerId, 1, 'CREDIT');
+      const paid = await http().post(`/sales-orders/${owed.id}/payments`).set(as('SALES')).send({ operationKey: randomUUID(), medium: 'CREDIT_BALANCE', amount: '11900', paidOn: businessToday() }).expect(400);
+      expect(paid.body.message).toMatch(/no tiene saldo a favor/);
+    } finally {
+      await prisma.customer.update({ where: { id: customerId }, data: { counter: false } });
+      if (real) await prisma.customer.update({ where: { id: real.id }, data: { counter: true } });
+    }
+  });
+
+  it('the rest of the bundle is in another branch by now: what comes back stays here without chip, and is sold again', async () => {
+    const S2 = `${S}M`;
+    const branch = await prisma.branch.create({ data: { code: `DV2-${S}`, name: 'Otra sucursal devoluciones' } });
+    const far = await prisma.inventoryLocation.create({ data: { branchId: branch.id, code: `DV2-${S2}`, name: 'Bodega lejana' } });
+    const aisle = await prisma.aisle.create({ data: { inventoryLocationId: far.id, number: 1 } });
+    const rack = await prisma.rack.create({ data: { aisleId: aisle.id, number: 1 } });
+    // A material of its own: which bundle it leaves from is known.
+    const finish = (await prisma.finish.create({ data: { code: `DVG-${S}` } })).id;
+    const price = await http().post('/purchases').set(as('ADMIN')).send({ supplierId: ids.supplier, documentNumber: `DVG-${S}`, documentDate: '2026-11-03', lines: [{ referenceId: ids.ref, finishId: finish, origin: 'NATIONAL', quantity: 10, grossAmount: '80000', discountPercent: '0', taxRatePercent: '0' }] }).expect(201);
+    const confirmed = (await http().post(`/purchases/${price.body.id}/confirm`).set(as('ADMIN')).expect(200)).body as { lines: { id: string }[] };
+    await http().post('/sale-prices').set(as('ADMIN')).send({ purchaseId: price.body.id, purchaseLineId: confirmed.lines[0].id, markupPercent: '25', enabled: true }).expect(201);
+    const before = finishes.F4;
+    finishes.F4 = finish;
+    try {
+      const customerId = await newCustomer('Paquete trasladado');
+      const source = await bundle('F4', 10);
+      const o = await orderFor(customerId, 5, 'CASH');
+      await deliverAny(o, 5);
+      const asked = (await requestReturn(o, 3, {}, 'ADMIN').expect(201)).body as ReturnBody;
+      await http().post(`/inventory/bundles/${source.id}/transfer`).set(as('ADMIN')).send({ operationKey: randomUUID(), inventoryLocationId: far.id, rackId: rack.id, reason: 'Prueba' }).expect(201);
+      const total = async () => (await prisma.bundle.aggregate({ where: { finishId: finish }, _sum: { quantity: true } }))._sum.quantity;
+      expect(await total()).toBe(5);
+
+      await receive(asked, 3, 0).expect(200);
+      expect(await total()).toBe(8);
+      const original = await prisma.bundle.findUniqueOrThrow({ where: { id: source.id } });
+      expect(original).toMatchObject({ quantity: 5, inventoryLocationId: far.id });
+      const [here] = await prisma.bundle.findMany({ where: { finishId: finish, chipless: true }, include: { movements: { orderBy: { type: 'asc' } } } });
+      expect(here).toMatchObject({ quantity: 3, inventoryLocationId: ids.loc, rackId: ids.rack, lotId: original.lotId });
+      expect(here.epc).toMatch(/^SC-/);
+      expect(here.movements.map((m) => [m.type, m.quantityBefore, m.quantityAfter]).sort((x, y) => String(x[0]).localeCompare(String(y[0])))).toEqual([['OPENING', 3, 3], ['RETURN', 0, 3]]);
+      expect(await creditOf(customerId)).toBe(35700);
+
+      // Only one of the two left comes back good; nothing more fits.
+      const rest = (await requestReturn(o, 2, {}, 'ADMIN').expect(201)).body as ReturnBody;
+      await receive(rest, 1, 1).expect(200);
+      expect(await total()).toBe(9);
+      await requestReturn(o, 1, {}, 'ADMIN').expect(400);
+
+      // It is stock like any other: sold and dispatched from here.
+      const next = await orderFor(customerId, 4, 'CASH');
+      await deliverAny(next, 4);
+      expect(await total()).toBe(5);
+    } finally {
+      finishes.F4 = before;
+    }
+  });
+
+  it('a mixed order gives back its profiles although its accessories left from another place', async () => {
+    const customerId = await newCustomer('Orden mixta');
+    await bundle('F4', 4);
+    const o = await orderFor(customerId, 4, 'CASH');
+    await deliverAny(o, 4);
+    // Its accessories, delivered from their own warehouse.
+    const family = await prisma.productFamily.create({ data: { code: `DVA-${S}`, name: 'Accesorios devoluciones', kind: 'ACCESSORY' } });
+    const accessory = await prisma.reference.create({ data: { code: `DVA-${S}`, familyId: family.id, stockTracked: true } });
+    const warehouse = await prisma.inventoryLocation.create({ data: { branchId: ids.branch, code: `DVA-${S}`, name: 'Bodega de accesorios', type: 'ACCESSORY_WAREHOUSE' } });
+    const profile = await prisma.salesOrderLine.findUniqueOrThrow({ where: { id: o.lines[0].id } });
+    const { id: _id, ...copy } = profile;
+    const line = await prisma.salesOrderLine.create({ data: { ...copy, lineNo: 2, referenceId: accessory.id, referenceCode: accessory.code, quantity: 7 } });
+    await prisma.dispatch.create({
+      data: { number: `DVA-${S}`, salesOrderId: o.id, inventoryLocationId: warehouse.id, assigneeId: U.ADMIN, dueAt: new Date(), status: 'CONFIRMED', createOperationKey: randomUUID(), createdById: U.SALES, confirmedAt: new Date(), confirmedById: U.ADMIN, confirmOperationKey: randomUUID(), lines: { create: [{ salesOrderLineId: line.id, quantity: 7, dispatchedQuantity: 7 }] } },
+    });
+    const form = (await http().get(`/sales-orders/${o.id}/returnable`).set(as('SALES')).expect(200)).body;
+    expect(form).toMatchObject({ problem: null, location: { id: ids.loc } });
+    expect(form.lines).toMatchObject([
+      { accessory: false, returnable: 4, locations: ['Bodega devoluciones'] },
+      { accessory: true, delivered: 7, returnable: 0 },
+    ]);
+    const asked = (await requestReturn(o, 4, {}, 'ADMIN').expect(201)).body as ReturnBody;
+    await receive(asked, 4, 0).expect(200);
+  });
 });

@@ -55,7 +55,12 @@ estado, funcionamiento, servidor e historia.
   nada: si falta algo queda «Pendiente de abastecimiento».
 - La cotización tiene siempre un renglón libre al final; los vacíos se ignoran.
 - «Mostrador» se busca como cualquier cliente: sin botón propio y nunca de
-  primero. Un NIT sin registrar abre el cliente nuevo con ese NIT.
+  primero. Un NIT sin registrar abre el cliente nuevo con ese NIT. Como lo
+  comparten muchas personas, **no guarda ni usa saldo a favor**: sus devoluciones
+  se reintegran.
+- **Se aprueba y se vende lo que se ve.** Si otra persona cambió la cotización
+  después de abrirla, aprobar su descuento o convertirla se rechaza y se muestra
+  como quedó. Con cambios sin guardar tampoco se convierte.
 - Un accesorio se muestra «nombre · código del proveedor · ACC-000», también en el
   PDF. Un perfil, por su referencia.
 - Las advertencias van en rojo; información en azul y éxito en verde.
@@ -108,7 +113,14 @@ completa lugar por lugar, los más grandes primero.
 - Un paquete puede cubrir varios renglones iguales con una sola lectura.
 - Con almacén en la sucursal, primero se responde cuántos **sueltos sin
   inventariar** se tomaron (puede ser 0). Nunca suman ni descuentan.
-- El inventario baja al **confirmar la salida física**.
+- El inventario baja al **confirmar la salida física**. Si otra persona cambió lo
+  preparado mientras se confirmaba, se rechaza y se revisa de nuevo.
+- **Sueltos que no aparecen:** bodega escribe cuántos encontró («No están todos»),
+  el resto sale de otro material libre y le llega una tarea para contarlos a quien
+  revisa paquetes incompletos, o al administrador más antiguo. El inventario no
+  cambia hasta su ajuste.
+- Lo que aún falta de un paquete ya leído la guía lo pide aparte («Ya saqué 2
+  más»).
 - El sobrante de un paquete de bodega que se abre al despachar **pasa al
   almacén** de la sucursal, si tiene exactamente uno.
 
@@ -192,9 +204,12 @@ devoluciones).
   abiertos siguen donde van, sin cancelarlos. **Para volver atrás** basta el código
   anterior, sin tocar la base; antes, confirmar los despachos en que un paquete
   cubra varios renglones, porque la versión vieja no los puede confirmar.
-- **Desplegar las correcciones de pagos, anulación y solicitudes (24/12)** junto
-  con los puntos 1, 2 y 28: lleva la migración `20261224090000`, que
-  solo cambia funciones. Para volver atrás basta el código anterior.
+- **Desplegar las correcciones del 24 y el 28/12** junto con los puntos 1, 2 y 28.
+  Migraciones: `20261224090000`, que solo cambia funciones; `20261228090000`, que
+  agrega una tabla y una columna; y `20261228120000`, que solo le pone a Brillo su
+  código de chip. Para volver atrás basta el
+  código anterior. Al terminar, cerrar y abrir la aplicación en cada equipo: una
+  página vieja no puede aprobar descuentos globales.
 - Crear la llave de lectura de GitHub y después volver **privado** el
   repositorio. Hoy es público.
 - Probar una restauración y llevar una copia del respaldo fuera del servidor.
@@ -392,7 +407,8 @@ REF    | COLOR | ORIGEN | PERFILES  | 0 + MES + QUINCENA+AÑO | CONSECUTIVO
 
 - **La fecha es la llegada del contenedor**, no la impresión: `011226` = 2.ª
   quincena de noviembre de 2026. Se guarda solo mes y año.
-- **Color:** C1 NP · C2 BM · C3 BP · C4 CR · C5 CH. **Origen:** B1 China.
+- **Color:** C1 NP · C2 BM · C3 BP · C4 CR · C5 CH · C6 BR (Brillo).
+  **Origen:** B1 China.
 - **Referencia:** se quitan los ceros de la izquierda. La T se escribe D y la U
   se escribe C, y se leen solas. Con código propio: S351 `00E351`, S369
   `00E369`, S391 `00E391`, S463 `00E463`, 3771 `F03771`, SLU82 `000082`.
@@ -623,7 +639,9 @@ De una bodega a un almacén (tabla `material_requests`, número `SM-`).
 Documento `DV-`. Ventas la pide desde la orden → administrador autoriza → bodega
 recibe y cuenta bueno y dañado → dinero.
 
-- **Bueno:** vuelve al paquete de donde salió. Si vuelve cerrado, se lee su chip.
+- **Bueno:** vuelve al paquete de donde salió. Si vuelve cerrado, se lee su chip. Si
+  ese paquete ya está en otra sucursal, los perfiles quedan donde salieron, como
+  inventario sin chip (`SC-`) y con el mismo lote.
   **Dañado:** no entra al inventario. **Piezas cortadas y Retal:** solo dinero.
 - **Dinero:** precio de la venta. Primero baja lo que el cliente debía; lo pagado
   de más queda como **saldo a favor** del cliente o se reintegra. Ejemplo: total
@@ -752,7 +770,7 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 | Monorepo | pnpm 11.4.0, Node 24 |
 | `apps/api` | NestJS 12 ESM, TypeScript 6, Prisma 7.8.0 con adapter-pg, ExcelJS, PDFKit, web-push, vitest, oxlint |
 | `apps/web` | React 19, Vite 8, vite-plugin-pwa (`src/sw/sw.ts`), vitest con testing-library |
-| Base | PostgreSQL 18; 54 modelos y 61 migraciones (última `20261224090000`) |
+| Base | PostgreSQL 18; 55 modelos y 63 migraciones (última `20261228120000`) |
 
 - **Módulos:** accessories, auth, catalog, dispatch, inventory, locations,
   material-requests, notifications, packing-lists, push, readers, returns, sales,
@@ -806,7 +824,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (24/12):** 424 e2e, 155 unitarias, 117 de
+- **Última corrida completa local (28/12):** 438 e2e, 157 unitarias, 126 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1195,6 +1213,13 @@ no es confirmada y una lectura de antena no es un movimiento.
   mano, el saldo a favor al cancelar una orden con devolución (además, el que
   volvía no se podía usar), la anulación de paquetes que venían del inventario
   sin chip y las solicitudes a bodega tras quitar una lectura equivocada.
+- **28:** nueve correcciones más de esa ronda. Aprobar o convertir una cotización
+  que cambió; repetir una clave con otros datos respondía «guardado» (ahora 409,
+  con la huella en `operation_fingerprints`); saldo a favor de «Mostrador»;
+  devoluciones de un paquete que ya está en otra sucursal y de órdenes con
+  accesorios; y en despachos, sueltos que no aparecen, faltantes sin tarea en la
+  guía, material sin chip que frenaba un paquete con chip y confirmar algo distinto
+  de lo mostrado. Color de chip C6 = Brillo.
 
 ---
 

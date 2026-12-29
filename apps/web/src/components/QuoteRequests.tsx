@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { describeError } from '../api/client'
+import { ApiError, describeError } from '../api/client'
 import { Field, Notice } from './ui'
 import { DISCOUNT_REQUEST_STATUS_LABEL, formatMoney, formatPercent, formatUnitCost, type DiscountRequest, type Quote } from '../lib/commerce'
 import { formatDateTime, lineMaterial } from '../lib/format'
@@ -16,14 +16,14 @@ const moneyWithTax = (quote: Quote, lineNo: number, price: string) => formatMone
 // above the seller's limit and manual prices. The administrator the seller
 // chose answers here (and may correct manual prices); the seller (or any
 // administrator) can withdraw an open one.
-export function DiscountRequests({ quote, onChanged }: { quote: Quote; onChanged: () => void }) {
+export function DiscountRequests({ quote, onChanged, onConflict }: { quote: Quote; onChanged: () => void; onConflict: (message: string) => void }) {
   const pending = quote.discountRequests.filter((r) => r.status === 'PENDING')
   const answered = quote.discountRequests.filter((r) => r.status !== 'PENDING').slice(0, 5)
   if (pending.length === 0 && answered.length === 0) return null
   return (
     <section className={`card discount-requests${pending.length > 0 ? ' has-pending' : ''}`}>
       {pending.map((r) =>
-        r.kind === 'MANUAL_PRICE' ? <ManualPriceRequest key={r.id} quote={quote} pending={r} onChanged={onChanged} /> : <GlobalDiscountRequest key={r.id} quote={quote} pending={r} onChanged={onChanged} />,
+        r.kind === 'MANUAL_PRICE' ? <ManualPriceRequest key={r.id} quote={quote} pending={r} onChanged={onChanged} onConflict={onConflict} /> : <GlobalDiscountRequest key={r.id} quote={quote} pending={r} onChanged={onChanged} onConflict={onConflict} />,
       )}
       {answered.length > 0 ? (
         <>
@@ -51,7 +51,7 @@ export function DiscountRequests({ quote, onChanged }: { quote: Quote; onChanged
 }
 
 // Shared actions of an open request: answer (chosen administrator) or withdraw.
-function useRequestActions(quote: Quote, target: DiscountRequest, onChanged: () => void) {
+function useRequestActions(quote: Quote, target: DiscountRequest, onChanged: () => void, onConflict: (message: string) => void) {
   const { request } = useSession()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -62,7 +62,10 @@ function useRequestActions(quote: Quote, target: DiscountRequest, onChanged: () 
       await request(`/quotes/${encodeURIComponent(quote.id)}/${REQUEST_PATH[target.kind]}/${encodeURIComponent(target.id)}/${action}`, { method: 'POST', body })
       onChanged()
     } catch (err) {
-      setError(describeError(err))
+      // Edited or answered meanwhile: the quote is shown again as it is now,
+      // with this message above.
+      if (err instanceof ApiError && err.status === 409) onConflict(describeError(err))
+      else setError(describeError(err))
     } finally {
       setBusy(false)
     }
@@ -70,9 +73,9 @@ function useRequestActions(quote: Quote, target: DiscountRequest, onChanged: () 
   return { busy, error, act }
 }
 
-function ManualPriceRequest({ quote, pending, onChanged }: { quote: Quote; pending: DiscountRequest; onChanged: () => void }) {
+function ManualPriceRequest({ quote, pending, onChanged, onConflict }: { quote: Quote; pending: DiscountRequest; onChanged: () => void; onConflict: (message: string) => void }) {
   const { user } = useSession()
-  const { busy, error, act } = useRequestActions(quote, pending, onChanged)
+  const { busy, error, act } = useRequestActions(quote, pending, onChanged, onConflict)
   const items = pending.details?.lines ?? []
   // Prices are shown and approved WITH the line's sale VAT; the API keeps them without VAT.
   const rate = (lineNo: number) => lineRate(quote, lineNo)
@@ -185,9 +188,9 @@ function ManualPriceRequest({ quote, pending, onChanged }: { quote: Quote; pendi
   )
 }
 
-function GlobalDiscountRequest({ quote, pending, onChanged }: { quote: Quote; pending: DiscountRequest; onChanged: () => void }) {
+function GlobalDiscountRequest({ quote, pending, onChanged, onConflict }: { quote: Quote; pending: DiscountRequest; onChanged: () => void; onConflict: (message: string) => void }) {
   const { user } = useSession()
-  const { busy, error, act } = useRequestActions(quote, pending, onChanged)
+  const { busy, error, act } = useRequestActions(quote, pending, onChanged, onConflict)
   const [rejecting, setRejecting] = useState<string | null>(null)
   const percent = pending.requestedPercent ?? '0'
   return (
@@ -221,7 +224,7 @@ function GlobalDiscountRequest({ quote, pending, onChanged }: { quote: Quote; pe
               </div>
             ) : (
               <div className="actions">
-                <button type="button" className="button" disabled={busy} onClick={() => void act('approve')}>
+                <button type="button" className="button" disabled={busy} onClick={() => void act('approve', { quoteUpdatedAt: quote.updatedAt })}>
                   Aprobar {formatPercent(percent)}
                 </button>
                 <button type="button" className="button button-secondary" disabled={busy} onClick={() => setRejecting('')}>Rechazar</button>

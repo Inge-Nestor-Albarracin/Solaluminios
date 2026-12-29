@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { MaterialOrigin, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
+import { rememberOperation, requireSameOperation } from '../../shared/fingerprint.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { ACCESSORY_COLOR_ONLY } from '../catalog/catalog-kind.js';
 import { aisleLabel, aisleRack } from '../locations/aisle-rack.js';
@@ -183,6 +184,7 @@ export class ChiplessService {
   async save(dto: SaveChiplessDto, user: SafeUser) {
     const first = `chipless:${dto.operationKey}:0`;
     const replay = async () => {
+      await requireSameOperation(this.prisma, 'chipless', dto.operationKey, dto, 'la lista anterior');
       const done = await this.prisma.inventoryMovement.findMany({
         where: { operationKey: { startsWith: `chipless:${dto.operationKey}:` }, type: 'INITIAL_STOCK' },
         select: { bundle: { select: { id: true, epc: true, quantity: true } } },
@@ -199,6 +201,7 @@ export class ChiplessService {
           if (!location.active || !location.branch.active) throw new BadRequestException('La bodega o su sucursal está inactiva');
           if (location.type === 'ACCESSORY_WAREHOUSE') throw new BadRequestException(`${location.name} es una bodega de accesorios`);
           const retail = location.type === 'RETAIL_STORE';
+          await rememberOperation(tx, 'chipless', dto.operationKey, dto);
           const now = new Date();
           const created: { id: string; epc: string; quantity: number }[] = [];
           for (const [index, row] of dto.rows.entries()) {

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma, type MaterialOrigin, type Supplier } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, businessToday, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
+import { rememberOperation, requireSameOperation } from '../../shared/fingerprint.js';
 import { dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { CHIPLESS_OPENING_REASON } from '../inventory/chipless.service.js';
@@ -184,6 +185,7 @@ export class ChiplessAccessoriesService {
     if (undone > 0) throw new ConflictException('Ese cargue ya se deshizo: vuelve a subir el archivo');
     const replay = async () => {
       const done = await this.prisma.auditEvent.findFirst({ where: { entity: 'ChiplessAccessories', entityId: dto.operationKey, action: ACTION }, select: { data: true } });
+      if (done) await requireSameOperation(this.prisma, 'chipless-accessories', dto.operationKey, dto, 'la lista anterior');
       return done ? { replayed: true, ...(done.data as Record<string, unknown>) } : null;
     };
     const previous = await replay();
@@ -207,6 +209,7 @@ export class ChiplessAccessoriesService {
 
   private async saveIn(tx: Tx, dto: SaveChiplessAccessoriesDto, user: SafeUser) {
     await setLockTimeout(tx);
+    await rememberOperation(tx, 'chipless-accessories', dto.operationKey, dto);
     const now = new Date();
     if (dto.rows.length > MAX_ACCESSORY_ROWS) throw new BadRequestException(`Máximo ${MAX_ACCESSORY_ROWS} renglones por vez`);
 

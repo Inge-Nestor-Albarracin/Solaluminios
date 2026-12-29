@@ -204,6 +204,8 @@ export interface Quote {
   // Current customer record (for its NIT; e-mail for billing).
   customer?: { taxId: string | null; email?: string | null }
   status: 'DRAFT' | 'CONVERTED' | 'CANCELLED'
+  // Version on the screen: approving and converting send it back.
+  updatedAt: string
   validUntil: string | null
   notes: string | null
   subtotal: string
@@ -500,6 +502,8 @@ export interface DispatchLine {
     // Where each assigned loose profile is, and whether it never had a chip.
     items: { bundleId: string; code: string; chipless: boolean; assigned: number; toTake: number; location: string; aisle: number | null; rack: number | null }[]
   }
+  // Bundles already read that still have to give more profiles to the line.
+  more: { bundleId: string; epc: string; prepared: number; quantity: number; location: string; aisle: number | null; rack: number | null }[]
   // Closed bundles reserved for the line and not read yet.
   suggested: {
     bundleId: string
@@ -550,6 +554,8 @@ export interface DispatchDetail {
   createdBy: { id: string; name: string }
   confirmedBy: { id: string; name: string } | null
   lines: DispatchLine[]
+  // What leaves as shown; sent back when confirming the exit.
+  exitSignature: string
   incidents: DispatchIncident[]
   progress: { authorised: number; prepared: number; dispatched: number; openIncidents: number; overdue: boolean; readyToConfirm: boolean }
 }

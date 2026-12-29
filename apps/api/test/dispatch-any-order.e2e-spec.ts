@@ -452,4 +452,148 @@ describe('Dispatch: bundles read in any order (e2e)', () => {
     await confirm(d).expect(200);
     expect(await ledgerProblems(prisma, bundles.map((x) => x.id))).toEqual([]);
   });
+
+  // --- Loose profiles that are not there, more of a read bundle, stale screens ---
+
+  const missing = (d: DispatchBody, body: { dispatchLineId: string; bundleId: string; expected: number; found: number }, who = 'WAREHOUSE') =>
+    http().post(`/dispatches/${d.id}/loose/missing`).set(as(who)).send(body);
+  type Guide = { lines: { id: string; pending: number; prepared: number; loose: { items: { bundleId: string; toTake: number }[] }; suggested: { epc: string; quantity: number }[]; more: { bundleId: string; epc: string; prepared: number; quantity: number }[] }[]; exitSignature: string; progress: { readyToConfirm: boolean } };
+  const guide = async (d: DispatchBody) => (await detail(d)) as unknown as Guide;
+  const openBundle = (b: Bundle) => http().post(`/inventory/bundles/${b.id}/open`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(201);
+  const profiles = async (m: Material) => (await prisma.bundle.aggregate({ where: { referenceId: m.ref }, _sum: { quantity: true } }))._sum.quantity;
+
+  it('loose profiles that are not there: other material covers them, the reviewer counts and the stock is untouched', async () => {
+    const m = await material();
+    const loose = await register(m, 6);
+    await openBundle(loose);
+    const d = await sell(m, [4, 2]);
+    const closed = await register(m, 20);
+    const [first, second] = (await guide(d)).lines;
+    expect([first, second].map((l) => l.loose.items)).toMatchObject([[{ bundleId: loose.id, toTake: 4 }], [{ bundleId: loose.id, toTake: 2 }]]);
+    const told = await read(d, closed.epc);
+    expect(told.result).toBe('LOOSE_FIRST');
+    expect(told.message).toMatch(/«No están todos»/);
+
+    // Not what the screen showed, or all of them found: nothing changes.
+    const report = { dispatchLineId: first.id, bundleId: loose.id, expected: 4, found: 1 };
+    await missing(d, { ...report, expected: 3 }).expect(409);
+    await missing(d, { ...report, found: 4 }).expect(400);
+    await missing(d, report, 'SALES').expect(403);
+    expect(await prisma.dispatch.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ missingBundleIds: [] });
+
+    // Found 1 of 4: it is prepared; the other line leaves that bundle too.
+    await missing(d, report).expect(200);
+    await missing(d, report).expect(200);
+    const after = await guide(d);
+    expect(after.lines.map((l) => [l.prepared, l.pending, l.loose.items.reduce((sum, i) => sum + i.toTake, 0), l.suggested.map((s) => s.epc)])).toEqual([[1, 3, 0, [closed.epc]], [0, 2, 0, [closed.epc]]]);
+    await expectConsistent(d, [loose, closed]);
+    const tasks = await prisma.task.findMany({ where: { createdById: U.WAREHOUSE, title: { contains: d.number } } });
+    expect(tasks).toMatchObject([{ kind: 'INCOMPLETE_BUNDLE', description: expect.stringContaining('necesitaba 4 y se encontró 1') }]);
+    await prisma.notificationOutbox.deleteMany({ where: { dispatchId: d.id } });
+    await prisma.task.deleteMany({ where: { id: tasks[0].id } }); // Its assignee may be from another suite.
+    expect(await profiles(m)).toBe(26);
+
+    // Opening the dispatch again does not ask for them; it is read and leaves.
+    await http().post(`/dispatches/${d.id}/loose/refresh`).set(as('WAREHOUSE')).expect(200);
+    expect(await read(d, closed.epc)).toMatchObject({ result: 'PREPARED', quantity: 5 });
+    await confirm(d).expect(200);
+    expect([await left(loose.id), await left(closed.id)]).toEqual([5, 15]);
+    expect(await ledgerProblems(prisma, [loose.id, closed.id])).toEqual([]);
+  });
+
+  it('loose profiles missing with nothing to replace them: it says so and changes nothing', async () => {
+    const m = await material();
+    const loose = await register(m, 4);
+    await openBundle(loose);
+    const d = await sell(m, [4]);
+    const report = { dispatchLineId: d.lines[0].id, bundleId: loose.id, expected: 4, found: 1 };
+    expect((await missing(d, report).expect(409)).body.message).toMatch(/No hay más material libre/);
+    expect(await held(loose.id)).toBe(4);
+    expect((await guide(d)).lines[0]).toMatchObject({ prepared: 0, loose: { items: [{ toTake: 4 }] } });
+    expect(await prisma.task.count({ where: { createdById: U.WAREHOUSE, title: { contains: d.number, startsWith: 'Contar' } } })).toBe(0);
+    // Material arrives: now it goes on.
+    const closed = await register(m, 4);
+    await missing(d, { ...report, found: 0 }).expect(200);
+    await prisma.task.deleteMany({ where: { createdById: U.WAREHOUSE, title: { contains: d.number, startsWith: 'Contar' } } });
+    await prisma.notificationOutbox.deleteMany({ where: { dispatchId: d.id } });
+    expect(await read(d, closed.epc)).toMatchObject({ result: 'PREPARED', quantity: 4 });
+    await confirm(d).expect(200);
+    expect(await left(loose.id)).toBe(4);
+  });
+
+  it('the guide says how many more to take from a bundle already read', async () => {
+    const m = await material();
+    const big = await register(m, 10);
+    const d = await sell(m, [5]);
+    expect(await read(d, big.epc)).toMatchObject({ result: 'PREPARED', quantity: 5 });
+    const set = (quantity: number) => http().patch(`/dispatches/${d.id}/picks/${big.id}`).set(as('WAREHOUSE')).send({ quantity, dispatchLineId: d.lines[0].id }).expect(200);
+    await set(3);
+    const short = await guide(d);
+    expect(short.lines[0]).toMatchObject({ prepared: 3, pending: 2, suggested: [], more: [{ bundleId: big.id, epc: big.epc, prepared: 3, quantity: 2 }] });
+    expect(short.progress.readyToConfirm).toBe(false);
+    await set(3 + short.lines[0].more[0].quantity);
+    const full = await guide(d);
+    expect(full.lines[0]).toMatchObject({ pending: 0, more: [] });
+    expect(full.progress.readyToConfirm).toBe(true);
+    await confirm(d).expect(200);
+    expect(await left(big.id)).toBe(5);
+  });
+
+  it('every profile still pending is always in some task of the guide', async () => {
+    // Random readings, corrections and openings; the seed is on the failure.
+    const seed = Math.floor(Math.random() * 1e9);
+    let state = seed;
+    const random = (max: number) => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return Math.floor((state / 2147483648) * max);
+    };
+    const m = await material();
+    const bundles = [await register(m, 10), await register(m, 3), await register(m, 2), await register(m, 7), await register(m, 4)];
+    const d = await sell(m, [5, 6, 2]);
+    for (let step = 0; step < 40; step += 1) {
+      const target = bundles[random(bundles.length)];
+      const line = d.lines[random(3)];
+      const action = random(4);
+      if (action <= 1) await scan(d, target.epc).expect(200);
+      else if (action === 2) await http().patch(`/dispatches/${d.id}/picks/${target.id}`).set(as('WAREHOUSE')).send({ quantity: random(6), dispatchLineId: line.id });
+      else if (random(4) === 0) await http().post(`/inventory/bundles/${target.id}/open`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() });
+      const now = await guide(d);
+      expect(now.lines.map((l) => l.pending), `semilla ${seed}, paso ${step}`).toEqual(
+        now.lines.map((l) => l.suggested.reduce((s, x) => s + x.quantity, 0) + l.more.reduce((s, x) => s + x.quantity, 0) + l.loose.items.reduce((s, x) => s + x.toTake, 0)),
+      );
+    }
+  }, 60_000);
+
+  it('confirming what the screen no longer shows takes nothing out', async () => {
+    const m = await material();
+    const [x, y] = await several(m, 2, 5);
+    const d = await sell(m, [5]);
+    await read(d, x.epc);
+    const shown = (await guide(d)).exitSignature;
+    // Somebody else takes X out and reads Y.
+    await http().patch(`/dispatches/${d.id}/picks/${x.id}`).set(as('SECOND')).send({ quantity: 0 }).expect(200);
+    await scan(d, y.epc, 'SECOND').expect(200);
+    const send = (exitSignature: string, operationKey: string) => http().post(`/dispatches/${d.id}/confirm`).set(as('WAREHOUSE')).send({ operationKey, exitSignature });
+    expect((await send(shown, randomUUID()).expect(409)).body.message).toMatch(/Lo preparado cambió/);
+    expect([await left(x.id), await left(y.id)]).toEqual([5, 5]);
+    // The same bundles again are the same exit, whatever happened between.
+    const now = (await guide(d)).exitSignature;
+    expect(now).not.toBe(shown);
+    const key = randomUUID();
+    await send(now, key).expect(200);
+    await send(now, key).expect(200);
+    expect([await left(x.id), await left(y.id)]).toEqual([5, 0]);
+  });
+
+  it('a dispatch created again with the same key and other quantities is refused', async () => {
+    const m = await material();
+    await register(m, 5);
+    const o = await order(m, [5]);
+    const body = { operationKey: randomUUID(), assigneeId: U.WAREHOUSE, dueAt: inHours(4), lines: [{ salesOrderLineId: o.lines[0].id, quantity: 1 }] };
+    const send = (data: object) => http().post(`/sales-orders/${o.id}/dispatches`).set(as('SALES')).send(data);
+    const d = (await send(body).expect(201)).body as DispatchBody;
+    expect((await send({ ...body, lines: [{ ...body.lines[0], quantity: 4 }] }).expect(409)).body.message).toContain(d.number);
+    expect((await send(body).expect(201)).body.id).toBe(d.id);
+    expect(await prisma.dispatch.count({ where: { salesOrderId: o.id } })).toBe(1);
+  });
 });

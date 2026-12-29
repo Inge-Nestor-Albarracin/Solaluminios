@@ -75,8 +75,17 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
   const get = async (id: string, who = 'SALES') => (await http().get(`/quotes/${id}`).set(as(who)).expect(200)).body as QuoteBody;
   const ask = (id: string, percent: string, approver = 'ADMIN', who = 'SALES') =>
     http().post(`/quotes/${id}/discount-requests`).set(as(who)).send({ percent, approverId: U[approver], reason: 'Cliente frecuente' });
-  const answer = (id: string, requestId: string, action: 'approve' | 'reject' | 'cancel', who = 'ADMIN', send: object = {}) =>
-    http().post(`/quotes/${id}/discount-requests/${requestId}/${action}`).set(as(who)).send(send);
+  // Approving says which version of the quote was on the screen (the current one).
+  const answer = async (id: string, requestId: string, action: 'approve' | 'reject' | 'cancel', who = 'ADMIN', send: object = {}) => {
+    const seen = action === 'approve' ? { quoteUpdatedAt: (await versionOf(id)).toISOString() } : {};
+    return http().post(`/quotes/${id}/discount-requests/${requestId}/${action}`).set(as(who)).send({ ...seen, ...send });
+  };
+  const answered = async <T extends { status: number }>(status: number, sent: Promise<T>) => {
+    const res = await sent;
+    expect(res.status).toBe(status);
+    return res;
+  };
+  const versionOf = async (id: string) => (await prisma.quote.findUniqueOrThrow({ where: { id } })).updatedAt;
   const pendingOf = async (quoteId: string) => (await prisma.quoteDiscountRequest.findFirstOrThrow({ where: { quoteId, status: 'PENDING' } })).id;
   const convert = (id: string) => http().post(`/quotes/${id}/convert`).set(as('SALES')).send({ operationKey: randomUUID() });
 
@@ -184,8 +193,8 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     const asked = await newQuote();
     await ask(asked.id, '5').expect(200);
     await prisma.quoteLine.updateMany({ where: { quoteId: asked.id, lineNo: 1 }, data: { discountPercent: '2' } });
-    expect((await answer(asked.id, await pendingOf(asked.id), 'approve').expect(409)).body.message).toMatch(/renglón 1/);
-    await answer(asked.id, await pendingOf(asked.id), 'reject', 'ADMIN', { resolution: 'Ya tiene descuento' }).expect(200);
+    expect((await answered(409, answer(asked.id, await pendingOf(asked.id), 'approve'))).body.message).toMatch(/renglón 1/);
+    await answered(200, answer(asked.id, await pendingOf(asked.id), 'reject', 'ADMIN', { resolution: 'Ya tiene descuento' }));
 
     const older = (await create('SALES', '2').expect(201)).body as QuoteBody;
     await prisma.quoteLine.updateMany({ where: { quoteId: older.id, lineNo: 1 }, data: { discountPercent: '1' } });
@@ -234,19 +243,19 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     expect((await convert(q.id).expect(409)).body.message).toMatch(/pendiente/);
     await save(q.id, '5').expect(403);
     // Only the chosen administrator answers.
-    expect((await answer(q.id, requestId, 'approve', 'ADMIN2').expect(403)).body.message).toMatch(/elegido/);
-    await answer(q.id, requestId, 'approve', 'SALES').expect(403);
+    expect((await answered(403, answer(q.id, requestId, 'approve', 'ADMIN2'))).body.message).toMatch(/elegido/);
+    await answered(403, answer(q.id, requestId, 'approve', 'SALES'));
 
-    const approved = (await answer(q.id, requestId, 'approve').expect(200)).body as QuoteBody;
+    const approved = (await answered(200, answer(q.id, requestId, 'approve'))).body as QuoteBody;
     expect(Number(approved.globalDiscountPercent)).toBe(5);
     expect(approved.total).toBe(projected);
     expectConsistent(approved);
     expect((await prisma.task.findUniqueOrThrow({ where: { id: task!.id } })).completedAt).not.toBeNull();
     expect(await prisma.notificationOutbox.count({ where: { userId: U.SALES, kind: 'discount-approved', dedupeKey: { contains: requestId } } })).toBe(1);
     // Repeated approval: same answer, applied once; a later rejection: refused.
-    await answer(q.id, requestId, 'approve').expect(200);
+    await answered(200, answer(q.id, requestId, 'approve'));
     expect(await prisma.auditEvent.count({ where: { entityId: q.id, action: 'DISCOUNT_APPROVED' } })).toBe(1);
-    await answer(q.id, requestId, 'reject').expect(409);
+    await answered(409, answer(q.id, requestId, 'reject'));
 
     // Up to the approved percentage the seller may now edit the quote.
     expect(Number((await get(q.id)).globalDiscountLimit)).toBe(5);
@@ -262,7 +271,7 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     const q = await newQuote();
     await ask(q.id, '8', 'ADMIN2').expect(200);
     const rejectedId = await pendingOf(q.id);
-    const rejected = (await answer(q.id, rejectedId, 'reject', 'ADMIN2', { resolution: 'Margen insuficiente' }).expect(200)).body as QuoteBody;
+    const rejected = (await answered(200, answer(q.id, rejectedId, 'reject', 'ADMIN2', { resolution: 'Margen insuficiente' }))).body as QuoteBody;
     expect(Number(rejected.globalDiscountPercent)).toBe(0);
     expect(rejected.discountRequests[0]).toMatchObject({ status: 'REJECTED', resolution: 'Margen insuficiente' });
     expect((await prisma.task.findUniqueOrThrow({ where: { discountRequestId: rejectedId } })).completedAt).not.toBeNull();
@@ -271,13 +280,13 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     // The seller withdraws a new request: its task leaves the pending list.
     await ask(q.id, '7').expect(200);
     const withdrawnId = await pendingOf(q.id);
-    await answer(q.id, withdrawnId, 'cancel', 'SALES').expect(200);
-    await answer(q.id, withdrawnId, 'cancel', 'SALES').expect(200);
+    await answered(200, answer(q.id, withdrawnId, 'cancel', 'SALES'));
+    await answered(200, answer(q.id, withdrawnId, 'cancel', 'SALES'));
     const withdrawnTask = await prisma.task.findUniqueOrThrow({ where: { discountRequestId: withdrawnId } });
     expect(withdrawnTask.cancelledAt).not.toBeNull();
     const pending = (await http().get(`/tasks?status=pending&assigneeId=${withdrawnTask.assigneeId}`).set(as('ADMIN')).expect(200)).body.items as { id: string }[];
     expect(pending.map((t) => t.id)).not.toContain(withdrawnTask.id);
-    await answer(q.id, withdrawnId, 'approve').expect(409);
+    await answered(409, answer(q.id, withdrawnId, 'approve'));
 
     // Cancelling the quote withdraws its open request too.
     await ask(q.id, '7').expect(200);
@@ -299,7 +308,7 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     expect(await prisma.quoteDiscountRequest.count({ where: { quoteId: q.id } })).toBe(0);
     // Another seller cannot see or withdraw it either.
     await ask(q.id, '5').expect(200);
-    await answer(q.id, await pendingOf(q.id), 'cancel', 'SALES2').expect(404);
+    await answered(404, answer(q.id, await pendingOf(q.id), 'cancel', 'SALES2'));
   });
 
   // --- Races ---------------------------------------------------------------------
@@ -340,8 +349,9 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
       expectConsistent(quote);
       outcomes.add(`${approve.status}/${edit.status}:${Number(quote.globalDiscountPercent)}`);
     }
+    // Edit before the approval says what it saw → refused (409).
     // Edit first → approval applies 5 %; approval first → the edit sets 2 %.
-    for (const outcome of outcomes) expect(['200/200:5', '200/200:2']).toContain(outcome);
+    for (const outcome of outcomes) expect(['200/200:5', '200/200:2', '409/200:2']).toContain(outcome);
   });
 
   it('approval racing the conversion: the order never misses the decided discount', async () => {
@@ -388,11 +398,11 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     await ask(approvedQuote.id, '5').expect(200);
     const approvedId = await pendingOf(approvedQuote.id);
     expect((await updates()).items.some((item) => item.id === approvedId)).toBe(false); // still pending
-    await answer(approvedQuote.id, approvedId, 'approve').expect(200);
+    await answered(200, answer(approvedQuote.id, approvedId, 'approve'));
     const rejectedQuote = await newQuote();
     await ask(rejectedQuote.id, '6').expect(200);
     const rejectedId = await pendingOf(rejectedQuote.id);
-    await answer(rejectedQuote.id, rejectedId, 'reject', 'ADMIN', { resolution: 'Máximo 3 % para este cliente' }).expect(200);
+    await answered(200, answer(rejectedQuote.id, rejectedId, 'reject', 'ADMIN', { resolution: 'Máximo 3 % para este cliente' }));
 
     // Push: what the answer was (the device text depends on the kind).
     expect(await prisma.notificationOutbox.count({ where: { userId: U.SALES, kind: 'discount-approved', dedupeKey: { contains: approvedId } } })).toBe(1);
@@ -438,7 +448,7 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     expect(d(windows.total).minus(linesTotal(windows)).toFixed(2)).toBe('150000.00');
     // An approved discount keeps the services in the total.
     await ask(windows.id, '5').expect(200);
-    const approved = (await answer(windows.id, await pendingOf(windows.id), 'approve').expect(200)).body as Windows;
+    const approved = (await answered(200, answer(windows.id, await pendingOf(windows.id), 'approve'))).body as Windows;
     expect(Number(approved.globalDiscountPercent)).toBe(5);
     expect(d(approved.total).minus(linesTotal(approved)).toFixed(2)).toBe('150000.00');
     // Both services; then back to «Detal» with them cleared.
@@ -452,5 +462,58 @@ describe('Global discount of quotes and its approval requests (e2e)', () => {
     // The database refuses labour in «Detal» even outside the API.
     await expect(prisma.quote.update({ where: { id: plain.id }, data: { installationAmount: '5000' } })).rejects.toThrow();
     await expect(prisma.salesOrder.update({ where: { id: order.id }, data: { saleType: 'RETAIL' } })).rejects.toThrow();
+  });
+
+  it('an approval is for the quote the administrator saw: edited meanwhile, nothing is applied', async () => {
+    const q = await newQuote();
+    await ask(q.id, '10').expect(200);
+    const requestId = await pendingOf(q.id);
+    const seen = (await get(q.id, 'ADMIN')) as QuoteBody & { updatedAt: string };
+    // The seller makes it a hundred times bigger while it is on his screen.
+    const bigger = { ...body(), lines: [{ ...body().lines[0], quantity: 1000 }, body().lines[1]] };
+    await http().patch(`/quotes/${q.id}`).set(as('SALES')).send(bigger).expect(200);
+    const refused = await answered(409, answer(q.id, requestId, 'approve', 'ADMIN', { quoteUpdatedAt: seen.updatedAt }));
+    expect(refused.body.message).toMatch(/cambió después de que la abriste/);
+    // An older page that does not say what it showed is refused too.
+    await answered(400, answer(q.id, requestId, 'approve', 'ADMIN', { quoteUpdatedAt: undefined }));
+    const after = await get(q.id);
+    expect(Number(after.globalDiscountPercent)).toBe(0);
+    expect(after.discountRequests[0]).toMatchObject({ status: 'PENDING' });
+    // Seen again with its new values, it is approved.
+    const approved = (await answered(200, answer(q.id, requestId, 'approve'))).body as QuoteBody;
+    expect(Number(approved.globalDiscountPercent)).toBe(10);
+    expectConsistent(approved);
+  });
+
+  it('the order takes the quote on the seller’s screen: edited by somebody else, it is not converted', async () => {
+    const q = (await newQuote()) as QuoteBody & { updatedAt: string };
+    const fewer = { ...body(), lines: [{ ...body().lines[0], quantity: 2 }, body().lines[1]] };
+    const edited = (await http().patch(`/quotes/${q.id}`).set(as('ADMIN')).send(fewer).expect(200)).body as { updatedAt: string };
+    const send = (quoteUpdatedAt: string, operationKey: string, extra: object = {}) => http().post(`/quotes/${q.id}/convert`).set(as('SALES')).send({ operationKey, quoteUpdatedAt, ...extra });
+    expect((await send(q.updatedAt, randomUUID()).expect(409)).body.message).toMatch(/cambió después de que la abriste/);
+    expect(await prisma.salesOrder.count({ where: { quoteId: q.id } })).toBe(0);
+    const key = randomUUID();
+    const order = (await send(edited.updatedAt, key).expect(200)).body as { id: string };
+    // A retry returns it, also from a page loaded later or before.
+    expect((await send(q.updatedAt, key).expect(200)).body.id).toBe(order.id);
+  });
+
+  it('converting again with the same key and another payment is refused, never answered as saved', async () => {
+    const q = await newQuote();
+    const key = randomUUID();
+    const send = (extra: object) => http().post(`/quotes/${q.id}/convert`).set(as('SALES')).send({ operationKey: key, ...extra });
+    const order = (await send({ paymentMethod: 'CREDIT', paymentTerms: '30 días' }).expect(200)).body as { id: string; number: string };
+    expect((await send({ paymentMethod: 'CASH' }).expect(409)).body.message).toContain(order.number);
+    expect((await send({ paymentMethod: 'CREDIT', paymentTerms: '60 días' }).expect(409)).body.message).toMatch(/no se aplicó/);
+    expect((await send({ paymentTerms: '30 días', paymentMethod: 'CREDIT' }).expect(200)).body.id).toBe(order.id);
+    expect(await prisma.salesOrder.findMany({ where: { quoteId: q.id }, select: { paymentMethod: true, _count: { select: { payments: true } } } })).toEqual([{ paymentMethod: 'CREDIT', _count: { payments: 0 } }]);
+    // Both at once: one is saved and the other one is told.
+    const other = await newQuote();
+    const both = randomUUID();
+    const race = await Promise.all(['CREDIT', 'PARTIAL'].map((paymentMethod) => http().post(`/quotes/${other.id}/convert`).set(as('SALES')).send({ operationKey: both, paymentMethod })));
+    expect(race.map((r) => r.status).sort((x, y) => x - y)).toEqual([200, 409]);
+    // Orders saved before the check existed keep answering their retry.
+    await prisma.operationFingerprint.deleteMany({ where: { operationKey: key } });
+    await send({ paymentMethod: 'CASH' }).expect(200);
   });
 });

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { Quote, QuoteLine } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, businessToday, isUniqueViolation, nextNumber, type Tx } from '../../shared/db.js';
+import { rememberOperation, requireSameOperation } from '../../shared/fingerprint.js';
 import { ZERO } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import type { ConvertQuoteDto } from './dto/sales.dto.js';
@@ -10,7 +11,7 @@ import { globalApprovalCovers, globalNeedsApproval, lineNeedsApproval } from './
 import { COLLECTED_LATER, CONTADO, contadoSplit, customerCredit, lockCustomer, pesos, requireTransferEntity } from './order-payments.js';
 import { OrdersService } from './orders.service.js';
 import { requireBillingData, openBillingTask } from './order-billing.js';
-import { describeManual, describeDiscount, globalBase, percentText } from './sales-shared.js';
+import { describeManual, describeDiscount, globalBase, percentText, requireSeenQuote } from './sales-shared.js';
 
 // A quote becomes a sales order (once).
 @Injectable()
@@ -82,6 +83,8 @@ export class QuoteConversionService {
   // lost response) returns the same order; the quote's unique link refuses a
   // second order with another key.
   async convertQuote(id: string, dto: ConvertQuoteDto, user: SafeUser) {
+    // Its version is not part of the data: a retry may carry a newer one.
+    const { quoteUpdatedAt, ...sent } = dto;
     try {
       const orderId = await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<{ status: string; createdById: string }[]>`
@@ -94,6 +97,7 @@ export class QuoteConversionService {
         const replay = await tx.salesOrder.findUnique({ where: { convertOperationKey: dto.operationKey } });
         if (replay) {
           if (replay.quoteId !== id) throw new ConflictException('La clave de operación ya se usó con otra cotización');
+          await requireSameOperation(tx, 'convert', dto.operationKey, sent, `la orden ${replay.number}`);
           return replay.id;
         }
         const existing = await tx.salesOrder.findUnique({ where: { quoteId: id }, select: { number: true } });
@@ -109,6 +113,7 @@ export class QuoteConversionService {
           );
         }
         const quote = await tx.quote.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { lineNo: 'asc' } } } });
+        requireSeenQuote(quote, quoteUpdatedAt);
         if (quote.lines.some((line) => line.pricingMethod === 'MANUAL' && !line.manualApprovedById)) {
           throw new ConflictException('La cotización tiene precios manuales sin autorizar: envía la solicitud a un administrador antes de convertir');
         }
@@ -215,6 +220,7 @@ export class QuoteConversionService {
             },
           },
         });
+        await rememberOperation(tx, 'convert', dto.operationKey, sent);
         await tx.quote.update({ where: { id }, data: { status: 'CONVERTED' } });
         const paidOn = new Date(`${businessToday()}T00:00:00.000Z`);
         for (const [index, part] of contado.entries()) {
@@ -269,7 +275,10 @@ export class QuoteConversionService {
     } catch (error) {
       if (isUniqueViolation(error)) {
         const replay = await this.prisma.salesOrder.findUnique({ where: { convertOperationKey: dto.operationKey } });
-        if (replay?.quoteId === id) return this.orders.getOrder(replay.id, user);
+        if (replay?.quoteId === id) {
+          await requireSameOperation(this.prisma, 'convert', dto.operationKey, sent, `la orden ${replay.number}`);
+          return this.orders.getOrder(replay.id, user);
+        }
         const existing = await this.prisma.salesOrder.findUnique({ where: { quoteId: id }, select: { number: true } });
         throw new ConflictException(existing ? `La cotización ya se convirtió en la orden ${existing.number}` : 'La cotización ya se convirtió');
       }

@@ -3,6 +3,7 @@ import type { Prisma, SalesReturnStatus } from '../../generated/prisma/client.js
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
+import { rememberOperation, requireSameOperation } from '../../shared/fingerprint.js';
 import { ZERO, dec, sum, type Decimal } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
@@ -62,6 +63,11 @@ interface SourceRow extends ReturnSource {
   here: boolean;
 }
 
+// The customer «Mostrador» is everyone at the counter: a saldo a favor there
+// would be spent by somebody else.
+const COUNTER_NO_CREDIT = 'El cliente es «Mostrador», que comparten muchas personas: no guarda saldo a favor. Elige «Reintegro»';
+const isCounter = async (tx: Tx, customerId: string) => (await tx.customer.findUniqueOrThrow({ where: { id: customerId }, select: { counter: true } })).counter;
+
 @Injectable()
 export class ReturnsService {
   constructor(
@@ -99,28 +105,37 @@ export class ReturnsService {
   async returnable(orderId: string, user: SafeUser) {
     const order = await this.prisma.salesOrder.findFirst({
       where: { id: orderId, ...this.orders.orderScope(user) },
-      include: { lines: { orderBy: { lineNo: 'asc' } }, customer: { select: { id: true, name: true } } },
+      include: { lines: { orderBy: { lineNo: 'asc' } }, customer: { select: { id: true, name: true, counter: true } } },
     });
     if (!order) throw new NotFoundException('La orden no existe');
     const ids = order.lines.map((line) => line.id);
     const state = await this.lineState(this.prisma, ids);
-    const locations = [...new Set([...state.values()].flatMap((s) => s.locations))];
-    const location = locations.length === 1 ? await this.prisma.inventoryLocation.findUnique({ where: { id: locations[0] }, select: { id: true, code: true, name: true } }) : null;
+    // Accessories left from their own warehouse and do not come back by a
+    // return yet: they never stop the profiles of a mixed order.
+    const accessories = await accessoryReferenceIds(this.prisma, order.lines.map((line) => line.referenceId));
+    const profileIds = order.lines.filter((line) => !accessories.has(line.referenceId)).map((line) => line.id);
+    const places = await this.prisma.inventoryLocation.findMany({
+      where: { id: { in: [...new Set(profileIds.flatMap((lineId) => state.get(lineId)!.locations))] } },
+      select: { id: true, code: true, name: true },
+    });
+    const location = places.length === 1 ? places[0] : null;
     return {
       order: { id: order.id, number: order.number, status: order.status, customer: order.customer, billed: order.billedAt !== null, invoiceNumber: order.invoiceNumber },
       location,
       problem:
         order.status === 'CANCELLED'
           ? 'La orden está cancelada: no recibe devoluciones.'
-          : locations.length > 1
-            ? 'El material de esta orden salió de varias ubicaciones: por ahora una devolución se recibe en una sola. Pide ayuda al administrador.'
-            : (await paidWithoutPayments(this.prisma, order))
-              ? `${NO_PAYMENTS}.`
-              : null,
+          : (await paidWithoutPayments(this.prisma, order))
+            ? `${NO_PAYMENTS}.`
+            : null,
       lines: order.lines.map((line) => {
         const s = state.get(line.id)!;
+        const accessory = accessories.has(line.referenceId);
         return {
           id: line.id,
+          accessory,
+          // A return is received in one place: the form does not mix them.
+          locations: places.filter((place) => s.locations.includes(place.id)).map((place) => place.name),
           lineNo: line.lineNo,
           referenceCode: line.referenceCode,
           referenceDescription: line.referenceDescription,
@@ -132,7 +147,7 @@ export class ReturnsService {
           delivered: s.delivered,
           returned: s.received,
           inProcess: s.inProcess,
-          returnable: Math.max(0, s.delivered - s.received - s.inProcess),
+          returnable: accessory ? 0 : Math.max(0, s.delivered - s.received - s.inProcess),
           // Value of one profile with tax (indicative; the return computes it exactly).
           unitValue: line.quantity > 0 ? line.lineTotal.dividedBy(line.quantity).toFixed(2) : '0.00',
           // To estimate like the return does (see lineShare): the line total
@@ -464,10 +479,12 @@ export class ReturnsService {
           const replay = await tx.salesReturn.findUnique({ where: { createOperationKey: dto.operationKey } });
           if (replay) {
             if (replay.salesOrderId !== orderId) throw new ConflictException('La clave de operación ya se usó con otra orden');
+            await requireSameOperation(tx, 'return', dto.operationKey, dto, `la devolución ${replay.number}`);
             return replay.id;
           }
           if (order.status === 'CANCELLED') throw new ConflictException('La orden está cancelada: no recibe devoluciones');
           if (await paidWithoutPayments(tx, order)) throw new ConflictException(NO_PAYMENTS);
+          if (dto.settlement === 'CREDIT' && (await isCounter(tx, order.customerId))) throw new BadRequestException(COUNTER_NO_CREDIT);
           const ids = dto.lines.map((line) => line.salesOrderLineId);
           if (new Set(ids).size !== ids.length) throw new BadRequestException('Un renglón está repetido en la devolución');
           const orderLines = await tx.salesOrderLine.findMany({ where: { salesOrderId: orderId, id: { in: ids } } });
@@ -527,6 +544,7 @@ export class ReturnsService {
               lines: { create: dto.lines.map((line) => ({ salesOrderLineId: line.salesOrderLineId, quantity: line.quantity })) },
             },
           });
+          await rememberOperation(tx, 'return', dto.operationKey, dto);
           const count = dto.lines.reduce((total, line) => total + line.quantity, 0);
           await audit(tx, {
             entity: 'SalesReturn',
@@ -565,7 +583,10 @@ export class ReturnsService {
         // The same key arrived at the same time: the same order returns the
         // saved return; another order is a client error, never a 500.
         const saved = await this.prisma.salesReturn.findUnique({ where: { createOperationKey: dto.operationKey } });
-        if (saved?.salesOrderId === orderId) return this.get(saved.id, user);
+        if (saved?.salesOrderId === orderId) {
+          await requireSameOperation(this.prisma, 'return', dto.operationKey, dto, `la devolución ${saved.number}`);
+          return this.get(saved.id, user);
+        }
         if (saved) throw new ConflictException('La clave de operación ya se usó con otra orden');
       }
       throw error;
@@ -717,7 +738,10 @@ export class ReturnsService {
     await this.run(async (tx) => {
       const item = await this.lockReturn(tx, id, user);
       if (item.status === 'RECEIVED') {
-        if (item.receiveOperationKey === dto.operationKey) return;
+        if (item.receiveOperationKey === dto.operationKey) {
+          await requireSameOperation(tx, 'return-reception', dto.operationKey, dto, `la recepción de ${item.number}`);
+          return;
+        }
         throw new ConflictException('La devolución ya fue recibida');
       }
       if (item.status !== 'APPROVED') throw new ConflictException(`La devolución está ${STATUS_TEXT[item.status]}: no se recibe`);
@@ -748,6 +772,7 @@ export class ReturnsService {
       const untrackedLeft = await this.untrackedLeft(tx, orderLineIds);
       const location = await tx.inventoryLocation.findUniqueOrThrow({ where: { id: item.inventoryLocationId } });
       const plan: { lineId: string; bundleId: string; quantity: number; closed: boolean }[] = [];
+      const apart: { lineId: string; bundleId: string; quantity: number }[] = [];
       const sealed = new Map<string, number>();
       const seen = new Set<string>();
       for (const epc of dto.sealedEpcs ?? []) {
@@ -785,14 +810,22 @@ export class ReturnsService {
         const toStock = loose - Math.min(loose, untrackedLeft.get(line.salesOrderLineId) ?? 0);
         if (toStock === 0) continue;
         const candidates = [...(sources.get(line.salesOrderLineId)?.values() ?? [])].filter((s) => s.here);
-        const allocation = allocateReturn(candidates, toStock);
-        if (!allocation) {
+        // What is left of a bundle may be in another branch by now: the
+        // profiles that came back are here, so they stay here without chip.
+        const moved = [...(sources.get(line.salesOrderLineId)?.values() ?? [])].filter((s) => !s.here);
+        const here = Math.min(toStock, candidates.reduce((total, s) => total + Math.max(0, s.picked - s.returned), 0));
+        const allocation = allocateReturn(candidates, here);
+        const elsewhere = allocateReturn(moved, toStock - here);
+        if (!allocation || !elsewhere) {
           throw new ConflictException(
             `Renglón ${line.salesOrderLine.lineNo}: no se encontró en ${location.name} de qué paquetes salieron ${profiles(toStock)}. Pide ayuda al administrador`,
           );
         }
         for (const a of allocation) plan.push({ lineId: line.id, bundleId: a.bundleId, quantity: a.quantity, closed: false });
+        for (const a of elsewhere) apart.push({ lineId: line.id, bundleId: a.bundleId, quantity: a.quantity });
       }
+
+      await rememberOperation(tx, 'return-reception', dto.operationKey, dto);
 
       // Stock: RETURN movements into those bundles.
       const now = new Date();
@@ -825,6 +858,12 @@ export class ReturnsService {
             salesReturnLineId: step.lineId,
           },
         });
+      }
+
+      const withoutChip: { from: string; epc: string; quantity: number }[] = [];
+      for (const step of apart) {
+        const epc = await this.stockWithoutChip(tx, step, { item, order: order.number, key: dto.operationKey, now, userId: user.id });
+        withoutChip.push({ from: step.bundleId, epc, quantity: step.quantity });
       }
 
       // Value of what came back, proportional to each order line.
@@ -862,6 +901,8 @@ export class ReturnsService {
       const returned = dec(before._sum.amount);
       const settledBefore = dec(before._sum.settledAmount);
       const settled = returnExcess({ total: order.total, paid, returned, settled: settledBefore, value: amount });
+      // Asked as saldo a favor of «Mostrador» before it was refused.
+      const settlement = item.settlement === 'CREDIT' && settled.gt(ZERO) && (await isCounter(tx, order.customerId)) ? 'REFUND' : item.settlement;
       await tx.salesReturn.update({
         where: { id },
         data: {
@@ -873,6 +914,7 @@ export class ReturnsService {
           amount,
           baseAmount: base,
           settledAmount: settled,
+          settlement,
         },
       });
       const after = orderMoney({ total: order.total, paid, returned: returned.plus(amount), settled: settledBefore.plus(settled) });
@@ -934,14 +976,73 @@ export class ReturnsService {
           amount: amount.toFixed(2),
           baseAmount: base.toFixed(2),
           settledAmount: settled.toFixed(2),
-          settlement: item.settlement,
+          settlement,
           lines: lines.map((l) => ({ lineId: l.id, good: counts.get(l.id)!.good, damaged: counts.get(l.id)!.damaged })),
           sealedEpcs: dto.sealedEpcs ?? [],
           stock: plan,
+          ...(withoutChip.length > 0 ? { withoutChip } : {}),
         },
       });
     }, 30000);
     return this.get(id, user);
+  }
+
+  // Profiles that came back loose while the bundle they left is now in
+  // another branch: a bundle without chip in the place they left from, with
+  // the lot (provenance and cost) of the original.
+  private async stockWithoutChip(
+    tx: Tx,
+    step: { lineId: string; bundleId: string; quantity: number },
+    context: { item: { number: string; salesOrderId: string; inventoryLocationId: string }; order: string; key: string; now: Date; userId: string },
+  ) {
+    const { item, now, userId } = context;
+    const source = await tx.bundle.findUniqueOrThrow({ where: { id: step.bundleId } });
+    const exit = await tx.inventoryMovement.findFirst({
+      where: { bundleId: step.bundleId, type: 'EXIT', dispatch: { salesOrderId: item.salesOrderId, inventoryLocationId: item.inventoryLocationId } },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      select: { sourceLocationId: true, sourceRackId: true },
+    });
+    const place = { inventoryLocationId: exit?.sourceLocationId ?? item.inventoryLocationId, rackId: exit?.sourceRackId ?? null };
+    const bundle = await tx.bundle.create({
+      data: {
+        epc: await nextNumber(tx, 'chipless_code_seq', 'SC'),
+        chipless: true,
+        referenceId: source.referenceId,
+        finishId: source.finishId,
+        quantity: step.quantity,
+        ...place,
+        lotId: source.lotId,
+        openedAt: now,
+        openedById: userId,
+        notes: `Devolución ${item.number}: salió del paquete ${source.epc}, que ahora está en otra sucursal`,
+      },
+    });
+    const reason = `Devolución ${item.number} · orden ${context.order} (perfiles sueltos del paquete ${source.epc}, que está en otra sucursal)`;
+    const common = { bundleId: bundle.id, quantity: step.quantity, quantityAfter: step.quantity, performedById: userId, reason };
+    await tx.inventoryMovement.create({
+      data: {
+        ...common,
+        type: 'RETURN',
+        quantityBefore: 0,
+        destinationLocationId: place.inventoryLocationId,
+        destinationRackId: place.rackId,
+        occurredAt: now,
+        operationKey: `return:${context.key}:${step.lineId}:${source.id}`,
+        salesReturnLineId: step.lineId,
+      },
+    });
+    await tx.inventoryMovement.create({
+      data: {
+        ...common,
+        type: 'OPENING',
+        quantityBefore: step.quantity,
+        sourceLocationId: place.inventoryLocationId,
+        sourceRackId: place.rackId,
+        occurredAt: now,
+        operationKey: `return:${context.key}:${step.lineId}:${source.id}:open`,
+      },
+    });
+    return bundle.epc;
   }
 
   // --- After reception -------------------------------------------------------------

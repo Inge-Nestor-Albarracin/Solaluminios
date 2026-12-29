@@ -9,6 +9,7 @@ import type { MaterialRequest, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
+import { rememberOperation, requireSameOperation } from '../../shared/fingerprint.js';
 import type { SafeUser } from '../auth/auth.types.js';
 import { matchBundle, type DispatchLineRequirement } from '../dispatch/validation.js';
 import { chooseBundles } from '../sales/reservations.service.js';
@@ -115,6 +116,7 @@ export class MaterialRequestsService {
           const replay = await tx.materialRequest.findUnique({ where: { createOperationKey: dto.operationKey } });
           if (replay) {
             if (replay.createdById !== user.id) throw new ConflictException('La clave de operación ya se usó');
+            await requireSameOperation(tx, 'material-request', dto.operationKey, dto, `la solicitud ${replay.number}`);
             return replay.id;
           }
           const source = await tx.inventoryLocation.findUnique({ where: { id: dto.sourceLocationId }, include: { branch: true } });
@@ -185,6 +187,7 @@ export class MaterialRequestsService {
               lines: { create: lines },
             },
           });
+          await rememberOperation(tx, 'material-request', dto.operationKey, dto);
           const created = await tx.materialRequestLine.findMany({ where: { requestId: request.id }, orderBy: { lineNo: 'asc' } });
           for (const line of created) {
             const { available } = await this.assignLine(tx, line, source.id, line.quantity, user.id);
@@ -225,7 +228,10 @@ export class MaterialRequestsService {
     } catch (error) {
       if (isUniqueViolation(error)) {
         const replay = await this.prisma.materialRequest.findUnique({ where: { createOperationKey: dto.operationKey } });
-        if (replay?.createdById === user.id) return this.get(replay.id, user);
+        if (replay?.createdById === user.id) {
+          await requireSameOperation(this.prisma, 'material-request', dto.operationKey, dto, `la solicitud ${replay.number}`);
+          return this.get(replay.id, user);
+        }
       }
       throw error;
     }

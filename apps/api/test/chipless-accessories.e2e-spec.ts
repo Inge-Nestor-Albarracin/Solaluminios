@@ -135,6 +135,7 @@ describe('Accessories without chip (e2e)', () => {
     expect(saved.purchases).toHaveLength(2);
     // The same list again: what was saved, nothing twice.
     expect((await save('OWNER', body).expect(200)).body).toMatchObject({ replayed: true, units: 10 });
+    expect((await save('OWNER', { ...body, rows: body.rows.slice(1) }).expect(409)).body.message).toMatch(/no se aplicó/);
     expect(await prisma.supplier.count({ where: { name: newSupplier } })).toBe(1);
 
     // 2.380 with VAT = 2.000 per unit, in both colours.

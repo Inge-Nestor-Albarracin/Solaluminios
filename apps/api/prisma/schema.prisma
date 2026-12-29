@@ -1449,6 +1449,18 @@ model DispatchComment {
   @@map("dispatch_comments")
 }
 
+// What an idempotent operation was sent with (shared/fingerprint.ts): the
+// same key with other data is refused.
+model OperationFingerprint {
+  scope        String
+  operationKey String
+  hash         String
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([scope, operationKey])
+  @@map("operation_fingerprints")
+}
+
 model Dispatch {
   id                  String         @id @default(cuid())
   number              String         @unique
@@ -1461,6 +1473,8 @@ model Dispatch {
   partial             Boolean        @default(false)
   createOperationKey  String         @unique
   confirmOperationKey String?        @unique
+  // Opened bundles whose loose profiles were not found: other material is used.
+  missingBundleIds    String[]       @default([])
   createdById         String
   createdAt           DateTime       @default(now()) @db.Timestamptz(3)
   confirmedAt         DateTime?      @db.Timestamptz(3)

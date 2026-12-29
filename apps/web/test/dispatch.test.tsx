@@ -11,14 +11,14 @@ beforeEach(() => gun.reset())
 const line = (extra: Partial<DispatchLine> = {}): DispatchLine => ({
   untracked: { asked: false, quantity: null }, id: 'dl-1', lineNo: 1, referenceCode: 'S100', referenceDescription: null, finishCode: 'BL',
   finishDescription: 'Blanco', origin: null, supplierRequired: null, authorised: 10, prepared: 0, pending: 10, dispatched: 0,
-  loose: { assigned: 0, prepared: 0, toTake: 0, missing: 0, places: [], items: [] }, suggested: [], picks: [], ...extra,
+  loose: { assigned: 0, prepared: 0, toTake: 0, missing: 0, places: [], items: [] }, more: [], suggested: [], picks: [], ...extra,
 })
 const bundle = { bundleId: 'bun-1', epc: 'CHIP1', quantity: 10, bundleQuantity: 10, needsOpening: false, location: 'Bodega', aisle: 3, rack: 7 }
 const dispatch = (lines: DispatchLine[], extra: Partial<DispatchDetail> = {}, ready = false): DispatchDetail => ({
   id: 'd-1', number: 'DES-1', status: 'OPEN', dueAt: '2026-12-22T22:00:00.000Z', partial: false, confirmedAt: null, cancelReason: null,
   salesOrder: { id: 'ov-1', number: 'OV-1', customerName: 'Cliente de prueba', status: 'CONFIRMED' },
   inventoryLocation: { id: 'loc-1', code: 'BOD', name: 'Bodega', type: 'WAREHOUSE', branch: { id: 'b-1', name: 'Principal' } },
-  assignee: { id: 'user-WAREHOUSE', name: 'Bodeguero' }, createdBy: { id: 'user-SALES', name: 'Vendedor' }, confirmedBy: null, lines, incidents: [], comments: [],
+  assignee: { id: 'user-WAREHOUSE', name: 'Bodeguero' }, createdBy: { id: 'user-SALES', name: 'Vendedor' }, confirmedBy: null, lines, incidents: [], comments: [], exitSignature: 'firma-1',
   progress: {
     authorised: lines.reduce((sum, l) => sum + l.authorised, 0), prepared: lines.reduce((sum, l) => sum + l.prepared, 0), dispatched: 0,
     openIncidents: 0, overdue: false, readyToConfirm: ready,
@@ -206,5 +206,54 @@ describe('Confirmar la salida', () => {
     expect(screen.queryByRole('button', { name: 'Revisar y confirmar salida' })).toBeNull()
     expect(screen.queryByText('Leer paquetes')).toBeNull()
     expect(api.sent('POST /dispatches/d-1/loose/refresh')).toEqual([])
+  })
+
+})
+
+describe('Lo que falta y lo que cambia en un despacho', () => {
+  const item = { bundleId: 'bun-9', code: 'CHIP9', chipless: false, assigned: 4, toTake: 4, location: 'Almacén', aisle: null, rack: null }
+  const loose = { assigned: 4, prepared: 0, toTake: 4, missing: 0, places: [], items: [item] }
+
+  it('si no están todos los sueltos, dice cuántos encontró y sigue con otro material', async () => {
+    const { api, user } = await opened(dispatch([line({ authorised: 4, pending: 4, loose })]), { 'POST /dispatches/d-1/loose/missing': {} })
+    await user.click(card().getByRole('button', { name: 'No están todos' }))
+    const use = () => card().getByRole('button', { name: 'Usar otro material' })
+    expect(use()).toHaveProperty('disabled', true)
+    const field = card().getByLabelText(/^¿Cuántos encontraste/)
+    await user.type(field, '4') // All of them: that is «Ya los retiré».
+    expect(use()).toHaveProperty('disabled', true)
+    await user.clear(field)
+    await user.type(field, '1')
+    await user.click(use())
+    await waitFor(() => expect(api.sent('POST /dispatches/d-1/loose/missing')).toEqual([{ dispatchLineId: 'dl-1', bundleId: 'bun-9', expected: 4, found: 1 }]))
+    await waitFor(() => expect(card().queryByLabelText(/^¿Cuántos encontraste/)).toBeNull())
+  })
+
+  it('pide lo que falta de un paquete ya leído, sin decir que no hay material', async () => {
+    const more = [{ bundleId: 'bun-1', epc: 'CHIP1', prepared: 3, quantity: 2, location: 'Bodega', aisle: 3, rack: 7 }]
+    const { api, user } = await opened(dispatch([line({ authorised: 5, prepared: 3, pending: 2, more })]), { 'PATCH /dispatches/d-1/picks/bun-1': {} })
+    expect(summary()).toContain('Sacar 2 perfiles más de paquetes ya leídos')
+    expect(summary()).not.toContain('sin material')
+    expect(card().queryByText(/sin material asignado/)).toBeNull()
+    expect(card().getByText('Saca 2 perfiles más del paquete que ya leíste')).toBeTruthy()
+    await user.click(card().getByRole('button', { name: 'Ya saqué 2 más' }))
+    await waitFor(() => expect(api.sent('PATCH /dispatches/d-1/picks/bun-1')).toEqual([{ quantity: 5, dispatchLineId: 'dl-1' }]))
+  })
+
+  it('confirma lo que se ve; si otra persona lo cambia, cierra la confirmación y avisa', async () => {
+    let signature = 'firma-1'
+    const { api, user } = await opened(() => ({ ...ready(), exitSignature: signature }), {
+      'POST /dispatches/d-1/confirm': {},
+      'POST /dispatches/d-1/scan': { result: 'ALREADY_PREPARED', epc: 'CHIP1', message: 'Paquete ya preparado' },
+    })
+    await user.click(review())
+    signature = 'firma-2'
+    act(() => gun.read('CHIP1')) // Anything that reloads the dispatch.
+    expect(await screen.findByText(/Otra persona cambió lo preparado/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Confirmar salida física' })).toBeNull()
+    await user.click(review())
+    await user.click(screen.getByRole('button', { name: 'Confirmar salida física' }))
+    await waitFor(() => expect(api.sent('POST /dispatches/d-1/confirm')).toHaveLength(1))
+    expect(api.sent('POST /dispatches/d-1/confirm')[0]).toMatchObject({ exitSignature: 'firma-2' })
   })
 })

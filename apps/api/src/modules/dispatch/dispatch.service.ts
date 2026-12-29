@@ -9,6 +9,7 @@ import type { Dispatch, IncidentKind, Prisma } from '../../generated/prisma/clie
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
+import { fingerprint, rememberOperation, requireSameOperation } from '../../shared/fingerprint.js';
 import { saleAccessoryWarehouse } from '../accessories/accessory-warehouse.js';
 import { operatesAccessories } from '../auth/accessory-access.js';
 import type { SafeUser } from '../auth/auth.types.js';
@@ -24,7 +25,7 @@ import { completeOrderIfDelivered } from '../sales/order-completion.js';
 import { aisleLabel } from '../locations/aisle-rack.js';
 import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
 import { cancelOpenDispatches } from './dispatch-cancel.js';
-import type { CreateDispatchDto, DispatchCommentDto, DispatchQueryDto, PrepareLooseDto, ReassignDispatchDto } from './dto/dispatch.dto.js';
+import type { CreateDispatchDto, DispatchCommentDto, DispatchQueryDto, MissingLooseDto, PrepareLooseDto, ReassignDispatchDto } from './dto/dispatch.dto.js';
 import { matchBundle, shareBundle, type DispatchLineRequirement, type ScannedBundle } from './validation.js';
 
 const MAX_DUE_DAYS = 366;
@@ -76,6 +77,15 @@ const commentsInclude = {
   orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
   select: { id: true, text: true, createdAt: true, author: { select: { id: true, name: true } } },
 };
+
+// Everything that leaves when the dispatch is confirmed, as one short text:
+// the screen sends back the one it showed.
+const exitSignature = (lines: { id: string; offcutPieces: number | null; untrackedLoose: number | null; picks: { bundleId: string; quantity: number }[] }[]) =>
+  fingerprint(
+    lines
+      .map((line) => [line.id, line.offcutPieces, line.untrackedLoose, line.picks.map((pick) => `${pick.bundleId}:${pick.quantity}`).sort().join()].join('|'))
+      .sort(),
+  );
 
 @Injectable()
 export class DispatchService {
@@ -217,6 +227,7 @@ export class DispatchService {
           const replayed = async () => {
             const replay = await tx.dispatch.findUnique({ where: { createOperationKey: dto.operationKey } });
             if (replay && replay.salesOrderId !== orderId) throw new ConflictException('La clave de operación ya se usó con otra orden');
+            if (replay) await requireSameOperation(tx, 'dispatch', dto.operationKey, dto, `el despacho ${replay.number}`);
             return replay?.id ?? null;
           };
           const earlier = await replayed();
@@ -318,6 +329,7 @@ export class DispatchService {
               createdById: user.id,
             },
           });
+          await rememberOperation(tx, 'dispatch', dto.operationKey, dto);
           for (const plan of plans) {
             const dispatchLine = await tx.dispatchLine.create({ data: { dispatchId: dispatch.id, salesOrderLineId: plan.lineId, quantity: plan.quantity } });
             if (partial) {
@@ -362,7 +374,10 @@ export class DispatchService {
       if (isLockTimeout(error)) throw new RetryableException('Hay paquetes ocupados por otra operación; reintenta con la misma solicitud.');
       if (isUniqueViolation(error)) {
         const replay = await this.prisma.dispatch.findUnique({ where: { createOperationKey: dto.operationKey } });
-        if (replay?.salesOrderId === orderId) return this.get(replay.id, user);
+        if (replay?.salesOrderId === orderId) {
+          await requireSameOperation(this.prisma, 'dispatch', dto.operationKey, dto, `el despacho ${replay.number}`);
+          return this.get(replay.id, user);
+        }
       }
       throw error;
     }
@@ -556,6 +571,20 @@ export class DispatchService {
               };
             }),
           },
+          // Bundles already read of which the line needs more profiles (the
+          // quantity was lowered, or less was needed when it was read).
+          more: line.picks
+            .filter((pick) => !pick.bundle.openedAt)
+            .map((pick) => ({
+              bundleId: pick.bundle.id,
+              epc: pick.bundle.epc,
+              prepared: pick.quantity,
+              quantity: line.reservations.filter((r) => r.bundle.id === pick.bundle.id).reduce((total, r) => total + r.quantity, 0) - pick.quantity,
+              location: pick.bundle.inventoryLocation.name,
+              aisle: pick.bundle.rack?.aisle.number ?? null,
+              rack: pick.bundle.rack?.number ?? null,
+            }))
+            .filter((item) => item.quantity > 0),
           // Closed bundles reserved for this line and not yet read.
           suggested: line.reservations
             .filter((r) => !r.bundle.openedAt && !line.picks.some((pick) => pick.bundle.id === r.bundle.id))
@@ -594,6 +623,7 @@ export class DispatchService {
       ...rest,
       salesOrder: { id: salesOrder.id, number: salesOrder.number, customerName: salesOrder.customerName, status: salesOrder.status },
       lines,
+      exitSignature: exitSignature(dispatch.lines.map((line) => ({ ...line, picks: line.picks.map((pick) => ({ bundleId: pick.bundle.id, quantity: pick.quantity })) }))),
       progress: {
         authorised: lines.reduce((t, l) => t + l.authorised, 0),
         prepared: lines.reduce((t, l) => t + l.prepared, 0),
@@ -823,10 +853,11 @@ export class DispatchService {
       return { result: 'INCIDENT' as const, epc, message: created.message, incident: created };
     }
     // Loose profiles assigned to a line and not yet prepared go first: a
-    // closed bundle only covers what they do not.
+    // closed bundle only covers what they do not. Stock without chip does
+    // not: what has a chip is sold before it.
     const looseToTake = new Map<string, number>();
     for (const line of match.lines) {
-      const where = { dispatchLineId: line.dispatchLineId, bundle: { openedAt: { not: null } } };
+      const where = { dispatchLineId: line.dispatchLineId, bundle: { openedAt: { not: null }, chipless: false } };
       const looseHeld = await tx.stockReservation.aggregate({ where: { ...where, status: 'ACTIVE' }, _sum: { quantity: true } });
       const loosePicked = await tx.dispatchPick.aggregate({ where, _sum: { quantity: true } });
       looseToTake.set(line.dispatchLineId, (looseHeld._sum.quantity ?? 0) - (loosePicked._sum.quantity ?? 0));
@@ -845,7 +876,7 @@ export class DispatchService {
       return {
         result: 'LOOSE_FIRST' as const,
         epc,
-        message: `Renglón ${line.lineNo}: lo que falta se completa con ${looseToTake.get(line.dispatchLineId)} perfiles sueltos ya separados (la guía dice dónde están). No uses este paquete.`,
+        message: `Renglón ${line.lineNo}: lo que falta se completa con ${looseToTake.get(line.dispatchLineId)} perfiles sueltos ya separados (la guía dice dónde están). No uses este paquete; si los sueltos no aparecen, pulsa «No están todos» en la guía.`,
       };
     }
     const quantity = shares.reduce((total, share) => total + share.quantity, 0);
@@ -1010,9 +1041,13 @@ export class DispatchService {
       remainder -= used;
     };
     const ownFirst = <T extends { id: string }>(list: T[]) => [...list.filter((b) => currentByBundle.has(b.id)), ...list.filter((b) => !currentByBundle.has(b.id))];
-    for (const bundle of ownFirst(candidates.filter((b) => b.openedAt && !b.chipless))) await take(bundle);
-    for (const bundle of ownFirst(candidates.filter((b) => !b.openedAt))) await take(bundle);
-    for (const bundle of ownFirst(candidates.filter((b) => b.chipless))) await take(bundle);
+    // Loose profiles reported as missing in this dispatch: only if there is
+    // nothing else (missingLoose refuses it then).
+    const found = candidates.filter((b) => !dispatch.missingBundleIds.includes(b.id));
+    for (const bundle of ownFirst(found.filter((b) => b.openedAt && !b.chipless))) await take(bundle);
+    for (const bundle of ownFirst(found.filter((b) => !b.openedAt))) await take(bundle);
+    for (const bundle of ownFirst(found.filter((b) => b.chipless))) await take(bundle);
+    for (const bundle of candidates.filter((b) => dispatch.missingBundleIds.includes(b.id))) await take(bundle);
     if (remainder > 0) {
       throw new ConflictException('No hay existencias libres para mantener reservada la cantidad autorizada de este renglón');
     }
@@ -1225,6 +1260,65 @@ export class DispatchService {
     return this.get(id, user);
   }
 
+  // «No están todos»: the worker found fewer loose profiles than the system
+  // says. What was found is prepared, the rest is covered with other material
+  // and the reviewer gets a task to count: the stock is not touched here.
+  async missingLoose(id: string, dto: MissingLooseDto, user: SafeUser) {
+    await this.inLockedOpenDispatch(id, user, async (tx, dispatch) => {
+      const lines = await tx.dispatchLine.findMany({ where: { dispatchId: id }, include: { salesOrderLine: true, picks: true } });
+      const line = lines.find((item) => item.id === dto.dispatchLineId);
+      if (!line) throw new BadRequestException('El renglón no pertenece a este despacho');
+      const bundle = await tx.bundle.findUnique({ where: { id: dto.bundleId }, include: { inventoryLocation: { select: { name: true } }, rack: { select: { number: true, aisle: { select: { number: true } } } } } });
+      if (!bundle?.openedAt) throw new BadRequestException('Solo aplica a perfiles sueltos');
+      const pick = line.picks.find((item) => item.bundleId === bundle.id);
+      const held = await tx.stockReservation.aggregate({ where: { dispatchLineId: line.id, bundleId: bundle.id, status: 'ACTIVE' }, _sum: { quantity: true } });
+      const toTake = (held._sum.quantity ?? 0) - (pick?.quantity ?? 0);
+      // The same report again (double click, lost answer).
+      if (toTake === 0 && dispatch.missingBundleIds.includes(bundle.id)) return;
+      if (toTake !== dto.expected) throw new ConflictException('Los sueltos asignados cambiaron. Revisa el aviso y vuelve a intentarlo; no se cambió nada.');
+      if (dto.found >= toTake) throw new BadRequestException(`Si encontraste los ${toTake}, pulsa «Ya los retiré»`);
+      if (dto.found > 0) {
+        if (pick) await tx.dispatchPick.update({ where: { id: pick.id }, data: { quantity: pick.quantity + dto.found } });
+        else await tx.dispatchPick.create({ data: { dispatchId: id, dispatchLineId: line.id, bundleId: bundle.id, quantity: dto.found, createdById: user.id } });
+      }
+      const updated = await tx.dispatch.update({ where: { id }, data: { missingBundleIds: [...new Set([...dispatch.missingBundleIds, bundle.id])] } });
+      for (const item of lines) await this.rebalance(tx, updated, item.id, user.id);
+      // Nothing else covers it: only what is already prepared may stay there.
+      const still = await tx.stockReservation.aggregate({ where: { dispatchLineId: { in: lines.map((item) => item.id) }, bundleId: bundle.id, status: 'ACTIVE' }, _sum: { quantity: true } });
+      const prepared = await tx.dispatchPick.aggregate({ where: { dispatchId: id, bundleId: bundle.id }, _sum: { quantity: true } });
+      if ((still._sum.quantity ?? 0) > (prepared._sum.quantity ?? 0)) {
+        throw new ConflictException('No hay más material libre para reemplazar esos sueltos. Avisa a ventas o a administración; no se cambió nada.');
+      }
+      const reviewer = await this.looseReviewer(tx, dispatch);
+      const place = `${bundle.inventoryLocation.name}${bundle.rack ? ` · ${aisleLabel(bundle.rack.aisle.number)}` : ''}`;
+      const now = new Date();
+      await tx.task.create({
+        data: {
+          title: `Contar sueltos: no aparecieron en ${dispatch.number}`,
+          description:
+            `${line.salesOrderLine.referenceCode} · ${line.salesOrderLine.finishDescription ?? line.salesOrderLine.finishCode}, ${bundle.epc}, en ${place}: ` +
+            `el despacho necesitaba ${toTake} y se ${dto.found === 1 ? 'encontró' : 'encontraron'} ${dto.found}. El sistema tiene ${bundle.quantity} en total. Cuéntalos y corrige la cantidad con un ajuste.`,
+          dueAt: new Date(now.getTime() + 24 * 3_600_000),
+          assigneeId: reviewer,
+          createdById: user.id,
+          kind: 'INCOMPLETE_BUNDLE',
+        },
+      });
+      await enqueue(tx, [{ userId: reviewer, kind: 'dispatch-incident', dedupeKey: `loose-missing:${id}:${bundle.id}`, dispatchId: id }]);
+      await audit(tx, { entity: 'Dispatch', entityId: id, action: 'LOOSE_MISSING', userId: user.id, data: { lineId: line.id, bundleId: bundle.id, epc: bundle.epc, expected: toTake, found: dto.found } });
+    });
+    return this.get(id, user);
+  }
+
+  // Who reviews incomplete bundles; without one, the oldest administrator.
+  private async looseReviewer(tx: Tx, dispatch: Dispatch) {
+    const configured = await this.settings.get(SETTING_KEYS.incompleteReviewerId, tx);
+    const reviewer = configured ? await tx.user.findUnique({ where: { id: configured }, select: { id: true, active: true } }) : null;
+    if (reviewer?.active) return reviewer.id;
+    const admin = await tx.user.findFirst({ where: { active: true, role: 'ADMIN' }, select: { id: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return admin?.id ?? dispatch.createdById;
+  }
+
   private async inLockedOpenDispatch(id: string, user: SafeUser, work: (tx: Tx, dispatch: Dispatch) => Promise<void>) {
     try {
       await this.prisma.$transaction(
@@ -1248,7 +1342,7 @@ export class DispatchService {
   // validation, EXIT movements, reservations consumed, dispatched quantities,
   // task completion, order completion and persisted notices. Idempotent with
   // the operationKey; a second confirmation with another key is refused.
-  async confirm(id: string, operationKey: string, user: SafeUser) {
+  async confirm(id: string, operationKey: string, user: SafeUser, shown?: string) {
     try {
       await this.prisma.$transaction(
         async (tx) => {
@@ -1270,6 +1364,9 @@ export class DispatchService {
           if (openIncidents > 0) throw new ConflictException(`Hay ${openIncidents} incidencia(s) abierta(s): resuélvelas antes de confirmar la salida`);
 
           const lines = await tx.dispatchLine.findMany({ where: { dispatchId: id }, include: { picks: true, salesOrderLine: { include: { finish: true, supplier: true } } } });
+          if (shown !== undefined && shown !== exitSignature(lines)) {
+            throw new ConflictException('Lo preparado cambió desde que lo revisaste (otra persona lo modificó). Mira de nuevo qué sale y confirma; no se descontó nada.');
+          }
           const asked = await this.asksUntrackedLoose(tx, dispatch.inventoryLocationId);
           for (const line of lines) {
             const prepared = line.picks.reduce((total, pick) => total + pick.quantity, 0);

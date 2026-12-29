@@ -42,6 +42,10 @@ export const SETTLEMENTS: { id: ReturnSettlement; label: string; hint: string }[
 ]
 
 export interface ReturnableLine {
+  // Accessories do not come back by a return yet.
+  accessory: boolean
+  // Places it left from: one return is received in a single place.
+  locations: string[]
   lengthMeters: string | null
   id: string
   lineNo: number
@@ -70,7 +74,7 @@ export function estimateLine(line: ReturnableLine, count: number) {
 }
 
 export interface Returnable {
-  order: { id: string; number: string; status: string; customer: { id: string; name: string }; billed: boolean; invoiceNumber: string | null }
+  order: { id: string; number: string; status: string; customer: { id: string; name: string; counter: boolean }; billed: boolean; invoiceNumber: string | null }
   location: { id: string; code: string; name: string } | null
   problem: string | null
   lines: ReturnableLine[]

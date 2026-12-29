@@ -11,7 +11,7 @@ import { sellerGlobalLimit } from './discount-authorization.js';
 import { QuotesService } from './quotes.service.js';
 import { PricesService } from './prices.service.js';
 import { closeRequest } from './quote-request-close.js';
-import { bothDiscounts, manualSignature, type ManualPriceItem, type ManualPriceDetails, globalBase, percentText, moneyText } from './sales-shared.js';
+import { bothDiscounts, manualSignature, type ManualPriceItem, type ManualPriceDetails, globalBase, percentText, moneyText, requireSeenQuote } from './sales-shared.js';
 
 // Time the chosen administrator has to answer a discount request. After it the
 // task stays pending, flagged as overdue (it is never lost).
@@ -158,14 +158,18 @@ export class QuoteRequestsService {
 
   // Only the administrator the seller chose answers. Approving applies the
   // discount to the quote at once. Repeating the same answer is a no-op.
-  async resolveDiscount(quoteId: string, requestId: string, decision: 'APPROVED' | 'REJECTED', resolution: string | undefined, user: SafeUser) {
+  async resolveDiscount(quoteId: string, requestId: string, decision: 'APPROVED' | 'REJECTED', resolution: string | undefined, user: SafeUser, seen?: string) {
     await this.prisma.$transaction(async (tx) => {
       const locked = await this.quotes.lockQuote(tx, quoteId, user);
       const request = await this.answerable(tx, quoteId, requestId, 'GLOBAL_DISCOUNT', user);
       if (request.status === decision) return;
       if (request.status !== 'PENDING') throw new ConflictException(`La solicitud ya está ${DISCOUNT_STATUS[request.status]}`);
       if (locked.status !== 'DRAFT') throw new ConflictException('La cotización ya no está vigente');
-      if (decision === 'APPROVED') await this.requireNoLineDiscount(tx, quoteId);
+      if (decision === 'APPROVED') {
+        // It may have been edited after the administrator opened it.
+        requireSeenQuote(await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, select: { updatedAt: true } }), seen);
+        await this.requireNoLineDiscount(tx, quoteId);
+      }
       await closeRequest(tx, request, decision, decision === 'REJECTED' ? resolution || null : null, user);
       if (decision === 'APPROVED') {
         await this.quotes.reapplyGlobalDiscount(tx, quoteId, request.requestedPercent!);

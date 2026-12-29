@@ -7,6 +7,7 @@ import {
   IsEmail,
   IsEnum,
   IsIn,
+  IsISO8601,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -368,7 +369,18 @@ export class PaymentPartDto {
   transferEntityId?: string;
 }
 
+// Version of the quote on the screen (its updatedAt). If it changed since,
+// nothing is done: what is approved or sold is what the person saw.
+export class ApproveDiscountDto {
+  @IsISO8601({ strict: true }, { message: 'Actualiza la página para ver la cotización como está ahora y vuelve a responder' })
+  quoteUpdatedAt!: string;
+}
+
 export class ConvertQuoteDto {
+  @IsOptional()
+  @IsISO8601({ strict: true }, { message: 'Actualiza la página y vuelve a convertir la cotización' })
+  quoteUpdatedAt?: string;
+
   @ValidateIf((_, value) => value !== undefined)
   @IsArray()
   @ArrayMinSize(1)

@@ -61,7 +61,8 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [editingPieces, setEditingPieces] = useState<Record<string, boolean>>({})
-  const [confirming, setConfirming] = useState(false)
+  // The exit under confirmation: what the screen showed when it was opened.
+  const [confirming, setConfirming] = useState<string | null>(null)
   const [uncertain, setUncertain] = useState(false)
   const [edits, setEdits] = useState<Record<string, string>>({})
   const [resolving, setResolving] = useState<Record<string, string>>({})
@@ -185,10 +186,10 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
     setError(null)
     confirmKey.current ??= uuid()
     try {
-      await request(`/dispatches/${enc(id)}/confirm`, { method: 'POST', body: { operationKey: confirmKey.current } })
+      await request(`/dispatches/${enc(id)}/confirm`, { method: 'POST', body: { operationKey: confirmKey.current, ...(confirming ? { exitSignature: confirming } : {}) } })
       confirmKey.current = null
       setUncertain(false)
-      setConfirming(false)
+      setConfirming(null)
       if (reader.status === 'connected') await reader.disconnect()
       detail.reload()
       onChanged?.()
@@ -200,7 +201,10 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
         setUncertain(true)
         setError('No se recibió respuesta del servidor: la salida pudo haberse registrado. Pulsa de nuevo «Confirmar salida física»; no se descontará dos veces.')
       } else {
-        if (!retryable) confirmKey.current = null
+        if (!retryable) {
+          confirmKey.current = null
+          setConfirming(null)
+        }
         setError(describeError(err))
       }
       detail.reload()
@@ -223,6 +227,9 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
   const work = pendingWork(data)
   const stockTotal = data.progress.authorised - work.offcuts - work.untracked
   const remaining = stockTotal - data.progress.prepared
+  // Somebody changed what leaves while the confirmation was open (while the
+  // result is unknown it stays, to repeat the same confirmation).
+  const changed = confirming !== null && !uncertain && confirming !== data.exitSignature
   const editing = data.lines.some((line) => editingPieces[line.id])
   const plural = (count: number, one: string, many: string) => `${count.toLocaleString('es-CO')} ${count === 1 ? one : many}`
 
@@ -262,6 +269,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
                 {work.openings > 0 ? <li>Abrir {plural(work.openings, 'paquete', 'paquetes')} y sacar lo indicado</li> : null}
                 {work.loose > 0 ? <li>🖐 Retirar {plural(work.loose, 'perfil suelto', 'perfiles sueltos')}</li> : null}
                 {work.chipless > 0 ? <li>🏷 Retirar {plural(work.chipless, 'perfil sin chip', 'perfiles sin chip')} (contar a mano)</li> : null}
+                {work.more > 0 ? <li>Sacar {plural(work.more, 'perfil más', 'perfiles más')} de paquetes ya leídos</li> : null}
                 {work.unassigned > 0 ? <li className="warn">⚠️ {plural(work.unassigned, 'perfil', 'perfiles')} sin material en esta bodega</li> : null}
                 {openIncidents.length > 0 ? <li className="warn">⛔ Resolver {plural(openIncidents.length, 'incidencia', 'incidencias')} (abajo)</li> : null}
               </ul>
@@ -287,7 +295,7 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
           executor={open && executor && (!line.pieces || user?.role === 'ADMIN' || user?.role === 'WAREHOUSE')}
           onPieceEdit={(active) => {
             setEditingPieces((prev) => ({ ...prev, [line.id]: active }))
-            setConfirming(false)
+            setConfirming(null)
           }}
           edits={Object.fromEntries(Object.entries(edits).filter(([key]) => key.startsWith(`${line.id}:`)).map(([key, value]) => [key.slice(line.id.length + 1), value]))}
           busy={busy}
@@ -459,7 +467,8 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
       {open && executor ? (
         <section className="card">
           {editing ? <p className="field-hint">Guarda la distribución antes de confirmar.</p> : null}
-          {confirming && !editing && data.progress.readyToConfirm ? (
+          {changed ? <Notice kind="warning">Otra persona cambió lo preparado mientras confirmabas. Revisa arriba qué sale y vuelve a confirmar.</Notice> : null}
+          {confirming && !changed && !editing && data.progress.readyToConfirm ? (
             <div className="confirm" role="alertdialog" aria-label="Confirmar salida">
               <div>
                 {work.offcuts ? (
@@ -472,11 +481,11 @@ export function DispatchView({ id, navigate, onChanged }: { id: string; navigate
                 <button type="button" className="button button-danger" disabled={busy} onClick={() => void confirm()}>
                   {busy ? 'Registrando…' : 'Confirmar salida física'}
                 </button>
-                <button type="button" className="button button-secondary" disabled={busy || uncertain} onClick={() => setConfirming(false)}>Volver</button>
+                <button type="button" className="button button-secondary" disabled={busy || uncertain} onClick={() => setConfirming(null)}>Volver</button>
               </div>
             </div>
           ) : (
-            <button type="button" className="button" disabled={!data.progress.readyToConfirm || busy || editing} onClick={() => setConfirming(true)}>
+            <button type="button" className="button" disabled={!data.progress.readyToConfirm || busy || editing} onClick={() => setConfirming(data.exitSignature)}>
               Revisar y confirmar salida
             </button>
           )}

@@ -46,10 +46,12 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
   if (!data.data) return null
   const info = data.data
 
-  const touch = () => {
-    key.current = null
-    setError(null)
-  }
+  // The key is not renewed here: after a lost answer the first request may be
+  // saved, and another key would save a second one.
+  const touch = () => setError(null)
+  // «Mostrador» is many people: its money is given back, never kept.
+  const counter = info.order.customer.counter
+  const chosenSettlement: ReturnSettlement = counter ? 'REFUND' : settlement
   const parsed = info.lines.map((line) => {
     const text = (quantities[line.id] ?? '').trim()
     return { line, text, n: text === '' ? 0 : Number(text) }
@@ -59,6 +61,8 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
   const nothingLeft = info.lines.every((line) => line.returnable === 0)
   const count = chosenLines.reduce((total, p) => total + (Number.isInteger(p.n) && p.n > 0 ? p.n : 0), 0)
   const invalid = parsed.find((p) => p.text !== '' && (!Number.isInteger(p.n) || p.n < 0 || p.n > p.line.returnable))
+  const places = [...new Set(chosenLines.flatMap((p) => p.line.locations))]
+  const split = chosenLines.find((p) => p.line.locations.length > 1)
   const blocker = info.problem
     ? 'esta orden no admite devoluciones'
     : nothingLeft
@@ -67,6 +71,10 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
       ? `renglón ${invalid.line.lineNo}: escribe un número entero entre 0 y ${invalid.line.returnable}`
       : chosenLines.length === 0
         ? 'escribe cuántos perfiles devuelve al menos un renglón'
+        : split
+          ? `el renglón ${split.line.lineNo} salió de varias ubicaciones; pide ayuda al administrador`
+        : places.length > 1
+          ? `los renglones salieron de lugares distintos (${places.join(' y ')}); haz una devolución por cada uno`
         : !reason
           ? 'elige el motivo'
           : !admin && !approverId
@@ -85,7 +93,7 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
         body: {
           operationKey: key.current,
           reason,
-          settlement,
+          settlement: chosenSettlement,
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           ...(admin ? {} : { approverId }),
           lines: chosenLines.map((p) => ({ salesOrderLineId: p.line.id, quantity: p.n })),
@@ -97,6 +105,8 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
       // Lost answer: keep the key, the retry returns the same return.
       if (!(err instanceof ApiError && (err.status === 0 || err.status >= 500))) key.current = null
       setError(describeError(err))
+      // Maybe saved by the first request: show what is still returnable.
+      if (err instanceof ApiError && err.status === 409) data.reload()
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -181,7 +191,7 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
                         }}
                       />
                     ) : (
-                      <span className="cell-sub">{line.delivered === 0 ? 'Sin entregar' : 'Nada por devolver'}</span>
+                      <span className="cell-sub">{line.delivered === 0 ? 'Sin entregar' : line.accessory ? 'Accesorio: lo devuelve administración con un ajuste' : 'Nada por devolver'}</span>
                     )}
                   </td>
                 </tr>
@@ -208,8 +218,8 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
               ))}
             </select>
           </Field>
-          <Field label="Dinero ya pagado de más" hint={SETTLEMENTS.find((s) => s.id === settlement)?.hint}>
-            <select value={settlement} disabled={busy} onChange={(e) => { touch(); setSettlement(e.target.value as ReturnSettlement) }}>
+          <Field label="Dinero ya pagado de más" hint={counter ? '«Mostrador» lo comparten muchas personas: no guarda saldo a favor.' : SETTLEMENTS.find((s) => s.id === settlement)?.hint}>
+            <select value={chosenSettlement} disabled={busy || counter} onChange={(e) => { touch(); setSettlement(e.target.value as ReturnSettlement) }}>
               {SETTLEMENTS.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
@@ -236,7 +246,7 @@ export function ReturnFormView({ orderId, navigate }: { orderId: string; navigat
         </div>
         <p className="field-hint">
           El valor devuelto primero descuenta lo que el cliente aún debe de esta orden; solo lo que ya había pagado de más va a{' '}
-          {settlement === 'CREDIT' ? 'saldo a favor' : 'reintegro'}.
+          {chosenSettlement === 'CREDIT' ? 'saldo a favor' : 'reintegro'}.
           {credit > 0 ? ` Hoy el cliente tiene ${formatMoney(credit)} de saldo a favor.` : ''}
         </p>
         {error ? <Notice kind="error">{error}</Notice> : null}

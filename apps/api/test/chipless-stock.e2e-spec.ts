@@ -121,7 +121,7 @@ describe('Stock without chip (e2e)', () => {
         () => prisma.salesOrderPayment.deleteMany({ where: { salesOrderId: { in: oIds } } }),
         () => prisma.salesOrder.deleteMany({ where: { id: { in: oIds } } }),
         () => prisma.quote.deleteMany({ where: { createdById: { in: users } } }),
-        () => prisma.customer.deleteMany({ where: { id: ids.customer } }),
+        () => prisma.customer.deleteMany({ where: { createdById: { in: users } } }),
         () => prisma.bundle.deleteMany({ where: { id: { in: bIds } } }),
         () => prisma.stockLot.deleteMany({ where: { referenceId: ids.ref } }),
         () => prisma.salePrice.deleteMany({ where: { referenceId: ids.ref } }),
@@ -130,7 +130,7 @@ describe('Stock without chip (e2e)', () => {
         () => prisma.auditEvent.deleteMany({ where: { userId: { in: users } } }),
         () => prisma.user.deleteMany({ where: { id: { in: users } } }),
         () => prisma.reference.deleteMany({ where: { id: ids.ref } }),
-        () => prisma.finish.deleteMany({ where: { id: ids.finish } }),
+        () => prisma.finish.deleteMany({ where: { OR: [{ id: ids.finish }, { code: `SCF2-${S}` }] } }),
         () => prisma.rack.deleteMany({ where: { id: ids.rack } }),
         () => prisma.aisle.deleteMany({ where: { id: ids.aisle } }),
         () => prisma.inventoryLocation.deleteMany({ where: { id: ids.loc } }),
@@ -159,6 +159,8 @@ describe('Stock without chip (e2e)', () => {
     );
     // The same list again (lost answer): nothing new.
     expect((await http().post('/inventory/chipless').set(as('WAREHOUSE')).send(body).expect(200)).body).toMatchObject({ replayed: true, count: 1 });
+    const other = { ...body, rows: [{ ...body.rows[0], quantity: 50 }] };
+    expect((await http().post('/inventory/chipless').set(as('WAREHOUSE')).send(other).expect(409)).body.message).toMatch(/no se aplicó/);
     expect(await prisma.bundle.count({ where: { referenceId: ids.ref, chipless: true } })).toBe(1);
     // Reading the file again warns that the warehouse already has it.
     expect((await preview(file)).existing).toEqual({ [`${ids.ref}|${ids.finish}|NATIONAL`]: 30 });
@@ -312,4 +314,21 @@ describe('Stock without chip (e2e)', () => {
     }
   });
 
+  it('stock without chip never holds back a bundle with chip that arrives: what has a chip goes first', async () => {
+    const finish = await prisma.finish.create({ data: { code: `SCF2-${S}` } });
+    const loaded = await http().post('/inventory/chipless').set(as('WAREHOUSE'))
+      .send({ operationKey: randomUUID(), inventoryLocationId: ids.loc, nationalSupplierId: ids.n1, rows: [{ referenceId: ids.ref, finishId: finish.id, origin: 'NATIONAL', quantity: 3, aisleId: ids.aisle }] })
+      .expect(201);
+    const without = loaded.body.bundles[0].id as string;
+    const customer = await prisma.customer.create({ data: { name: `Sin chip primero ${S}`, createdById: U.SALES } });
+    const line = { referenceId: ids.ref, finishId: finish.id, quantity: 3, discountPercent: '0', taxRatePercent: '19', manualUnitPrice: '1000', priceReason: 'Precio de la prueba sin compra' };
+    const quote = (await http().post('/quotes').set(as('ADMIN')).send({ customerId: customer.id, paymentMethod: 'CREDIT', lines: [line] }).expect(201)).body as { id: string };
+    const order = (await http().post(`/quotes/${quote.id}/convert`).set(as('ADMIN')).send({ operationKey: randomUUID() }).expect(200)).body as { id: string; lines: { id: string }[] };
+    await http().post(`/sales-orders/${order.id}/confirm`).set(as('ADMIN')).send({ inventoryLocationId: ids.loc }).expect(200);
+    const dispatch = (await http().post(`/sales-orders/${order.id}/dispatches`).set(as('ADMIN')).send({ operationKey: randomUUID(), assigneeId: U.WAREHOUSE, dueAt: inHours(4), lines: [{ salesOrderLineId: order.lines[0].id, quantity: 3 }] }).expect(201)).body as { id: string };
+    const chip = (await register(3, { finishId: finish.id }).expect(201)).body as { id: string; epc: string };
+    expect((await http().post(`/dispatches/${dispatch.id}/scan`).set(as('WAREHOUSE')).send({ epc: chip.epc }).expect(200)).body).toMatchObject({ result: 'PREPARED', quantity: 3 });
+    await http().post(`/dispatches/${dispatch.id}/confirm`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(200);
+    expect([(await bundle(chip.id)).quantity, (await bundle(without)).quantity]).toEqual([0, 3]);
+  });
 });

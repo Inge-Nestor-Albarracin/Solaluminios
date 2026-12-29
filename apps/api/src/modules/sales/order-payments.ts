@@ -128,9 +128,11 @@ export function contadoSplit(
 // what was already paid with it. What a cancelled order used goes back, less
 // what its returns already gave back. The rule lives in the database
 // (customer_credit_available), shared with the trigger that refuses to use
-// more. Lock the customer row first when it is about to be used.
+// more. Lock the customer row first when it is about to be used. «Mostrador»
+// is many different people: nobody spends there what another one returned.
 export async function customerCredit(client: Pick<Tx, '$queryRaw'>, customerId: string): Promise<Decimal> {
-  const [row] = await client.$queryRaw<{ available: Decimal }[]>`SELECT customer_credit_available(${customerId}) AS available`;
+  const [row] = await client.$queryRaw<{ available: Decimal }[]>`
+    SELECT CASE WHEN counter THEN 0 ELSE customer_credit_available(id) END AS available FROM "customers" WHERE id = ${customerId}`;
   return dec(row.available);
 }
 

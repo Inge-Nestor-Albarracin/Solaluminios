@@ -65,26 +65,33 @@ import { DiscountRequests } from '../components/QuoteRequests'
 import { LineEditor } from '../components/QuoteLineEditor'
 
 export function QuoteView({ id, navigate }: { id?: string; navigate: Navigate }) {
+  const [error, setError] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<string | null>(null)
   const existing = useLoad<Quote>(id ? `/quotes/${encodeURIComponent(id)}` : null)
   if (id && existing.loading && !existing.data) return <Loading />
   if (id && existing.error && !existing.data) return <Notice kind="error">{existing.error}</Notice>
-  // The editor starts from the saved quote (remounted when it changes).
+  // The editor starts from the saved quote (remounted when it changes, also
+  // when somebody else edits it); its last error stays on the screen.
   return (
     <QuoteEditor
       key={
         existing.data
-          ? `${existing.data.id}:${existing.data.status}:${existing.data.total}:${existing.data.lines.length}:${existing.data.globalDiscountPercent}:${existing.data.discountRequests[0]?.id ?? ''}:${existing.data.discountRequests[0]?.status ?? ''}`
+          ? `${existing.data.id}:${existing.data.status}:${existing.data.updatedAt}:${existing.data.discountRequests[0]?.id ?? ''}:${existing.data.discountRequests[0]?.status ?? ''}`
           : 'new'
       }
       id={id}
       quote={existing.data}
       reload={existing.reload}
       navigate={navigate}
+      error={error}
+      setError={setError}
+      requestError={requestError}
+      setRequestError={setRequestError}
     />
   )
 }
 
-function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quote | null; reload: () => void; navigate: Navigate }) {
+function QuoteEditor({ id, quote, reload, navigate, error, setError, requestError, setRequestError }: { id?: string; quote: Quote | null; reload: () => void; navigate: Navigate; error: string | null; setError: (error: string | null) => void; requestError: string | null; setRequestError: (error: string | null) => void }) {
   const { request, user } = useSession()
   const isAdmin = user?.role === 'ADMIN'
   // Manual prices: authorised by saving only by an administrator with access
@@ -145,7 +152,6 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   const [prices, setPrices] = useState<Record<string, string | null>>({})
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const convertKey = useRef<string | null>(null)
   // Converting: payment method (required for the order) and whether it
   // needs an electronic invoice (then the customer needs NIT / ID and e-mail).
@@ -390,6 +396,8 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
         method: 'POST',
         body: {
           operationKey: convertKey.current,
+          // What the seller sees is what is sold.
+          ...(quote ? { quoteUpdatedAt: quote.updatedAt } : {}),
           paymentMethod: payment.method,
           paymentTerms: payment.terms.trim(),
           ...(payment.billing ? { requiresBilling: true } : {}),
@@ -402,6 +410,8 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
       // Lost answer: keep the key; the retry returns the same order.
       if (!(err instanceof ApiError && (err.status === 0 || err.status >= 500))) convertKey.current = null
       setError(describeError(err))
+      // Edited or converted meanwhile: show how it is now.
+      if (err instanceof ApiError && err.status === 409) reload()
     } finally {
       setBusy(false)
     }
@@ -409,6 +419,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
 
   const cancel = () => once(async () => {
     if (!id) return
+    setError(null)
     try {
       await request(`/quotes/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
       reload()
@@ -449,7 +460,7 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
   const paidParts = wholeParts(parts, restCents, full)
   const splitProblem = checkParts(paidParts, restCents, full).problem
   const transferEntities = useLoad<TransferEntity[]>(converting ? '/transfer-entities' : null)
-  const convertProblem = creditProblem ?? splitProblem
+  const convertProblem = dirty ? 'guarda primero los cambios de la cotización' : creditProblem ?? splitProblem
   const incompleteLine = lines.find((line) => !line.catalog.referenceId || !line.catalog.finishId || !(Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0))
   // Discounts per line or one global, never both.
   const discountedLine = lines.find((line) => Number(decimal(line.discountPercent || '0')) > 0)
@@ -507,7 +518,8 @@ function QuoteEditor({ id, quote, reload, navigate }: { id?: string; quote: Quot
           La cotización tiene precios manuales sin autorizar: no se descarga en PDF ni se convierte en orden hasta que un administrador los apruebe.
         </Notice>
       ) : null}
-      {quote ? <DiscountRequests quote={quote} onChanged={reload} /> : null}
+      {requestError ? <Notice kind="error">{requestError}</Notice> : null}
+      {quote ? <DiscountRequests quote={quote} onChanged={() => { setRequestError(null); reload() }} onConflict={(message) => { setRequestError(message); reload() }} /> : null}
       {quote && quote.status !== 'DRAFT' ? (
         <Notice kind="info">
           {quote.status === 'CONVERTED' && quote.order ? (

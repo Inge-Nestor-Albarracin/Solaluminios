@@ -21,6 +21,7 @@ import {
   CreateDispatchDto,
   DispatchCommentDto,
   DispatchQueryDto,
+  MissingLooseDto,
   PrepareLooseDto,
   ReassignDispatchDto,
   ResolveIncidentDto,
@@ -121,10 +122,17 @@ export class DispatchController {
   }
 
   @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
+  @Post('dispatches/:id/loose/missing')
+  @HttpCode(HttpStatus.OK)
+  missingLoose(@Param('id') id: string, @Body() dto: MissingLooseDto, @Req() request: AuthenticatedRequest) {
+    return this.dispatches.missingLoose(id, dto, sessionUser(request));
+  }
+
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Post('dispatches/:id/confirm')
   @HttpCode(HttpStatus.OK)
   confirm(@Param('id') id: string, @Body() dto: ConfirmDispatchDto, @Req() request: AuthenticatedRequest) {
-    return this.dispatches.confirm(id, dto.operationKey, sessionUser(request));
+    return this.dispatches.confirm(id, dto.operationKey, sessionUser(request), dto.exitSignature);
   }
 
   // Whoever sees the dispatch writes in it, open or already closed.

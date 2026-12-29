@@ -180,7 +180,9 @@ describe('Material requests (e2e)', () => {
     expect(first.lines[0].bundles.map((b) => [b.bundleId, b.quantity, b.read]).sort(byId)).toEqual([[a1.id, 20, false], [a2.id, 20, false]].sort(byId));
     expect(first.can.ship).toBe(false);
     expect(await active({ materialRequestLine: { requestId: first.id } })).toBe(40);
-    expect((await send({ operationKey: key }).expect(201)).body.id).toBe(first.id);
+    expect((await send({ operationKey: key, notes: 'Para la vitrina' }).expect(201)).body.id).toBe(first.id);
+    // The same key with another quantity is not answered as saved.
+    expect((await send({ operationKey: key, notes: 'Para la vitrina', lines: [line(29)] }).expect(409)).body.message).toMatch(/con otros datos: la solicitud SM-/);
 
     // Nothing closed left of that material: refused, nothing created.
     const before = await prisma.materialRequest.count({ where: { createdById: U.SALES } });

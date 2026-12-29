@@ -27,6 +27,7 @@ const COLOR_CHIP_CODES: Record<string, string> = {
   CHAMPAGNE: 'C5',
   CHAMPANA: 'C5',
   CHAMPAN: 'C5',
+  BRILLO: 'C6',
 };
 
 export const colorKey = (value: string) =>

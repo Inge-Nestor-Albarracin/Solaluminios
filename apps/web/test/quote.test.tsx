@@ -18,7 +18,7 @@ const quote = (extra: Partial<Quote> = {}): Quote => ({
   status: 'DRAFT', validUntil: null, notes: null, subtotal: '20000.00', discountTotal: '0.00', globalDiscountPercent: '0',
   globalDiscountAmount: '0.00', saleType: 'RETAIL', assemblyAmount: '0', installationAmount: '0', globalDiscountLimit: '3',
   globalDiscountApprovedPercent: null, globalDiscountApprovedBase: null, globalDiscountApprovedAt: null, globalDiscountApprovedBy: null,
-  discountRequests: [], taxTotal: '3800.00', total: '23800.00', createdAt: '2026-12-22T15:00:00.000Z', lines: [line], order: null,
+  discountRequests: [], taxTotal: '3800.00', total: '23800.00', createdAt: '2026-12-22T15:00:00.000Z', updatedAt: '2026-12-22T15:00:00.000Z', lines: [line], order: null,
   paymentMethod: null, paymentTerms: null, ...extra,
 })
 const routes = {
@@ -358,6 +358,53 @@ describe('Convertir en orden de venta', () => {
     const [sent] = api.sent('POST /quotes/q-1/convert')
     expect(sent).toMatchObject({ paymentMethod: 'CREDIT' })
     expect(sent).not.toHaveProperty('paymentParts')
+  })
+
+  it('envía la versión que se ve; si otra persona la cambió, avisa y muestra cómo quedó', async () => {
+    const edited = quote({ updatedAt: '2026-12-22T16:00:00.000Z', total: '11900.00', lines: [{ ...line, quantity: 1, lineTotal: '11900.00' }] })
+    const { api, user, dialog, convert } = await openDialog({
+      'GET /quotes/q-1': inOrder(quote(), edited),
+      'POST /quotes/q-1/convert': new Refusal(409, 'La cotización cambió después de que la abriste.'),
+    })
+    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'CREDIT')
+    await user.click(convert())
+    await waitFor(() => expect(textOf(document.body)).toContain('Total $ 11.900'))
+    expect(screen.getByText('La cotización cambió después de que la abriste.')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull() // It is reviewed again.
+    expect(line1().getByLabelText(/^Perfiles/)).toHaveProperty('value', '1')
+    expect(api.sent('POST /quotes/q-1/convert')[0]).toMatchObject({ quoteUpdatedAt: '2026-12-22T15:00:00.000Z' })
+  })
+
+  it('si cambia algo con el panel abierto, tampoco se convierte', async () => {
+    const { user, dialog, convert } = await openDialog()
+    await user.selectOptions(dialog.getByLabelText(/^Forma de pago/), 'CREDIT')
+    expect(convert()).toHaveProperty('disabled', false)
+    await retype(user, line1().getByLabelText(/^Perfiles/), '9')
+    expect(convert()).toHaveProperty('disabled', true)
+    expect(dialog.getByText(/guarda primero los cambios/)).toBeTruthy()
+  })
+
+  it('el administrador aprueba el descuento de la cotización que ve', async () => {
+    const request = {
+      id: 'req-1', kind: 'GLOBAL_DISCOUNT' as const, requestedPercent: '10', details: null, replacedById: null, reason: null, status: 'PENDING' as const, resolution: null,
+      createdAt: '2026-12-22T15:00:00.000Z', resolvedAt: null, requestedBy: { id: 'user-SALES', name: 'Vendedora' }, approver: { id: 'user-ADMIN', name: 'Admin' }, projected: null,
+    }
+    const api = fakeApi({
+      ...convertRoutes,
+      'GET /quotes/q-1': inOrder(quote({ discountRequests: [request] }), quote({ discountRequests: [request], updatedAt: '2026-12-22T16:00:00.000Z' })),
+      'POST /quotes/q-1/discount-requests/req-1/approve': new Refusal(409, 'La cotización cambió después de que la abriste.'),
+    })
+    const user = show(<QuoteView id="q-1" navigate={vi.fn()} />, person('ADMIN'))
+    await user.click(await screen.findByRole('button', { name: /^Aprobar 10/ }))
+    expect(await screen.findByText('La cotización cambió después de que la abriste.')).toBeTruthy()
+    await waitFor(() => expect(api.sent('GET /quotes/q-1')).toHaveLength(2))
+    // Reviewed as it is now, the next answer is for that version.
+    await waitFor(async () => {
+      await user.click(screen.getByRole('button', { name: /^Aprobar 10/ }))
+      expect(api.sent('POST /quotes/q-1/discount-requests/req-1/approve').at(-1)).toEqual({ quoteUpdatedAt: '2026-12-22T16:00:00.000Z' })
+    })
+    expect(api.sent('POST /quotes/q-1/discount-requests/req-1/approve')[0]).toEqual({ quoteUpdatedAt: '2026-12-22T15:00:00.000Z' })
+    expect(screen.getByText('La cotización cambió después de que la abriste.')).toBeTruthy()
   })
 
   it('con cambios sin guardar no se convierte', async () => {

@@ -173,7 +173,7 @@ describe('Authorisation of discounts above the seller limit (e2e)', () => {
     const q = (await create('SALES', [line()]).expect(201)).body as QuoteBody;
     await http().post(`/quotes/${q.id}/discount-requests`).set(as('SALES')).send({ percent: '5', approverId: U.ADMIN, reason: 'Cliente frecuente' }).expect(200);
     const pending = await prisma.quoteDiscountRequest.findFirstOrThrow({ where: { quoteId: q.id, status: 'PENDING' } });
-    const approved = (await http().post(`/quotes/${q.id}/discount-requests/${pending.id}/approve`).set(as('ADMIN')).send({}).expect(200)).body as QuoteBody;
+    const approved = (await http().post(`/quotes/${q.id}/discount-requests/${pending.id}/approve`).set(as('ADMIN')).send({ quoteUpdatedAt: (await prisma.quote.findUniqueOrThrow({ where: { id: q.id } })).updatedAt.toISOString() }).expect(200)).body as QuoteBody;
     const base = new Decimal(approved.subtotal).minus(approved.discountTotal);
     expect(approved).toMatchObject({ globalDiscountPercent: '5', globalDiscountApprovedPercent: '5', globalDiscountApprovedById: U.ADMIN, globalDiscountApprovedBy: { id: U.ADMIN } });
     expect(new Decimal(approved.globalDiscountApprovedBase!).equals(base)).toBe(true);
@@ -221,7 +221,7 @@ describe('Authorisation of discounts above the seller limit (e2e)', () => {
     await http().post(`/quotes/${q.id}/price-requests`).set(as('SALES')).send({ approverId: U.ADMIN }).expect(200);
     await http().post(`/quotes/${q.id}/discount-requests`).set(as('SALES')).send({ percent: '10', approverId: U.ADMIN }).expect(200);
     const global = await prisma.quoteDiscountRequest.findFirstOrThrow({ where: { quoteId: q.id, kind: 'GLOBAL_DISCOUNT', status: 'PENDING' } });
-    const approved = (await http().post(`/quotes/${q.id}/discount-requests/${global.id}/approve`).set(as('ADMIN')).send({}).expect(200)).body as QuoteBody;
+    const approved = (await http().post(`/quotes/${q.id}/discount-requests/${global.id}/approve`).set(as('ADMIN')).send({ quoteUpdatedAt: (await prisma.quote.findUniqueOrThrow({ where: { id: q.id } })).updatedAt.toISOString() }).expect(200)).body as QuoteBody;
     if (applied !== '10') await save(q.id, 'SALES', withManual('5000'), { globalDiscountPercent: applied }).expect(200);
     const price = await prisma.quoteDiscountRequest.findFirstOrThrow({ where: { quoteId: q.id, kind: 'MANUAL_PRICE', status: 'PENDING' } });
     // The administrator corrects the manual price upwards: the base grows.

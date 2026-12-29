@@ -44,6 +44,8 @@ export function DispatchLineGuide({
   const [opening, setOpening] = useState<string | null>(null)
   const [fixing, setFixing] = useState(false)
   // One key per intended opening; kept while the outcome is unknown.
+  // «No están todos»: which loose profiles and how many were found.
+  const [lost, setLost] = useState<{ bundleId: string; found: string } | null>(null)
   const openKey = useRef<{ bundleId: string; key: string } | null>(null)
   const open = dispatch.status === 'OPEN'
   const colour = line.finishDescription ?? line.finishCode
@@ -98,6 +100,12 @@ export function DispatchLineGuide({
   // «Ya los retiré»: prepares exactly the loose profiles the screen showed.
   const takeLoose = () =>
     run(() => request(`/dispatches/${enc(dispatch.id)}/loose/prepare`, { method: 'POST', body: { lines: [{ dispatchLineId: line.id, quantity: line.loose.assigned }] } }))
+
+  const reportMissing = (bundleId: string, expected: number, found: number) =>
+    run(async () => {
+      await request(`/dispatches/${enc(dispatch.id)}/loose/missing`, { method: 'POST', body: { dispatchLineId: line.id, bundleId, expected, found } })
+      setLost(null)
+    })
 
   const openBundle = (bundleId: string) =>
     run(async () => {
@@ -215,6 +223,26 @@ export function DispatchLineGuide({
                 </strong>
                 <span className="task-place">{placeText(item.location, item.aisle, item.rack)}</span>
                 <small>{item.chipless ? `Cuéntalos a mano, no tienen chip · ${item.code}` : `De un paquete ya abierto · ${item.code}`}</small>
+                {executor ? (
+                  lost?.bundleId === item.bundleId ? (
+                    <>
+                      <label>¿Cuántos encontraste?
+                        <input type="text" inputMode="numeric" value={lost.found} placeholder={`0 a ${item.toTake - 1}`} disabled={busy || parentBusy}
+                          onChange={(e) => setLost({ bundleId: item.bundleId, found: e.target.value })} />
+                      </label>
+                      <small>Lo que falte sale de otro material, y le llega una tarea a quien revisa el inventario para contarlos.</small>
+                      <span className="actions">
+                        <button type="button" className="button" disabled={busy || parentBusy || !/^\d+$/.test(lost.found) || Number(lost.found) >= item.toTake}
+                          onClick={() => void reportMissing(item.bundleId, item.toTake, Number(lost.found))}>Usar otro material</button>
+                        <button type="button" className="text-button" disabled={busy} onClick={() => setLost(null)}>Volver</button>
+                      </span>
+                    </>
+                  ) : (
+                    <span className="actions">
+                      <button type="button" className="text-button" disabled={busy || parentBusy} onClick={() => setLost({ bundleId: item.bundleId, found: '' })}>No están todos</button>
+                    </span>
+                  )
+                ) : null}
               </div>
             </li>
           ))}
@@ -225,6 +253,22 @@ export function DispatchLineGuide({
               </button>
             </li>
           ) : null}
+          {line.more.map((item) => (
+            <li key={`more-${item.bundleId}`} className="task-read">
+              <div className="task-body">
+                <strong>Saca {plural(item.quantity, 'perfil más', 'perfiles más')} del paquete que ya leíste</strong>
+                <span className="task-place">{placeText(item.location, item.aisle, item.rack)}</span>
+                <small>Chip <span className="mono">{item.epc}</span> · ya van {item.prepared}</small>
+                {executor ? (
+                  <span className="actions">
+                    <button type="button" className="button button-secondary" disabled={busy || parentBusy} onClick={() => onSetPick(item.bundleId, item.prepared + item.quantity)}>
+                      Ya saqué {plural(item.quantity, 'más', 'más')}
+                    </button>
+                  </span>
+                ) : null}
+              </div>
+            </li>
+          ))}
           {line.suggested.map((s) => (
             <li key={s.bundleId} className={s.needsOpening ? 'task-open' : 'task-read'}>
               <div className="task-body">

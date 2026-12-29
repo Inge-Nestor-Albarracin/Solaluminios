@@ -13,10 +13,10 @@ const material = { lengthMeters: null, lineNo: 1, referenceCode: 'S100', referen
 
 describe('Registrar una devolución', () => {
   const line = (extra: Partial<ReturnableLine> = {}): ReturnableLine => ({
-    ...material, id: 'ol-1', quantity: 3, delivered: 3, returned: 0, inProcess: 0, returnable: 3, unitValue: '33333.33', lineTotal: '100000', returnedAmount: '0', ...extra,
+    ...material, accessory: false, locations: ['Bodega'], id: 'ol-1', quantity: 3, delivered: 3, returned: 0, inProcess: 0, returnable: 3, unitValue: '33333.33', lineTotal: '100000', returnedAmount: '0', ...extra,
   })
   const returnable = (extra: Partial<Returnable> = {}): Returnable => ({
-    order: { id: 'so-1', number: 'OV-1', status: 'CONFIRMED', customer: { id: 'cus-1', name: 'Vidrios Prueba' }, billed: false, invoiceNumber: null },
+    order: { id: 'so-1', number: 'OV-1', status: 'CONFIRMED', customer: { id: 'cus-1', name: 'Vidrios Prueba', counter: false }, billed: false, invoiceNumber: null },
     location: { id: 'bod-1', code: 'BOD', name: 'Bodega' }, problem: null, lines: [line()], customerCredit: '0', ...extra,
   })
   async function opened(detail: Returnable, extra: Record<string, unknown> = {}, role: UserRole = 'SALES') {
@@ -48,8 +48,8 @@ describe('Registrar una devolución', () => {
     expect(second.operationKey).toBe(first.operationKey)
   })
 
-  it('cambiar los datos después de un fallo es otra devolución: otra clave', async () => {
-    const { api, user } = await opened(returnable(), { 'POST /sales-orders/so-1/returns': LOST }, 'ADMIN')
+  it('sin respuesta, cambiar los datos conserva la clave: la primera pudo guardarse y no se duplica', async () => {
+    const { api, user } = await opened(returnable(), { 'POST /sales-orders/so-1/returns': inOrder(LOST, new Refusal(409, 'El primer envío sí se guardó.')) }, 'ADMIN')
     await user.type(quantity(), '1')
     await user.selectOptions(screen.getByLabelText(/^Motivo/), 'DEFECTIVE')
     await user.click(button('Registrar y autorizar'))
@@ -59,8 +59,38 @@ describe('Registrar una devolución', () => {
     await user.click(button('Registrar y autorizar'))
     await waitFor(() => expect(api.sent('POST /sales-orders/so-1/returns')).toHaveLength(2))
     const [first, second] = api.sent('POST /sales-orders/so-1/returns')
-    expect(second.operationKey).not.toBe(first.operationKey)
+    expect(second.operationKey).toBe(first.operationKey)
+    expect(await screen.findByText('El primer envío sí se guardó.')).toBeTruthy()
+    // It shows again what is still returnable.
+    await waitFor(() => expect(api.sent('GET /sales-orders/so-1/returnable').length).toBeGreaterThan(1))
     expect(first).not.toHaveProperty('approverId') // The administrator authorises it.
+  })
+
+  it('a «Mostrador» solo se le reintegra', async () => {
+    const order = { id: 'so-1', number: 'OV-1', status: 'CONFIRMED', customer: { id: 'cus-0', name: 'Mostrador', counter: true }, billed: false, invoiceNumber: null }
+    const { api, navigate, user } = await opened(returnable({ order }), { 'POST /sales-orders/so-1/returns': { id: 'dv-1' } }, 'ADMIN')
+    const money = screen.getByLabelText<HTMLSelectElement>(/^Dinero ya pagado/)
+    expect([money.value, money.disabled]).toEqual(['REFUND', true])
+    await user.type(quantity(), '1')
+    await user.selectOptions(screen.getByLabelText(/^Motivo/), 'DEFECTIVE')
+    await user.click(button('Registrar y autorizar'))
+    await waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(api.sent('POST /sales-orders/so-1/returns')[0]).toMatchObject({ settlement: 'REFUND' })
+  })
+
+  it('en una orden mixta devuelve los perfiles; los accesorios dicen quién los devuelve', async () => {
+    await opened(returnable({ lines: [line(), line({ id: 'ol-2', lineNo: 2, accessory: true, returnable: 0, locations: [] })] }), {}, 'ADMIN')
+    expect(screen.getAllByLabelText(/^Perfiles que devuelve/)).toHaveLength(1)
+    expect(screen.getByText('Accesorio: lo devuelve administración con un ajuste')).toBeTruthy()
+  })
+
+  it('no mezcla en una devolución renglones de lugares distintos', async () => {
+    const { user } = await opened(returnable({ location: null, lines: [line(), line({ id: 'ol-2', lineNo: 2, locations: ['Otra bodega'] })] }), {}, 'ADMIN')
+    const [first, second] = screen.getAllByLabelText(/^Perfiles que devuelve/)
+    await user.type(first, '1')
+    expect(blocker()).toContain('elige el motivo')
+    await user.type(second, '1')
+    expect(blocker()).toContain('Bodega y Otra bodega')
   })
 
   it('no deja devolver más de lo que queda ni medio perfil', async () => {

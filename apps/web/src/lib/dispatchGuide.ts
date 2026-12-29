@@ -24,6 +24,8 @@ export function pendingWork(dispatch: DispatchDetail) {
   let chipless = 0
   let loose = 0
   let unassigned = 0
+  // More profiles from bundles already read.
+  let more = 0
   for (const line of dispatch.lines) {
     if (line.pieces && !line.pieces.decided) {
       decisions += line.pieces.total
@@ -40,13 +42,14 @@ export function pendingWork(dispatch: DispatchDetail) {
       if (item.chipless) chipless += item.toTake
       else loose += item.toTake
     }
+    for (const item of line.more) more += item.quantity
     unassigned += shortage(line)
   }
-  return { decisions, checks, offcuts, untracked, bundles: bundles.size, openings: openings.size, chipless, loose, unassigned }
+  return { decisions, checks, offcuts, untracked, bundles: bundles.size, openings: openings.size, chipless, loose, more, unassigned }
 }
 
 // Profiles of the line with nothing reserved to cover them in this warehouse.
 export function shortage(line: DispatchLine) {
-  const covered = line.prepared + line.loose.toTake + line.suggested.reduce((sum, s) => sum + s.quantity, 0)
+  const covered = line.prepared + line.loose.toTake + line.suggested.reduce((sum, s) => sum + s.quantity, 0) + line.more.reduce((sum, item) => sum + item.quantity, 0)
   return Math.max(0, line.authorised - (line.pieces?.offcut ?? 0) - (line.untracked.quantity ?? 0) - covered)
 }

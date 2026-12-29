@@ -321,7 +321,8 @@ describe('Manual prices of quotes and their authorisation (e2e)', () => {
     await ask(q.id).expect(200);
     await convert(q.id).expect(409);
     const discount = (await prisma.quoteDiscountRequest.findFirstOrThrow({ where: { quoteId: q.id, kind: 'GLOBAL_DISCOUNT', status: 'PENDING' } })).id;
-    await http().post(`/quotes/${q.id}/discount-requests/${discount}/approve`).set(as('ADMIN')).expect(200);
+    const { updatedAt } = await prisma.quote.findUniqueOrThrow({ where: { id: q.id } });
+    await http().post(`/quotes/${q.id}/discount-requests/${discount}/approve`).set(as('ADMIN')).send({ quoteUpdatedAt: updatedAt.toISOString() }).expect(200);
     await convert(q.id).expect(409);
     const approved = (await answer(q.id, await pendingOf(q.id), 'approve', 'ADMIN', { lines: [{ lineNo: 2, unitPrice: '12345.67' }] }).expect(200)).body as QuoteBody;
     expectConsistent(approved);

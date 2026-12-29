@@ -120,6 +120,13 @@ export class SetPickDto {
 export class ConfirmDispatchDto {
   @IsUUID('4', { message: 'operationKey debe ser un UUID generado por el cliente' })
   operationKey!: string;
+
+  // What the screen showed as prepared (`exitSignature` of the dispatch): if
+  // somebody changed it meanwhile, nothing leaves.
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  exitSignature?: string;
 }
 
 export class LooseLineDto {
@@ -143,6 +150,30 @@ export class PrepareLooseDto {
   @ValidateNested({ each: true })
   @Type(() => LooseLineDto)
   lines!: LooseLineDto[];
+}
+
+// «No están todos»: loose profiles the guide asks for and are not there.
+export class MissingLooseDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  dispatchLineId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  bundleId!: string;
+
+  // Profiles still to take, as the screen showed, and how many were found.
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  expected!: number;
+
+  @IsInt({ message: 'Escribe cuántos sueltos encontraste (0 si no hay)' })
+  @Min(0, { message: 'La cantidad no puede ser negativa' })
+  @Max(1000000)
+  found!: number;
 }
 
 export class DispatchCommentDto {

@@ -20,6 +20,7 @@ import {
   ApprovePriceDto,
   AvailabilityQueryDto,
   ConfirmOrderDto,
+  ApproveDiscountDto,
   ConvertQuoteDto,
   CustomerBillingDataDto,
   CustomerQueryDto,
@@ -220,8 +221,8 @@ export class SalesController {
   @Roles('ADMIN')
   @Post('quotes/:id/discount-requests/:requestId/approve')
   @HttpCode(HttpStatus.OK)
-  approveDiscount(@Param('id') id: string, @Param('requestId') requestId: string, @Req() request: AuthenticatedRequest) {
-    return this.requests.resolveDiscount(id, requestId, 'APPROVED', undefined, sessionUser(request));
+  approveDiscount(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: ApproveDiscountDto, @Req() request: AuthenticatedRequest) {
+    return this.requests.resolveDiscount(id, requestId, 'APPROVED', undefined, sessionUser(request), dto.quoteUpdatedAt);
   }
 
   @Roles('ADMIN')
