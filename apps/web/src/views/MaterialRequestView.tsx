@@ -47,7 +47,8 @@ function defaultDue() {
 function NewRequest({ navigate }: { navigate: Navigate }) {
   const { request } = useSession()
   const locations = useLoad<LocationOption[]>('/locations/inventory-locations')
-  const suppliers = useLoad<Supplier[]>('/suppliers?active=true')
+  const isAdmin = useSession().user?.role === 'ADMIN'
+  const suppliers = useLoad<Supplier[]>(isAdmin ? '/suppliers?active=true' : null)
   const warehouses = (locations.data ?? []).filter((l) => l.type === 'WAREHOUSE')
   const stores = (locations.data ?? []).filter((l) => l.type === 'RETAIL_STORE')
   const [sourceId, setSourceId] = useKept('request.source', '')
@@ -518,8 +519,22 @@ function RequestDetail({ id, navigate }: { id: string; navigate: Navigate }) {
             <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           </Field>
           <div className="actions">
-            <button type="button" className="button" disabled={busy} onClick={() => void act('/receive', note.trim() ? { note: note.trim() } : {}, () => 'Pedido marcado como recibido.')}>
+            <button type="button" className="button" disabled={busy} onClick={() => void act('/receive', note.trim() ? { note: note.trim() } : {}, () => 'Pedido marcado como recibido.').then((ok) => ok && setNote(''))}>
               Marcar como recibido
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {data.can.addNote ? (
+        <section className="card">
+          <h2 className="subtitle">Agregar una novedad</h2>
+          <Field label="¿Qué encontraste después de recibir?" hint="Se suma a lo ya anotado y le llega aviso a quien pidió el material." wide>
+            <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          <div className="actions">
+            <button type="button" className="button button-secondary" disabled={busy || !note.trim()} onClick={() => void act('/receive', { note: note.trim() }, () => 'Novedad agregada.').then((ok) => ok && setNote(''))}>
+              Agregar novedad
             </button>
           </div>
         </section>

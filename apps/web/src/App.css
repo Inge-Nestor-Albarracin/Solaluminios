@@ -1064,6 +1064,20 @@
   color: var(--navy-text);
 }
 
+/* Amounts of money are long: wider tiles, never cut. */
+.kpis-money {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+}
+
+.kpis-money .kpi {
+  min-width: 0;
+}
+
+.kpis-money .kpi-value {
+  font-size: 28px;
+  overflow-wrap: anywhere;
+}
+
 /* ==========================================================================
    Filters
    ========================================================================== */
@@ -1936,6 +1950,14 @@ tr.subrow td:first-child {
 
   .kpi-value {
     font-size: 26px;
+  }
+
+  .kpis-money {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kpis-money .kpi-value {
+    font-size: 24px;
   }
 
   .kpi.wide-mobile {

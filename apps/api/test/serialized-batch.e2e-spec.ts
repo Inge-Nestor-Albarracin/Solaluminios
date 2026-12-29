@@ -105,9 +105,10 @@ describe('Serialized chips registered by aisle (e2e)', () => {
     expect(saved.count).toBe(3);
     expect(saved.bundles.map((b) => b.epc)).toEqual([chip(1), chip(2), chip(3)]);
     for (const bundle of saved.bundles) {
-      expect(bundle).toMatchObject({ quantity: 8, arrivalDatePrecision: 'MONTH', arrivalYear: 2026, arrivalMonth: 11, lot: { origin: 'CHINA' } });
+      expect(bundle).toMatchObject({ quantity: 8, arrivalDatePrecision: 'MONTH', arrivalYear: 2026, arrivalMonth: 11, lot: { origin: null } });
       expect(bundle.rack?.aisle.id).toBe(fx.ids.aisle1);
     }
+    expect(await prisma.bundle.count({ where: { epc: { in: saved.bundles.map((b) => b.epc) }, lot: { origin: 'CHINA' } } })).toBe(3);
     expect(saved.alreadyRegistered.map((r) => r.epc)).toEqual([chip(9)]);
     const reasons = new Map(saved.rejected.map((r) => [r.epc, r.reason]));
     expect(reasons.get('E2806894000050361D5659CA')).toMatch(/No es un chip serializado/);

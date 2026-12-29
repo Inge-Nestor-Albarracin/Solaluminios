@@ -273,6 +273,37 @@ describe('Order payments (e2e)', () => {
     expect(partial.body.payments!.every((p) => !p.atSale)).toBe(true);
   });
 
+  it('a contado split typed wrong is corrected keeping the total: values, methods, one more or one less', async () => {
+    const split = (id: string, parts: Record<string, unknown>[], who = 'SALES') => http().post(`/sales-orders/${id}/payments/split`).set(as(who)).send({ parts });
+    const { body } = await order(2, 'MIXED', { paymentParts: [{ medium: 'CASH', amount: '5000' }, { medium: 'REDEBAN', amount: '15000' }] });
+    const right = [{ medium: 'CASH', amount: '15000' }, { medium: 'REDEBAN', amount: '5000' }];
+    const fixed = (await split(body.id, right).expect(200)).body as Order;
+    const sorted = (o: Order) => amounts(o).map(([m, n]) => `${m} ${n}`).sort((a, b) => a.localeCompare(b));
+    expect(sorted(fixed)).toEqual(['CASH 15000', 'REDEBAN 5000']);
+    expect(new Set(fixed.payments!.map((p) => p.id))).toEqual(new Set(body.payments!.map((p) => p.id)));
+    expect(fixed.payments!.every((p) => p.atSale && p.changes.length === 1 && 'amount' in p.changes[0].changed)).toBe(true);
+    expect(fixed).toMatchObject({ paymentStatus: body.paymentStatus, paymentSummary: { complete: true, balance: '0.00' } });
+    // The same again changes nothing.
+    expect(((await split(body.id, right).expect(200)).body as Order).payments!.every((p) => p.changes.length === 1)).toBe(true);
+    // It always adds up to what was paid at the sale.
+    expect((await split(body.id, [{ medium: 'CASH', amount: '19999' }]).expect(400)).body.message).toMatch(/faltan \$1/);
+    await split(body.id, [{ medium: 'CASH', amount: '20001' }]).expect(400);
+    await split(body.id, []).expect(400);
+    await split(body.id, [{ medium: 'TRANSFER', amount: '20000' }]).expect(400);
+    expect((await split(body.id, [{ medium: 'CREDIT_BALANCE', amount: '20000' }]).expect(400)).body.message).toMatch(/saldo a favor/);
+    // Only one method, and then three.
+    expect(sorted((await split(body.id, [{ medium: 'CASH', amount: '20000' }]).expect(200)).body as Order)).toEqual(['CASH 20000']);
+    const three = [{ medium: 'CASH', amount: '1000' }, { medium: 'REDEBAN', amount: '4000' }, { medium: 'TRANSFER', amount: '15000', transferEntityId: 'BANCOLOMBIA_ADUVIDRIOS' }];
+    await Promise.all([split(body.id, three).expect(200), split(body.id, three).expect(200)]);
+    expect(sorted(await get(body.id))).toEqual(['CASH 1000', 'REDEBAN 4000', 'TRANSFER 15000']);
+    expect(await prisma.auditEvent.count({ where: { entity: 'SalesOrderPayment', action: 'PAYMENT_REMOVED', data: { path: ['orderId'], equals: body.id } } })).toBe(1);
+    // Not of another seller, nor for abonos.
+    await split(body.id, right, 'SALES2').expect(404);
+    await split(body.id, right, 'BILLING').expect(403);
+    const later = await order(1, 'PARTIAL', { paymentParts: [{ medium: 'CASH', amount: '10000' }] });
+    await split(later.body.id, [{ medium: 'REDEBAN', amount: '10000' }]).expect(409);
+  });
+
   it('saves a cartera collection atomically, rejects invalid transfers and replays only an identical split', async () => {
     const { body } = await order(1, 'CREDIT');
     const transfer = { medium: 'TRANSFER', amount: '3000', transferEntityId: 'BANCOLOMBIA_ADUVIDRIOS' };

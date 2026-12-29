@@ -102,7 +102,7 @@ export interface MaterialRequest {
   picks: MaterialRequestPick[]
   totals: { requested: number; prepared: number; shipped: number; bundles: number }
   reception: { assignee: Person; done: boolean } | null
-  can: { prepare: boolean; ship: boolean; receive: boolean; reassign: boolean; cancel: boolean }
+  can: { prepare: boolean; ship: boolean; receive: boolean; addNote: boolean; reassign: boolean; cancel: boolean }
 }
 
 export interface Workers {

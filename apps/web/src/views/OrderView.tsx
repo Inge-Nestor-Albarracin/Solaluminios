@@ -46,6 +46,7 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
   const [shortages, setShortages] = useState<Shortage[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [deliveredAccessories, setDeliveredAccessories] = useState<'RESTOCK' | 'ADJUSTED' | ''>('')
   const [cancelReason, setCancelReason] = useState<string | null>(null)
   // `accessories`: a dispatch of the accessory lines (accessories warehouse,
   // executed by Accesorios); otherwise the profiles (warehouse staff).
@@ -145,9 +146,12 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
       }
     })
 
+  // Accessories already with the customer: they have no return, so only the
+  // administrator cancels, saying how they came back.
+  const accessoriesOut = Boolean(data?.lines.some((line) => line.accessory && line.dispatchedQuantity > 0))
   const cancel = () =>
     run(async () => {
-      await request(`/sales-orders/${enc(id)}/cancel`, { method: 'POST', body: { reason: cancelReason?.trim() } })
+      await request(`/sales-orders/${enc(id)}/cancel`, { method: 'POST', body: { reason: cancelReason?.trim(), ...(isAdmin && accessoriesOut && deliveredAccessories ? { deliveredAccessories } : {}) } })
       setCancelReason(null)
       order.reload()
     })
@@ -438,8 +442,19 @@ export function OrderView({ id, navigate, onChanged }: { id: string; navigate: N
               <Field label="Motivo de la cancelación" hint="Libera las reservas y los despachos abiertos. Si el cliente ya tiene material, registra primero la devolución.">
                 <input value={cancelReason} maxLength={500} onChange={(e) => setCancelReason(e.target.value)} />
               </Field>
+              {accessoriesOut && isAdmin ? (
+                <Field label="Accesorios ya entregados" hint="Cancela solo si el cliente los devolvió. Si ya sumaste esas unidades con un ajuste, no las sumes otra vez.">
+                  <select value={deliveredAccessories} onChange={(e) => setDeliveredAccessories(e.target.value as typeof deliveredAccessories)}>
+                    <option value="">Elige…</option>
+                    <option value="RESTOCK">Volvieron: sumarlos ahora a su canasta</option>
+                    <option value="ADJUSTED">Volvieron y ya se ajustó el inventario</option>
+                  </select>
+                </Field>
+              ) : accessoriesOut ? (
+                <Notice kind="warning">Los accesorios de esta orden ya se entregaron. Si el cliente los devolvió, pide a un administrador que la cancele.</Notice>
+              ) : null}
               <div className="actions">
-                <button type="button" className="button button-danger" disabled={busy || !cancelReason.trim()} onClick={() => void cancel()}>Cancelar orden</button>
+                <button type="button" className="button button-danger" disabled={busy || !cancelReason.trim() || (accessoriesOut && !(isAdmin && deliveredAccessories))} onClick={() => void cancel()}>Cancelar orden</button>
                 <button type="button" className="text-button" onClick={() => setCancelReason(null)}>Volver</button>
               </div>
             </>

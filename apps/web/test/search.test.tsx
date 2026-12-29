@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { CatalogSelectors } from '../src/components/CatalogSelectors'
 import { SearchPicker } from '../src/components/SearchPicker'
 import { EMPTY_CATALOG, type CatalogValue } from '../src/lib/forms'
+import { BundlesView } from '../src/views/BundlesView'
 import { SummaryView } from '../src/views/SummaryView'
 import { catalogRoutes, chooseReference, fakeApi, family, finish, person, reference, show } from './support'
 
@@ -142,4 +143,53 @@ it('el Resumen de inventario filtra por referencia y color, y «Limpiar» los qu
   await waitFor(() => expect(asked.at(-1)).toBe('ref-1|fin-1'))
   await user.click(screen.getByRole('button', { name: /^Limpiar/ }))
   await waitFor(() => expect(asked.at(-1)).toBe('|'))
+})
+
+describe('Filtro «Chip»', () => {
+  const openFilters = async (user: ReturnType<typeof show>) => {
+    const toggle = screen.queryByRole('button', { name: /^Filtros/ })
+    if (toggle && toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle)
+  }
+
+  it('en Inventario separa lo que falta por marcar, y «Ver paquetes» lo conserva', async () => {
+    const asked: (string | null)[] = []
+    const group = { reference: { ...reference, family }, finish, profiles: 300, bundles: 7, looseProfiles: 90, chiplessProfiles: 90, locations: [] }
+    fakeApi({
+      ...catalogRoutes,
+      'GET /locations/branches': [],
+      'GET /inventory/summary': ({ query }: { query: URLSearchParams }) => {
+        asked.push(query.get('chipless'))
+        return { items: [group], page: 1, pageSize: 25, total: 1, totalPages: 1, totals: { profiles: 300, bundles: 7, looseProfiles: 90 } }
+      },
+    })
+    const navigate = vi.fn()
+    const user = show(<SummaryView navigate={navigate} />, person('WAREHOUSE'))
+    const cell = await screen.findByRole('cell', { name: '90' })
+    expect(cell.getAttribute('data-label')).toBe('Sin chip')
+    expect(asked).toEqual([null])
+    await openFilters(user)
+    await user.selectOptions(screen.getByLabelText('Chip'), 'Sin chip')
+    await waitFor(() => expect(asked.at(-1)).toBe('true'))
+    await user.click(screen.getByRole('button', { name: 'Ver paquetes' }))
+    expect(navigate).toHaveBeenCalledWith({ name: 'bundles', catalog: { referenceId: 'ref-1', finishId: 'fin-1' }, chipless: 'true' })
+    await user.click(screen.getByRole('button', { name: /^Limpiar/ }))
+    await waitFor(() => expect(asked.at(-1)).toBeNull())
+  })
+
+  it('Paquetes abre con el filtro recibido y se puede cambiar', async () => {
+    const asked: (string | null)[] = []
+    fakeApi({
+      ...catalogRoutes,
+      'GET /locations/branches': [],
+      'GET /inventory/bundles': ({ query }: { query: URLSearchParams }) => {
+        asked.push(query.get('chipless'))
+        return { items: [], page: 1, pageSize: 25, total: 0, totalPages: 1 }
+      },
+    })
+    const user = show(<BundlesView navigate={vi.fn()} initialChipless="true" />, person('SALES'))
+    await waitFor(() => expect(asked).toEqual(['true']))
+    await openFilters(user)
+    await user.selectOptions(screen.getByLabelText('Chip'), 'Con chip')
+    await waitFor(() => expect(asked.at(-1)).toBe('false'))
+  })
 })

@@ -54,7 +54,8 @@ export interface Customer {
 }
 
 export interface AvailabilityGroup {
-  origin: MaterialOrigin | 'UNKNOWN'
+  // Null: classified, but only the administrator sees where it comes from.
+  origin: MaterialOrigin | 'UNKNOWN' | null
   supplier: { id: string; code: string; name: string } | null
   bundles: number
   physical: number

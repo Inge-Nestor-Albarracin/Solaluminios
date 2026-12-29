@@ -469,8 +469,14 @@ describe('Material requests (e2e)', () => {
     };
     expect(received).toMatchObject({ status: 'RECEIVED', receptionNote: 'Llegó completo', receivedBy: { id: U.STORE } });
     await http().post(`/material-requests/${s.a}/receive`).set(as('STORE')).send({}).expect(200);
+    // What is noticed after marking it is added, once, and the requester is told.
+    await http().post(`/material-requests/${s.a}/receive`).set(as('W1')).send({ note: 'De otro' }).expect(403);
+    for (let i = 0; i < 2; i += 1) {
+      const late = (await http().post(`/material-requests/${s.a}/receive`).set(as('STORE')).send({ note: 'Faltan 2 perfiles' }).expect(200)).body;
+      expect(late).toMatchObject({ status: 'RECEIVED', receptionNote: 'Llegó completo · Faltan 2 perfiles' });
+    }
     expect((await prisma.task.findFirstOrThrow({ where: { materialRequestId: s.a, kind: 'MATERIAL_RECEPTION' } })).completedAt).not.toBeNull();
-    expect(await prisma.notificationOutbox.count({ where: { kind: 'material-request-received', userId: U.SALES } })).toBe(1);
+    expect(await prisma.notificationOutbox.count({ where: { kind: 'material-request-received', userId: U.SALES } })).toBe(2);
   });
 
   it('a request sent before 18/12/2026 (no assigned bundles) gets them when its worker opens it, once', async () => {
@@ -485,6 +491,74 @@ describe('Material requests (e2e)', () => {
     expect(assigned.lines[0].bundles.map((b) => b.epc)).toEqual([s.epc3]);
     await http().post(`/material-requests/${s.b}/assign`).set(as('W2')).expect(200);
     expect(await active({ materialRequestLine: { requestId: s.b } })).toBe(30);
+  });
+
+  describe('assigned bundles corrected or opened meanwhile', () => {
+    const material = async () => {
+      const finish = (await prisma.finish.create({ data: { code: `MRX${finishes.length}-${S}` } })).id;
+      finishes.push(finish);
+      const bundle = await register(41, 'NATIONAL', finish);
+      const request = (await send({ assigneeId: U.W1, lines: [{ referenceId: ids.ref, finishId: finish, quantity: 40 }] }).expect(201)).body as RequestBody;
+      return { bundle, request, finish };
+    };
+    const adjust = (id: string, quantity: number) => http().post(`/inventory/bundles/${id}/adjustments`).set(as('ADMIN')).send({ operationKey: randomUUID(), type: 'ADJUSTMENT_IN', quantity, reason: 'Conteo' });
+
+    it.each(['before', 'after'])('a count corrected %s reading it travels whole, and the extra is never sold apart', async (when) => {
+      const { bundle, request } = await material();
+      if (when === 'after') await pick(request.id, { epc: bundle.epc }, 'W1').expect(200);
+      await adjust(bundle.id, 2).expect(201);
+      expect(await active({ bundleId: bundle.id })).toBe(43);
+      if (when === 'before') await pick(request.id, { epc: bundle.epc }, 'W1').expect(200);
+      expect(await get(request.id)).toMatchObject({ totals: { prepared: 43 }, can: { cancel: true } });
+      await http().post(`/material-requests/${request.id}/ship`).set(as('W1')).send({ operationKey: randomUUID() }).expect(200);
+      expect(await prisma.bundle.findUniqueOrThrow({ where: { id: bundle.id } })).toMatchObject({ quantity: 43, inventoryLocationId: ids.store });
+      expect(await active({ bundleId: bundle.id })).toBe(0);
+      expect(await ledgerProblems(prisma, [bundle.id])).toEqual([]);
+    });
+
+    it('one adjusted by the previous version is read again, whole', async () => {
+      const { bundle, request } = await material();
+      await adjust(bundle.id, 2).expect(201);
+      await prisma.stockReservation.updateMany({ where: { bundleId: bundle.id }, data: { quantity: 41 } });
+      await pick(request.id, { epc: bundle.epc }, 'W1').expect(200);
+      expect(await active({ bundleId: bundle.id })).toBe(43);
+      await http().post(`/material-requests/${request.id}/ship`).set(as('W1')).send({ operationKey: randomUUID() }).expect(200);
+    });
+
+    it('an assigned bundle is not opened until the request leaves or is cancelled', async () => {
+      const { bundle, request } = await material();
+      const open = () => http().post(`/inventory/bundles/${bundle.id}/open`).set(as('W1')).send({ operationKey: randomUUID() });
+      expect((await open().expect(409)).body.message).toContain(request.number);
+      expect((await prisma.bundle.findUniqueOrThrow({ where: { id: bundle.id } })).openedAt).toBeNull();
+      await http().post(`/material-requests/${request.id}/cancel`).set(as('SALES')).send({ reason: 'Ya no' }).expect(200);
+      await open().expect(201);
+    });
+  });
+
+  it('only the administrator sees origin and supplier of the stock', async () => {
+    const bundle = await register(3, 'NATIONAL', ids.finishB);
+    const lot = async (path: string, who: string) => (await http().get(path).set(as(who)).expect(200)).body;
+    for (const who of ['SALES', 'W1']) {
+      for (const path of [`/inventory/bundles/${bundle.id}`, `/inventory/bundles/epc/${bundle.epc}`]) {
+        expect((await lot(path, who)).lot).toMatchObject({ code: expect.any(String), origin: null, supplier: null });
+      }
+      const list = await lot(`/inventory/bundles?referenceId=${ids.ref}&finishId=${ids.finishB}`, who);
+      expect(list.items.every((b: { lot: { origin: unknown; supplier: unknown } }) => b.lot.origin === null && b.lot.supplier === null)).toBe(true);
+      const read = (await http().post('/inventory/bundles/lookup').set(as(who)).send({ epcs: [bundle.epc] }).expect(200)).body;
+      expect(read.bundles[0].lot).toMatchObject({ origin: null, supplier: null });
+      await http().get(`/inventory/bundles?supplierId=${ids.n1}`).set(as(who)).expect(403);
+      await http().get('/inventory/bundles?origin=NATIONAL').set(as(who)).expect(403);
+      const stock = (await lot(`/sales/availability?referenceId=${ids.ref}&finishId=${ids.finishB}`, who)) as { origin: null; supplier: null; available: number }[];
+      expect(stock).toHaveLength(1);
+      expect(stock[0]).toMatchObject({ origin: null, supplier: null });
+      const [full] = (await lot(`/sales/availability?referenceId=${ids.ref}&finishId=${ids.finishB}`, 'ADMIN')) as { available: number }[];
+      expect(stock[0].available).toBe(full.available);
+    }
+    await http().get('/suppliers').set(as('SALES')).expect(403);
+    expect((await lot(`/inventory/bundles/${bundle.id}`, 'ADMIN')).lot).toMatchObject({ origin: 'NATIONAL', supplier: { id: ids.n1 } });
+    expect((await lot(`/sales/availability?referenceId=${ids.ref}&finishId=${ids.finishB}`, 'ADMIN'))[0]).toMatchObject({ origin: 'NATIONAL', supplier: { id: ids.n1 } });
+    // The warehouse still says it when it registers.
+    expect((await lot('/suppliers', 'W1')).some((x: { id: string }) => x.id === ids.n1)).toBe(true);
   });
 
   it('any origin serves; only the administrator requires one', async () => {

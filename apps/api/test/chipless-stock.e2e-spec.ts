@@ -70,6 +70,21 @@ describe('Stock without chip (e2e)', () => {
   const bundle = (id: string) => prisma.bundle.findUniqueOrThrow({ where: { id } });
   const active = async (where: object) => (await prisma.stockReservation.aggregate({ where: { status: 'ACTIVE', ...where }, _sum: { quantity: true } }))._sum.quantity ?? 0;
   const s = {} as Record<string, string>;
+  // Paquetes and Inventario with the filter «Chip» (con chip / sin chip).
+  const filtered = async (chipless?: boolean) => {
+    const query = `referenceId=${ids.ref}${chipless === undefined ? '' : `&chipless=${chipless}`}`;
+    const list = (await http().get(`/inventory/bundles?${query}`).set(as('SALES')).expect(200)).body as { items: { id: string }[] };
+    const summary = (await http().get(`/inventory/summary?${query}`).set(as('SALES')).expect(200)).body as {
+      items: { chiplessProfiles: number; locations: { profiles: number; chiplessProfiles: number }[] }[];
+      totals: { profiles: number; bundles: number; looseProfiles: number };
+    };
+    return {
+      ids: list.items.map((b) => b.id).sort(),
+      totals: summary.totals,
+      chipless: summary.items.map((g) => g.chiplessProfiles),
+      places: summary.items.flatMap((g) => g.locations.map((l) => [l.profiles, l.chiplessProfiles])),
+    };
+  };
 
   beforeAll(async () => {
     process.env.TRUST_PROXY = '1';
@@ -174,6 +189,11 @@ describe('Stock without chip (e2e)', () => {
     const price = await http().get(`/sales/price?referenceId=${ids.ref}&finishId=${ids.finish}&origin=NATIONAL`).set(as('SALES')).expect(200);
     expect(price.body).toMatchObject({ available: true, stockTracked: true, unitPrice: '13000.00' });
     s.chip = ((await register(10).expect(201)).body as { id: string; epc: string }).id;
+    // Same rack: one place with both, and how much of it has no chip yet.
+    expect(await filtered()).toEqual({ ids: [s.chip, s.chipless].sort(), totals: { profiles: 40, bundles: 1, looseProfiles: 30 }, chipless: [30], places: [[40, 30]] });
+    expect(await filtered(true)).toEqual({ ids: [s.chipless], totals: { profiles: 30, bundles: 0, looseProfiles: 30 }, chipless: [30], places: [[30, 30]] });
+    expect(await filtered(false)).toEqual({ ids: [s.chip], totals: { profiles: 10, bundles: 1, looseProfiles: 0 }, chipless: [0], places: [[10, 0]] });
+    await http().get('/inventory/summary?chipless=quizas').set(as('SALES')).expect(400);
     const chipEpc = (await bundle(s.chip)).epc;
     const quote = await http()
       .post('/quotes')

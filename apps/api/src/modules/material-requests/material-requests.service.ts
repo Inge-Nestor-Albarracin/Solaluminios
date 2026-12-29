@@ -11,9 +11,10 @@ import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, isUniqueViolation, nextNumber, setLockTimeout, type Tx } from '../../shared/db.js';
 import { rememberOperation, requireSameOperation } from '../../shared/fingerprint.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { seesProvenance } from '../auth/provenance.js';
 import { matchBundle, type DispatchLineRequirement } from '../dispatch/validation.js';
 import { chooseBundles } from '../sales/reservations.service.js';
-import { moveBundle, requirePlace } from '../inventory/inventory.shared.js';
+import { moveBundle, requirePlace, reservedQuantity } from '../inventory/inventory.shared.js';
 import { ACCESSORY_CATALOG_ONLY, ACCESSORY_COLOR_ONLY, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
 import { enqueue } from '../notifications/outbox.js';
 import { SETTING_KEYS } from '../supply/settings.service.js';
@@ -352,8 +353,8 @@ export class MaterialRequestsService {
     const preparer = open && (user.role === 'ADMIN' || request.assigneeId === user.id);
     const reception = request.tasks.find((task) => task.kind === 'MATERIAL_RECEPTION') ?? null;
     const me = user.role === 'WAREHOUSE' ? await this.prisma.user.findUnique({ where: { id: user.id }, select: { defaultInventoryLocationId: true } }) : null;
-    const receiver =
-      request.status === 'SHIPPED' &&
+    const receives =
+      (request.status === 'SHIPPED' || request.status === 'RECEIVED') &&
       (user.role === 'ADMIN' || reception?.assigneeId === user.id || (user.role === 'WAREHOUSE' && me?.defaultInventoryLocationId === request.destinationLocationId));
 
     const lines = request.lines.map(({ reservations, incomplete, removedBy, removedAt, removedNote, removedById: _removedById, ...line }) => {
@@ -425,7 +426,9 @@ export class MaterialRequestsService {
       can: {
         prepare: preparer,
         ship: preparer && picks.length > 0 && unread === 0,
-        receive: receiver,
+        receive: receives && request.status === 'SHIPPED',
+        // Something noticed after marking it received.
+        addNote: receives && request.status === 'RECEIVED',
         reassign: open && (user.role === 'ADMIN' || request.createdById === user.id),
         cancel: open && (user.role === 'ADMIN' || request.createdById === user.id),
       },
@@ -492,12 +495,14 @@ export class MaterialRequestsService {
   }
 
   // Profiles in closed bundles a new request can get (hint of the form).
-  async closedStock(query: ClosedStockQueryDto) {
+  async closedStock(query: ClosedStockQueryDto, user: SafeUser) {
+    // Only the administrator requires an origin or a supplier (see create).
+    const required = seesProvenance(user);
     const bundles = await this.closedBundles(this.prisma, query.sourceLocationId, {
       referenceId: query.referenceId,
       finishId: query.finishId,
-      origin: query.origin ?? null,
-      supplierId: query.supplierId ?? null,
+      origin: (required && query.origin) || null,
+      supplierId: (required && query.supplierId) || null,
     });
     return { bundles: bundles.length, profiles: bundles.reduce((sum, bundle) => sum + bundle.quantity, 0) };
   }
@@ -619,7 +624,15 @@ export class MaterialRequestsService {
       );
       if (!match.ok) throw new ConflictException(match.message.replace('Este despacho', 'Esta solicitud').replace('este despacho', 'esta solicitud'));
       if (bundle.quantity !== reservation.quantity) {
-        throw new ConflictException(`El paquete ${bundle.epc} cambió desde que se asignó (tenía ${reservation.quantity} perfiles, ahora ${bundle.quantity}). Avisa a quien creó la solicitud.`);
+        // Its count was corrected by the previous version, which did not tell
+        // the request: it takes the whole bundle, unless a sale has the rest.
+        const total = await reservedQuantity(tx, bundle.id);
+        if (total !== reservation.quantity || bundle.quantity < reservation.quantity) {
+          throw new ConflictException(
+            `El paquete ${bundle.epc} cambió desde que se asignó (tenía ${reservation.quantity} perfiles, ahora ${bundle.quantity}) y no puede ir completo: lee otro paquete cerrado del mismo material.`,
+          );
+        }
+        await tx.stockReservation.update({ where: { id: reservation.id }, data: { quantity: bundle.quantity } });
       }
       await tx.materialRequestPick.create({ data: { requestId: id, requestLineId: line.id, bundleId: bundle.id, quantity: bundle.quantity, createdById: user.id } });
       if (request.status === 'SENT') await tx.materialRequest.update({ where: { id }, data: { status: 'PREPARING' } });
@@ -916,15 +929,27 @@ export class MaterialRequestsService {
   async receive(id: string, dto: ReceiveDto, user: SafeUser) {
     await this.run(async (tx) => {
       const request = await this.lockRequest(tx, id, user);
-      if (request.status === 'RECEIVED') return;
-      if (request.status !== 'SHIPPED') throw new ConflictException('Solo se recibe una solicitud ya despachada');
+      const note = dto.note || null;
+      const received = request.status === 'RECEIVED';
+      if (received && !note) return;
+      if (!received && request.status !== 'SHIPPED') throw new ConflictException('Solo se recibe una solicitud ya despachada');
       const task = await tx.task.findFirst({ where: { materialRequestId: id, kind: 'MATERIAL_RECEPTION' } });
       const me = await tx.user.findUnique({ where: { id: user.id }, select: { defaultInventoryLocationId: true } });
       const allowed =
         user.role === 'ADMIN' || task?.assigneeId === user.id || (user.role === 'WAREHOUSE' && me?.defaultInventoryLocationId === request.destinationLocationId);
       if (!allowed) throw new ForbiddenException('Solo el personal del almacén destino (o un administrador) marca la recepción');
       const now = new Date();
-      await tx.materialRequest.update({ where: { id }, data: { status: 'RECEIVED', receivedAt: now, receivedById: user.id, receptionNote: dto.note || null } });
+      if (received) {
+        // Something noticed after marking it: added to the note, never lost.
+        // The same one sent again changes nothing.
+        const notes = request.receptionNote?.split(NOTE_SEPARATOR) ?? [];
+        if (request.receptionNote === note || notes.includes(note!)) return;
+        await tx.materialRequest.update({ where: { id }, data: { receptionNote: [...notes, note].join(NOTE_SEPARATOR) } });
+        await enqueue(tx, [{ userId: request.createdById, kind: 'material-request-received', dedupeKey: `material-request-received:${id}:${now.getTime()}` }]);
+        await audit(tx, { entity: 'MaterialRequest', entityId: id, action: 'RECEPTION_NOTE_ADDED', userId: user.id, reason: note });
+        return;
+      }
+      await tx.materialRequest.update({ where: { id }, data: { status: 'RECEIVED', receivedAt: now, receivedById: user.id, receptionNote: note } });
       await tx.task.updateMany({ where: { materialRequestId: id, kind: 'MATERIAL_RECEPTION', completedAt: null, cancelledAt: null }, data: { completedAt: now } });
       await enqueue(tx, [{ userId: request.createdById, kind: 'material-request-received', dedupeKey: `material-request-received:${id}` }]);
       await audit(tx, { entity: 'MaterialRequest', entityId: id, action: 'RECEIVED', userId: user.id, reason: dto.note || null });
@@ -977,6 +1002,8 @@ export class MaterialRequestsService {
     return this.get(id, user);
   }
 }
+
+const NOTE_SEPARATOR = ' · ';
 
 function readText(bundle: { epc: string; quantity: number }, lineNo: number, { released, left, over }: { released: string[]; left: number; over: number }) {
   return (

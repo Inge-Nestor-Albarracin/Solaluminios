@@ -61,14 +61,16 @@ export class SupplyController {
     private readonly salePrices: SalePricesService,
   ) {}
 
-  @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
+  // Only the administrator sees where the stock comes from; the warehouse and
+  // Accesorios choose the supplier of what they register.
+  @Roles('ADMIN', 'WAREHOUSE', 'ACCESSORIES')
   @Get('suppliers')
   listSuppliers(@Query() query: SupplierQueryDto) {
     return this.suppliers.list(query);
   }
 
   // Who China entries are assigned to (name only), for the entry forms.
-  @Roles('ADMIN', 'SALES', 'WAREHOUSE')
+  @Roles('ADMIN', 'WAREHOUSE')
   @Get('suppliers/china')
   chinaSupplier() {
     return this.settings.chinaSupplier();

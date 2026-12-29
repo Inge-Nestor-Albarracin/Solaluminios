@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UnauthorizedException, UseInterceptors } from '@nestjs/common';
 import { Roles } from '../auth/auth.metadata.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
+import { HideProvenanceInterceptor } from '../auth/provenance.js';
 import {
   ApproveReturnDto,
   CreateReturnDto,
@@ -14,6 +15,7 @@ import { ReturnsService } from './returns.service.js';
 
 // Sales returns (documento DV). The responsible user always comes from the
 // session; each role reaches only its steps (see ReturnsService).
+@UseInterceptors(HideProvenanceInterceptor)
 @Controller()
 export class ReturnsController {
   constructor(private readonly returns: ReturnsService) {}

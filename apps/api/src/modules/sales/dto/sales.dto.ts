@@ -92,6 +92,16 @@ export class AvailabilityQueryDto {
   @IsString()
   @MaxLength(50)
   inventoryLocationId?: string;
+
+  // What the line requires (older quotes); without them, any material.
+  @IsOptional()
+  @IsEnum(MaterialOrigin)
+  origin?: MaterialOrigin;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  supplierId?: string;
 }
 
 // Sale price for a material, from the rule set by ADMIN: the most expensive
@@ -492,6 +502,16 @@ export class EditOrderPaymentDto {
   note?: string | null;
 }
 
+// The whole split of a contado payment: it replaces the one saved.
+export class SplitPaymentsDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Indica al menos un método de pago' })
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => PaymentPartDto)
+  parts!: PaymentPartDto[];
+}
+
 // Marks or unmarks an existing order as needing an invoice.
 export class SetBillingDto {
   @IsBoolean({ message: 'required debe ser verdadero o falso' })
@@ -564,4 +584,13 @@ export class ReasonDto {
   @IsNotEmpty({ message: 'Indica el motivo' })
   @MaxLength(500)
   reason!: string;
+}
+
+export class CancelOrderDto extends ReasonDto {
+  // Accessories already delivered that the customer brought back (ADMIN):
+  // RESTOCK puts them back in their baskets now; ADJUSTED, an adjustment
+  // already did. Without it an order with delivered accessories is kept.
+  @IsOptional()
+  @IsIn(['RESTOCK', 'ADJUSTED'], { message: 'Indica si los accesorios vuelven ahora a su canasta o ya se ajustaron' })
+  deliveredAccessories?: 'RESTOCK' | 'ADJUSTED';
 }

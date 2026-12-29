@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import type { MaterialOrigin } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { type Tx } from '../../shared/db.js';
-import type { SalePriceQueryDto } from './dto/sales.dto.js';
+import type { SafeUser } from '../auth/auth.types.js';
+import { seesProvenance } from '../auth/provenance.js';
+import type { AvailabilityQueryDto, SalePriceQueryDto } from './dto/sales.dto.js';
 import { originLabel } from './origin-label.js';
 import { ReservationsService } from './reservations.service.js';
 
@@ -70,7 +72,7 @@ export class PricesService {
     return { available: true, stockTracked: true, accessory: price.accessory, soldByLength: price.soldByLength, unitPrice: price.unitPrice.toFixed(2) };
   }
 
-  availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
-    return this.reservations.availability(referenceId, finishId, inventoryLocationId);
+  availability(query: AvailabilityQueryDto, user: SafeUser) {
+    return this.reservations.availability(query, seesProvenance(user));
   }
 }

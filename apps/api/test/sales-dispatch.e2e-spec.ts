@@ -172,6 +172,9 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     await app?.close();
   });
 
+  // The answers hide it from everyone but the administrator.
+  const lotOf = async (id: string) => (await prisma.bundle.findUniqueOrThrow({ where: { id }, include: { lot: true } })).lot;
+
   // --- 1. Suppliers and configuration ------------------------------------------
 
   it('#1 China entry: supplier from configuration; without it, a useful error and nothing saved', async () => {
@@ -190,7 +193,8 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
 
     await http().patch('/supply/settings').set(as('ADMIN')).send({ chinaSupplierId: ids.cn, dispatchSupervisorId: U.ADMIN }).expect(200);
     const created = await china().expect(201);
-    expect(created.body.lot).toMatchObject({ origin: 'CHINA', supplier: { id: ids.cn } });
+    expect(created.body.lot).toMatchObject({ origin: null, supplier: null });
+    expect(await lotOf(created.body.id)).toMatchObject({ origin: 'CHINA', supplierId: ids.cn });
     bundles.china = { id: created.body.id, epc: first };
   });
 
@@ -224,16 +228,16 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
       return res.body;
     };
     const n1a = await reg('n1a', { referenceId: ids.r1730, finishId: ids.bm, quantity: 30, origin: 'NATIONAL', supplierId: ids.n1 });
-    expect(n1a.lot).toMatchObject({ origin: 'NATIONAL', supplier: { id: ids.n1 } });
+    expect(await lotOf(n1a.id)).toMatchObject({ origin: 'NATIONAL', supplierId: ids.n1 });
     await reg('n1b', { referenceId: ids.r1730, finishId: ids.bm, quantity: 10, origin: 'NATIONAL', supplierId: ids.n1 });
     await reg('n2a', { referenceId: ids.r1730, finishId: ids.bm, quantity: 15, origin: 'NATIONAL', supplierId: ids.n2 });
     await reg('n1c', { referenceId: ids.r1739, finishId: ids.np, quantity: 12, origin: 'NATIONAL', supplierId: ids.n1 });
     const cn2 = await reg('cn2', { referenceId: ids.r1739, finishId: ids.np, quantity: 20, origin: 'CHINA' });
-    expect(cn2.lot).toMatchObject({ origin: 'CHINA', supplier: { id: ids.cn } });
+    expect(await lotOf(cn2.id)).toMatchObject({ origin: 'CHINA', supplierId: ids.cn });
     const unknown = await reg('unknown', { referenceId: ids.r1730, finishId: ids.bm, quantity: 50 });
     expect(unknown.lot).toBeNull();
 
-    const availability = await http().get(`/sales/availability?referenceId=${ids.r1730}&finishId=${ids.bm}&inventoryLocationId=${ids.locA}`).set(as('SALES')).expect(200);
+    const availability = await http().get(`/sales/availability?referenceId=${ids.r1730}&finishId=${ids.bm}&inventoryLocationId=${ids.locA}`).set(as('ADMIN')).expect(200);
     const summary = Object.fromEntries(availability.body.map((g: { origin: string; supplier: { code: string } | null; physical: number }) => [`${g.origin}:${g.supplier?.code ?? '-'}`, g.physical]));
     expect(summary).toEqual({ [`CHINA:CN-${S}`]: 24, [`NATIONAL:N1-${S}`]: 40, [`NATIONAL:N2-${S}`]: 15, 'UNKNOWN:-': 50 });
     // Each provenance is broken down by location (an order reserves in one):
@@ -245,7 +249,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     for (const group of filtered) {
       expect(group.locations).toEqual([{ id: ids.locA, name: 'Bodega A', type: 'WAREHOUSE', branch: { id: ids.branch, name: 'Sucursal ventas' }, bundles: group.bundles, physical: group.physical, reserved: group.reserved, available: group.available }]);
     }
-    const everywhere = (await http().get(`/sales/availability?referenceId=${ids.r1730}&finishId=${ids.bm}`).set(as('SALES')).expect(200)).body as Group[];
+    const everywhere = (await http().get(`/sales/availability?referenceId=${ids.r1730}&finishId=${ids.bm}`).set(as('ADMIN')).expect(200)).body as Group[];
     for (const group of everywhere) {
       for (const field of ['bundles', 'physical', 'reserved', 'available'] as const) {
         expect(group.locations.reduce((total, location) => total + location[field], 0)).toBe(group[field]);
@@ -258,7 +262,7 @@ describe('Origin, purchases, sales, reservations and dispatch (e2e)', () => {
     // material, so membership is checked, not totals).
     type Row = { id: string; lot: { origin: string; supplier: { id: string } | null } | null };
     const list = async (filters: string) =>
-      (await http().get(`/inventory/bundles?referenceId=${ids.r1730}&finishId=${ids.bm}&pageSize=100${filters}`).set(as('WAREHOUSE')).expect(200)).body.items as Row[];
+      (await http().get(`/inventory/bundles?referenceId=${ids.r1730}&finishId=${ids.bm}&pageSize=100${filters}`).set(as('ADMIN')).expect(200)).body.items as Row[];
     const national = await list('&origin=NATIONAL');
     expect(national.every((b) => b.lot?.origin === 'NATIONAL')).toBe(true);
     expect(national.map((b) => b.id)).toEqual(expect.arrayContaining([bundles.n1a.id, bundles.n1b.id, bundles.n2a.id]));

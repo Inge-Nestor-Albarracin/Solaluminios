@@ -138,10 +138,13 @@ describe('Serialized EPC (e2e)', () => {
 
   it('a bulk read tells what each unregistered serialized chip is', async () => {
     const serial = chip(`00${plainCode}`, 4);
-    const body = (await http().post('/inventory/bundles/lookup').set(as('SALES')).send({ epcs: [serial, 'E2806894000050361D5659CA'] }).expect(200)).body;
+    const read = async (who: 'SALES' | 'WAREHOUSE') => (await http().post('/inventory/bundles/lookup').set(as(who)).send({ epcs: [serial, 'E2806894000050361D5659CA'] }).expect(200)).body;
+    const body = await read('WAREHOUSE');
     expect(body.missing).toEqual([serial, 'E2806894000050361D5659CA']);
     expect(body.decoded).toHaveLength(1);
     expect(body.decoded[0]).toMatchObject({ epc: serial, reference: { code: plainCode }, origin: 'CHINA' });
+    // Sales see what it is, not where it comes from.
+    expect((await read('SALES')).decoded[0]).toMatchObject({ epc: serial, reference: { code: plainCode }, origin: null, serial: { originCode: null } });
   });
 
   it('a chip that names its material is registered only as that material', async () => {

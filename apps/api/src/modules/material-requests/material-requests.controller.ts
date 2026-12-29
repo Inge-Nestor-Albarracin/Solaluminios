@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UnauthorizedException, UseInterceptors } from '@nestjs/common';
 import { Roles } from '../auth/auth.metadata.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
+import { HideProvenanceInterceptor } from '../auth/provenance.js';
 import {
   AssigneeDto,
   CancelRequestDto,
@@ -17,6 +18,7 @@ import { MaterialRequestsService } from './material-requests.service.js';
 
 // Material requests (Sales → warehouse → store). The responsible user always
 // comes from the session.
+@UseInterceptors(HideProvenanceInterceptor)
 @Controller('material-requests')
 export class MaterialRequestsController {
   constructor(private readonly requests: MaterialRequestsService) {}
@@ -31,8 +33,8 @@ export class MaterialRequestsController {
   // Profiles in whole closed bundles a new request can get.
   @Roles('ADMIN', 'SALES')
   @Get('closed-stock')
-  closedStock(@Query() query: ClosedStockQueryDto) {
-    return this.requests.closedStock(query);
+  closedStock(@Query() query: ClosedStockQueryDto, @Req() request: AuthenticatedRequest) {
+    return this.requests.closedStock(query, sessionUser(request));
   }
 
   @Roles('ADMIN', 'SALES', 'WAREHOUSE')

@@ -97,7 +97,7 @@ function QuoteEditor({ id, quote, reload, navigate, error, setError, requestErro
   // Manual prices: authorised by saving only by an administrator with access
   // to costs; a limited administrator asks, like a seller.
   const approvesPrices = hasCostAccess(user)
-  const suppliers = useLoad<Supplier[]>('/suppliers?active=true')
+  const suppliers = useLoad<Supplier[]>(isAdmin ? '/suppliers?active=true' : null)
   const myBranch = useMyBranch()
   const [customer, setCustomer] = useState<Pick<Customer, 'id' | 'name' | 'taxId'> | null>(
     quote ? { id: quote.customerId, name: quote.customerName, taxId: quote.customer?.taxId ?? null } : null,

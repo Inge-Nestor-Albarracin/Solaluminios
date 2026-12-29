@@ -13,6 +13,7 @@ import { fingerprint, rememberOperation, requireSameOperation } from '../../shar
 import { saleAccessoryWarehouse } from '../accessories/accessory-warehouse.js';
 import { operatesAccessories } from '../auth/accessory-access.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { hideProvenance } from '../auth/provenance.js';
 import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { enqueue } from '../notifications/outbox.js';
@@ -619,7 +620,7 @@ export class DispatchService {
       });
     const { lines: _lines, salesOrder, ...rest } = dispatch;
     const openIncidents = dispatch.incidents.filter((incident) => incident.status === 'OPEN').length;
-    return {
+    const answer = {
       ...rest,
       salesOrder: { id: salesOrder.id, number: salesOrder.number, customerName: salesOrder.customerName, status: salesOrder.status },
       lines,
@@ -633,6 +634,11 @@ export class DispatchService {
         readyToConfirm: dispatch.status === 'OPEN' && openIncidents === 0 && lines.every((l) => l.pending === 0 && (!l.pieces || l.pieces.decided) && (!l.untracked.asked || l.untracked.quantity !== null)),
       },
     };
+    // Origin and supplier of the bundles: only the administrator. What the
+    // order requires (older ones) stays for who has to fetch it.
+    const shown = hideProvenance(answer, user);
+    if (user.role !== 'WAREHOUSE' && user.role !== 'ACCESSORIES') return shown;
+    return { ...shown, lines: shown.lines.map((line, index) => ({ ...line, origin: lines[index].origin })) };
   }
 
   // --- Comments (user, 23/12/2026) ------------------------------------------------

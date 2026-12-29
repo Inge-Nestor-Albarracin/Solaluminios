@@ -185,7 +185,9 @@ describe('Sales without origin (e2e)', () => {
       lines: { id: string; lineNo: number; origin: string | null }[];
     };
     const [anyLine, nationalLine] = [...order.lines].sort((a, b) => a.lineNo - b.lineNo);
-    expect([anyLine.origin, nationalLine.origin]).toEqual([null, 'NATIONAL']);
+    // Kept on the order, not shown to the seller.
+    expect([anyLine.origin, nationalLine.origin]).toEqual([null, null]);
+    expect((await prisma.salesOrderLine.findUniqueOrThrow({ where: { id: nationalLine.id } })).origin).toBe('NATIONAL');
     await http().post(`/sales-orders/${order.id}/confirm`).set(as('SALES')).send({ inventoryLocationId: ids.loc }).expect(200);
     // The National line is planned first (restricted) and takes the National
     // bundle, although it is older; the line without origin takes China's.

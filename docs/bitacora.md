@@ -67,7 +67,8 @@ estado, funcionamiento, servidor e historia.
 - En despachos y solicitudes la pistola arranca en alcance corto; ella guarda ese
   alcance, así que en Buscar chip o Lectura masiva puede haber que subirlo.
 - La tarea y la pantalla de un despacho llevan de título al cliente.
-- **Origen y proveedor** solo los ve el administrador. Una solicitud a bodega
+- **Origen y proveedor** solo los ve el administrador, también por el API
+  (`hideProvenance`). Una solicitud a bodega
   acepta cualquier origen; solo él puede exigir uno. Bodega lo indica al
   registrar paquetes.
 - La cotización muestra por renglón solo valor unitario y total, **con IVA**; el
@@ -93,7 +94,11 @@ estado, funcionamiento, servidor e historia.
   al convertir en orden. **Método de pago:** efectivo, cada cuenta (Nequi,
   Bancolombia…) o Redeban; una forma puede llevar varios. En Pago total suman el
   total; en Abono el primero es opcional; en Cartera no se registra nada al vender.
-- Una orden no se cancela mientras el cliente tenga material despachado.
+- Una orden no se cancela mientras el cliente tenga material despachado. Si lo
+  entregado fueron accesorios y volvieron, la cancela un administrador: se suman a
+  su canasta en ese momento o indica que ya los ajustó.
+- El valor de un pago total no cambia; **su reparto entre métodos** se corrige con
+  «Corregir reparto» y debe sumar lo mismo.
 
 ### Orden en que se toma el material
 
@@ -204,10 +209,10 @@ devoluciones).
   abiertos siguen donde van, sin cancelarlos. **Para volver atrás** basta el código
   anterior, sin tocar la base; antes, confirmar los despachos en que un paquete
   cubra varios renglones, porque la versión vieja no los puede confirmar.
-- **Desplegar las correcciones del 24 y el 28/12** junto con los puntos 1, 2 y 28.
+- **Desplegar las correcciones del 24 y el 28/12** junto con los puntos 1, 2 y 28 (API y pantallas a la vez).
   Migraciones: `20261224090000`, que solo cambia funciones; `20261228090000`, que
-  agrega una tabla y una columna; y `20261228120000`, que solo le pone a Brillo su
-  código de chip. Para volver atrás basta el
+  agrega una tabla y una columna; y `20261228120000` y `20261228150000`, que solo
+  ponen el código de chip de Brillo y de la SA326. Para volver atrás basta el
   código anterior. Al terminar, cerrar y abrir la aplicación en cada equipo: una
   página vieja no puede aprobar descuentos globales.
 - Crear la llave de lectura de GitHub y después volver **privado** el
@@ -411,7 +416,8 @@ REF    | COLOR | ORIGEN | PERFILES  | 0 + MES + QUINCENA+AÑO | CONSECUTIVO
   **Origen:** B1 China.
 - **Referencia:** se quitan los ceros de la izquierda. La T se escribe D y la U
   se escribe C, y se leen solas. Con código propio: S351 `00E351`, S369
-  `00E369`, S391 `00E391`, S463 `00E463`, 3771 `F03771`, SLU82 `000082`.
+  `00E369`, S391 `00E391`, S463 `00E463`, 3771 `F03771`, SLU82 `000082`,
+  SA326 `0EA326`.
 - El API exige que lo registrado coincida con el chip. Chips de fábrica o mal
   grabados se registran a mano.
 - **Administración → Códigos de chip** prueba lecturas y completa códigos.
@@ -491,6 +497,9 @@ Inventario sin chip.
   Hasta 500 filas útiles.
 - **Al ponerle chip:** marcar «Viene del inventario sin chip de esta bodega» en
   el registro masivo; pasa los perfiles sin cambiar el total. Solo los libres.
+- **Cuánto falta por marcar:** filtro «Chip» en Paquetes e Inventario, y columna
+  «Sin chip» en Inventario. Cuenta como suelto. Un paquete con chip abierto sigue
+  siendo «con chip».
 - **Precio y costo:** Compra desde Excel → «Precios y costo del inventario sin
   chip (temporal)», con el Excel del contenedor. Crea precios de todos los
   renglones y pone costo solo a lotes China sin costo. No suma inventario. Lo
@@ -642,6 +651,7 @@ recibe y cuenta bueno y dañado → dinero.
 - **Bueno:** vuelve al paquete de donde salió. Si vuelve cerrado, se lee su chip. Si
   ese paquete ya está en otra sucursal, los perfiles quedan donde salieron, como
   inventario sin chip (`SC-`) y con el mismo lote.
+  Uno que cubrió varios renglones vuelve cerrado solo si regresa completo.
   **Dañado:** no entra al inventario. **Piezas cortadas y Retal:** solo dinero.
 - **Dinero:** precio de la venta. Primero baja lo que el cliente debía; lo pagado
   de más queda como **saldo a favor** del cliente o se reintegra. Ejemplo: total
@@ -770,7 +780,7 @@ React (PWA) → API NestJS → Prisma → PostgreSQL.
 | Monorepo | pnpm 11.4.0, Node 24 |
 | `apps/api` | NestJS 12 ESM, TypeScript 6, Prisma 7.8.0 con adapter-pg, ExcelJS, PDFKit, web-push, vitest, oxlint |
 | `apps/web` | React 19, Vite 8, vite-plugin-pwa (`src/sw/sw.ts`), vitest con testing-library |
-| Base | PostgreSQL 18; 55 modelos y 63 migraciones (última `20261228120000`) |
+| Base | PostgreSQL 18; 55 modelos y 64 migraciones (última `20261228150000`) |
 
 - **Módulos:** accessories, auth, catalog, dispatch, inventory, locations,
   material-requests, notifications, packing-lists, push, readers, returns, sales,
@@ -824,7 +834,7 @@ pnpm lint; pnpm test; pnpm build
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): lint, build y pruebas en cada
   push. No despliega ni usa secretos.
-- **Última corrida completa local (28/12):** 438 e2e, 157 unitarias, 126 de
+- **Última corrida completa local (28/12):** 447 e2e, 157 unitarias, 131 de
   pantalla.
 - **Equipo nuevo:** instalar Git, Node 24, pnpm 11.4.0 y PostgreSQL 18; clonar;
   copiar los `.env` por medio seguro; `pnpm install --frozen-lockfile`;
@@ -1220,6 +1230,14 @@ no es confirmada y una lectura de antena no es un movimiento.
   accesorios; y en despachos, sueltos que no aparecen, faltantes sin tarea en la
   guía, material sin chip que frenaba un paquete con chip y confirmar algo distinto
   de lo mostrado. Color de chip C6 = Brillo.
+- **28 (b):** ocho correcciones más, sin migración: origen y proveedor fuera de las
+  respuestas a quien no es administrador; el conteo corregido de un paquete asignado
+  a una solicitud viaja completo; ese paquete no se abre; novedad después de
+  «recibido»; cancelar una orden mixta con accesorios devueltos; paquete compartido
+  que vuelve cerrado; «Corregir reparto»; y valores cortados en el celular.
+- **28 (c):** chip de la SA326: `0EA326`.
+- **29:** filtro «Chip» (con chip / sin chip) en Paquetes e Inventario, y columna
+  «Sin chip» en Inventario. Sin migración.
 
 ---
 

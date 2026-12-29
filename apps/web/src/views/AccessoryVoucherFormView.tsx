@@ -386,7 +386,7 @@ export function AccessoryVoucherFormView({ kind, navigate }: { kind: VoucherKind
       </ul>
 
       {lines.length > 0 ? (
-        <div className="kpis">
+        <div className="kpis kpis-money">
           <Kpi label="Canastas" value={lines.length} />
           <Kpi label={entry ? 'Unidades que entran' : 'Unidades que salen'} value={total.toLocaleString('es-CO')} dark />
           {entry ? <Kpi label="Total de la factura" value={formatMoney(purchaseTotal)} /> : null}

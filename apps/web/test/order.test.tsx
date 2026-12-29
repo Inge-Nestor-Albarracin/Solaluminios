@@ -215,6 +215,28 @@ describe('Pagos de la orden', () => {
     await user.click(button('Editar'))
     expect(screen.getByLabelText<HTMLInputElement>(/^Valor correcto/).disabled).toBe(true)
   })
+
+  it('corrige el reparto de un pago total sin cambiar lo que suma', async () => {
+    const payments = [payment({ amount: '30000', atSale: true }), payment({ id: 'pay-2', medium: 'REDEBAN', amount: '70000', atSale: true })]
+    const paid = order({ paymentMethod: 'MIXED', paymentStatus: null, paymentSummary: summary(100000), payments })
+    const { api, user } = await opened(paid, { 'POST /sales-orders/so-1/payments/split': paid })
+    await user.click(button('Corregir reparto'))
+    const [cash, card2] = screen.getAllByLabelText<HTMLInputElement>(/^Valor recibido/)
+    expect([cash.value, card2.value]).toEqual(['30000', '70000'])
+    await user.clear(cash)
+    await user.type(cash, '70000')
+    expect(button('Guardar reparto').disabled).toBe(true)
+    await user.clear(card2)
+    await user.type(card2, '30000')
+    await user.click(button('Guardar reparto'))
+    await waitFor(() => expect(api.sent('POST /sales-orders/so-1/payments/split')).toEqual([{ parts: [{ medium: 'CASH', amount: '70000' }, { medium: 'REDEBAN', amount: '30000' }] }]))
+    await waitFor(() => noButton('Guardar reparto'))
+  })
+
+  it('un abono no tiene reparto que corregir', async () => {
+    await opened(order({ paymentSummary: summary(40000), payments: [payment()] }))
+    noButton('Corregir reparto')
+  })
 })
 
 describe('Facturación, devoluciones y cancelación', () => {
@@ -272,6 +294,25 @@ describe('Facturación, devoluciones y cancelación', () => {
     await user.click(button('Cancelar orden'))
     expect(await screen.findByText('Bodega ya entregó el renglón 1.')).toBeTruthy()
     expect(api.sent('POST /sales-orders/so-1/cancel')).toEqual([{ reason: 'Se arrepintió' }])
+  })
+
+  it('con accesorios entregados solo cancela el administrador, diciendo cómo volvieron', async () => {
+    const detail = order({ ...reserved, lines: [line({ accessory: true, dispatchedQuantity: 10, pendingQuantity: 0 }), line({ id: 'ol-2', lineNo: 2 })] })
+    const { api, user } = await opened(detail, { 'POST /sales-orders/so-1/cancel': detail }, 'ADMIN')
+    await user.click(button('Cancelar orden…'))
+    await user.type(screen.getByLabelText(/^Motivo de la cancelación/), 'Desiste')
+    expect(button('Cancelar orden').disabled).toBe(true)
+    await user.selectOptions(screen.getByLabelText(/^Accesorios ya entregados/), 'RESTOCK')
+    await user.click(button('Cancelar orden'))
+    await waitFor(() => expect(api.sent('POST /sales-orders/so-1/cancel')).toEqual([{ reason: 'Desiste', deliveredAccessories: 'RESTOCK' }]))
+  })
+
+  it('con accesorios entregados el vendedor sabe a quién pedirle la cancelación', async () => {
+    const { user } = await opened(order({ ...reserved, lines: [line({ accessory: true, dispatchedQuantity: 10, pendingQuantity: 0 })] }))
+    await user.click(button('Cancelar orden…'))
+    await user.type(screen.getByLabelText(/^Motivo de la cancelación/), 'Desiste')
+    expect(screen.getByText(/pide a un administrador que la cancele/)).toBeTruthy()
+    expect(button('Cancelar orden').disabled).toBe(true)
   })
 
   it.each(['COMPLETED', 'CANCELLED'] as const)('una orden %s no se confirma, despacha ni cancela', async (status) => {

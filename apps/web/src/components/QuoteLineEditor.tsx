@@ -64,11 +64,13 @@ export function LineEditor({
   const discountError = lineDiscountError(line, isAdmin, discountAuthorisation)
   const discountBy = discountAuthorisation && 'by' in discountAuthorisation ? discountAuthorisation.by : null
   const enc = encodeURIComponent
-  const loadedAvailability = useLoad<AvailabilityGroup[]>(referenceId && finishId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}` : null)
+  // Only on older quotes; the API filters the stock by it.
+  const required = `${line.origin ? `&origin=${line.origin}` : ''}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
+  const loadedAvailability = useLoad<AvailabilityGroup[]>(referenceId && finishId ? `/sales/availability?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}${required}` : null)
   // Sale price configured by administration (no cost or profit reaches sales).
   const price = useLoad<SalePrice>(
     referenceId && finishId
-      ? `/sales/price?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}${line.origin ? `&origin=${line.origin}` : ''}${line.supplierId ? `&supplierId=${enc(line.supplierId)}` : ''}`
+      ? `/sales/price?referenceId=${enc(referenceId)}&finishId=${enc(finishId)}${required}`
       : null,
   )
   // While another reference, color or origin loads, the previous answer is
@@ -88,10 +90,7 @@ export function LineEditor({
   const units = accessory ? 'unidades' : 'perfiles'
   useEffect(() => onPrice(loadedPrice), [loadedPrice]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<LineDraft>) => onChange({ ...line, ...patch })
-  // Any origin serves unless the line still requires one (older quotes).
-  const forOrigin = (availability.data ?? []).filter(
-    (g) => g.origin !== 'UNKNOWN' && (!line.origin || g.origin === line.origin) && (!line.supplierId || g.supplier?.id === line.supplierId),
-  )
+  const forOrigin = (availability.data ?? []).filter((g) => g.origin !== 'UNKNOWN')
   const unknownGroups = (availability.data ?? []).filter((g) => g.origin === 'UNKNOWN')
   // An order reserves in ONE branch: the seller sees their own branch first
   // and the rest apart, never one total that mixes them.
@@ -110,7 +109,7 @@ export function LineEditor({
   const short = available === 0 || (Number.isInteger(wanted) && wanted > available)
   const elsewhereText = elsewhere.map((p) => `${p.name}: ${p.available.toLocaleString('es-CO')}`).join(' · ')
   // Kept from a saved quote (the API still accepts it); not chosen by sales.
-  const requiredSupplier = line.supplierId ? suppliers.find((s) => s.id === line.supplierId)?.name ?? 'proveedor exigido' : null
+  const requiredSupplier = line.supplierId ? suppliers.find((s) => s.id === line.supplierId)?.name ?? 'uno en particular' : null
   const vatPercent = Number(decimal(line.taxRatePercent))
   // Shorter pieces (docs/bitacora.md#venta-por-medida): profiles of a reference sold
   // by metres; the price shown is that of each piece.

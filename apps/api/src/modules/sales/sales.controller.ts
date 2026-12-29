@@ -29,7 +29,8 @@ import {
   ListQueryDto,
   OrderListQueryDto,
   PriceRequestDto,
-  ReasonDto,
+  CancelOrderDto,
+  SplitPaymentsDto,
   ResolveDiscountDto,
   SalePriceQueryDto,
   SaveCustomerDto,
@@ -119,8 +120,8 @@ export class SalesController {
 
   @Roles('ADMIN', 'SALES', 'WAREHOUSE', 'ACCESSORIES')
   @Get('sales/availability')
-  availability(@Query() query: AvailabilityQueryDto) {
-    return this.prices.availability(query.referenceId, query.finishId, query.inventoryLocationId);
+  availability(@Query() query: AvailabilityQueryDto, @Req() request: AuthenticatedRequest) {
+    return this.prices.availability(query, sessionUser(request));
   }
 
   // Enabled sale price only (no cost, purchase or profit).
@@ -349,6 +350,15 @@ export class SalesController {
     return this.payments.add(id, dto, sessionUser(request));
   }
 
+  // «Corregir reparto»: how a contado payment was split between methods, all
+  // at once and keeping its total (same roles).
+  @Roles('ADMIN', 'SALES', 'ACCESSORIES')
+  @Post('sales-orders/:id/payments/split')
+  @HttpCode(HttpStatus.OK)
+  splitAtSale(@Param('id') id: string, @Body() dto: SplitPaymentsDto, @Req() request: AuthenticatedRequest) {
+    return this.payments.splitAtSale(id, dto, sessionUser(request));
+  }
+
   // Correction of a payment already recorded (same roles).
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Patch('sales-orders/:id/payments/:paymentId')
@@ -379,7 +389,7 @@ export class SalesController {
   @Roles('ADMIN', 'SALES', 'ACCESSORIES')
   @Post('sales-orders/:id/cancel')
   @HttpCode(HttpStatus.OK)
-  cancelOrder(@Param('id') id: string, @Body() dto: ReasonDto, @Req() request: AuthenticatedRequest) {
-    return this.orders.cancelOrder(id, dto.reason, sessionUser(request));
+  cancelOrder(@Param('id') id: string, @Body() dto: CancelOrderDto, @Req() request: AuthenticatedRequest) {
+    return this.orders.cancelOrder(id, dto, sessionUser(request));
   }
 }

@@ -23,10 +23,10 @@ const materialRequest = (lines: MaterialRequestLine[], extra: Partial<MaterialRe
     receivedAt: null, receivedBy: null, receptionNote: null, cancelledAt: null, cancelledBy: null, cancelReason: null, lines,
     picks: read.map(({ l, b }) => ({ id: `pick-${b.bundleId}`, lineId: l.id, quantity: b.quantity, bundle: { id: b.bundleId, epc: b.epc, loose: false, aisle: b.aisle, rack: b.rack, lot: null, origin: 'CHINA', supplier: null } })),
     totals: { requested: 100, prepared: read.length * 50, shipped: 0, bundles: read.length }, reception: null,
-    can: { prepare: true, ship: false, receive: false, reassign: false, cancel: false }, ...extra,
+    can: { prepare: true, ship: false, receive: false, addNote: false, reassign: false, cancel: false }, ...extra,
   }
 }
-const canShip = { prepare: true, ship: true, receive: false, reassign: false, cancel: false }
+const canShip = { prepare: true, ship: true, receive: false, addNote: false, reassign: false, cancel: false }
 
 async function opened(detail: unknown, extra: Record<string, unknown> = {}) {
   const api = fakeApi({ 'GET /material-requests/mr-1': detail, ...extra })
@@ -166,7 +166,7 @@ describe('Preparar una solicitud', () => {
   it('un renglón sin paquetes cerrados se puede quitar, y sin renglones se cancela', async () => {
     const empty = line([], { unassigned: 100 })
     const cancelled = materialRequest([line([], { removedLine: { at: '2026-12-22T15:00:00.000Z', by: 'Bodeguero', note: null } })], {
-      status: 'CANCELLED', can: { prepare: false, ship: false, receive: false, reassign: false, cancel: false },
+      status: 'CANCELLED', can: { prepare: false, ship: false, receive: false, addNote: false, reassign: false, cancel: false },
     })
     const { api, user } = await opened(materialRequest([empty]), {
       'POST /material-requests/mr-1/assign': materialRequest([empty]),
@@ -197,5 +197,16 @@ describe('Preparar una solicitud', () => {
     const [first, second] = api.sent('POST /material-requests/mr-1/ship')
     expect(first.operationKey).toBeTruthy()
     expect(second.operationKey).toBe(first.operationKey)
+  })
+
+  it('una novedad encontrada después de recibir se agrega a la nota', async () => {
+    const received = (receptionNote: string | null) => materialRequest([line([bundle(1, true)])], { status: 'RECEIVED', receptionNote, can: { ...canShip, prepare: false, ship: false, addNote: true } })
+    const { api, user } = await opened(received(null), { 'POST /material-requests/mr-1/receive': received('Faltan 2') })
+    const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Agregar novedad' })
+    expect(add.disabled).toBe(true)
+    await user.type(screen.getByLabelText(/^¿Qué encontraste/), 'Faltan 2')
+    await user.click(add)
+    expect(await screen.findByText('Novedad agregada.')).toBeTruthy()
+    expect(api.sent('POST /material-requests/mr-1/receive')).toEqual([{ note: 'Faltan 2' }])
   })
 })

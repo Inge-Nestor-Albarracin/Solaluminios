@@ -4,6 +4,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { audit, nextNumber, type Tx } from '../../shared/db.js';
 import { Decimal, ZERO, dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { hideProvenance } from '../auth/provenance.js';
 import { hasCostAccess } from '../auth/cost-access.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { ACCESSORY_COLOR_ONLY, accessoryReferenceIds, isAccessory, withFamilyKind } from '../catalog/catalog-kind.js';
@@ -48,6 +49,8 @@ import {
   percentText,
   moneyText,
 } from './sales-shared.js';
+
+const SUPPLIER_NAME = new Set(['supplier', 'supplierName']);
 
 // A manual price must be explained (who, why, supplier, expected margin…).
 const PRICE_REASON_MIN = 10;
@@ -128,7 +131,9 @@ export class QuotesService {
   }
 
   async getQuote(id: string, user: SafeUser) {
-    return forViewer(await this.loadQuote(id, user), user);
+    // The origin and supplier a line requires (older quotes) go back as they
+    // came when the seller saves it: only the name is hidden.
+    return hideProvenance(forViewer(await this.loadQuote(id, user), user), user, SUPPLIER_NAME);
   }
 
   // Full quote (with its author) for internal use, e.g. the printable copy.

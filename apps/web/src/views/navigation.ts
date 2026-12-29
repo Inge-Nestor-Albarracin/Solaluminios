@@ -1,3 +1,4 @@
+import type { ChipFilterValue } from '../components/ChipFilter'
 import type { DecodedEpc } from '../lib/epc'
 import type { CatalogValue } from '../lib/forms'
 
@@ -13,7 +14,7 @@ export type View =
   // what the upload noticed in the Excel.
   | { name: 'packingLists' }
   | { name: 'packingList'; id: string; warnings?: string[] }
-  | { name: 'bundles'; catalog?: Partial<CatalogValue> }
+  | { name: 'bundles'; catalog?: Partial<CatalogValue>; chipless?: ChipFilterValue }
   | { name: 'summary' }
   | { name: 'tasks' }
   // `section` / `purchaseId`: opened from a pending-price task (Precios de venta).

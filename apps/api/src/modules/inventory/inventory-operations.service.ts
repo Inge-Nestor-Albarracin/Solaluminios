@@ -128,6 +128,13 @@ export class InventoryOperationsService {
         if (bundle.quantity === 0) {
           throw new ConflictException('El paquete está agotado: no tiene perfiles para abrir');
         }
+        // A material request sends whole closed bundles.
+        const held = await requestHolding(tx, bundle.id);
+        if (held) {
+          throw new ConflictException(
+            `El paquete está reservado para la solicitud ${held.materialRequestLine!.request.number}, que lleva paquetes cerrados: no se abre. Usa otro, o cancela antes la solicitud.`,
+          );
+        }
         await tx.bundle.update({
           where: { id: bundle.id },
           data: { openedAt: new Date(), openedById: user.id },
@@ -376,6 +383,14 @@ export class InventoryOperationsService {
           where: { id: bundle.id },
           data: { quantity: quantityAfter },
         });
+        // A bundle assigned to a material request travels whole: the request
+        // takes the corrected count, also if it was already read. Otherwise
+        // the request could not leave and the extra was sold apart.
+        const held = incoming ? await requestHolding(tx, bundle.id) : null;
+        if (held && held.quantity === bundle.quantity) {
+          await tx.stockReservation.update({ where: { id: held.id }, data: { quantity: quantityAfter } });
+          await tx.materialRequestPick.updateMany({ where: { bundleId: bundle.id, requestLineId: held.materialRequestLineId! }, data: { quantity: quantityAfter } });
+        }
         const here = incoming
           ? {
               destinationLocationId: bundle.inventoryLocationId,
@@ -516,6 +531,14 @@ export class InventoryOperationsService {
       );
     }
   }
+}
+
+// The open material request that holds the bundle, if any.
+function requestHolding(tx: Tx, bundleId: string) {
+  return tx.stockReservation.findFirst({
+    where: { bundleId, status: 'ACTIVE', materialRequestLineId: { not: null } },
+    select: { id: true, quantity: true, materialRequestLineId: true, materialRequestLine: { select: { request: { select: { number: true } } } } },
+  });
 }
 
 // Why a bundle cannot move to this place (null when it can). Reservations

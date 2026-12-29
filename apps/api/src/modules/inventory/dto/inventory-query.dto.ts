@@ -63,6 +63,13 @@ export class InventoryFiltersDto extends PaginationQueryDto {
   @IdField() finishId?: string;
   @IdField() branchId?: string;
   @IdField() inventoryLocationId?: string;
+
+  // true: only the stock loaded without a chip (SC-…); false: only bundles
+  // with a chip (docs/bitacora.md#inventario-sin-chip).
+  @Transform(toBoolean)
+  @ValidateIf(optional)
+  @IsBoolean({ message: 'chipless debe ser true o false' })
+  chipless?: boolean;
 }
 
 export class ListBundlesQueryDto extends InventoryFiltersDto {

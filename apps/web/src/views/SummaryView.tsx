@@ -1,6 +1,7 @@
 import { Fragment } from 'react'
 import type { SummaryPage } from '../api/types'
 import { CatalogSelectors } from '../components/CatalogSelectors'
+import { ChipFilter, type ChipFilterValue } from '../components/ChipFilter'
 import { IconPin } from '../components/icons'
 import { LocationSelectors } from '../components/LocationSelectors'
 import { Empty, FilterPanel, Kpi, Loading, Notice, PageHeader, Pagination } from '../components/ui'
@@ -18,6 +19,7 @@ const number = new Intl.NumberFormat('es-CO')
 export function SummaryView({ navigate }: { navigate: Navigate }) {
   const [catalog, setCatalog] = useKept<CatalogValue>('summary.catalog', EMPTY_CATALOG)
   const [location, setLocation] = useKept<LocationValue>('summary.location', EMPTY_LOCATION)
+  const [chipless, setChipless] = useKept<ChipFilterValue>('summary.chipless', '')
   const [page, setPage] = useKept('summary.page', 1)
   const [open, setOpen] = useKept<Set<string>>('summary.open', new Set())
 
@@ -28,12 +30,13 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
       finishId: catalog.finishId,
       branchId: location.branchId,
       inventoryLocationId: location.inventoryLocationId,
+      chipless,
       page,
       pageSize: PAGE_SIZE,
     })}`,
   )
 
-  const activeCount = [catalog.familyId, catalog.referenceId, catalog.finishId, location.branchId, location.inventoryLocationId].filter(Boolean).length
+  const activeCount = [catalog.familyId, catalog.referenceId, catalog.finishId, location.branchId, location.inventoryLocationId, chipless].filter(Boolean).length
 
   const toggle = (key: string) =>
     setOpen((current) => {
@@ -61,7 +64,7 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
           hint={activeCount > 0 ? 'Con los filtros aplicados' : 'Todo el inventario'}
         />
         <Kpi label="Paquetes cerrados" value={data ? number.format(data.totals.bundles) : '—'} />
-        <Kpi label="Perfiles sueltos" value={data ? number.format(data.totals.looseProfiles) : '—'} hint="De paquetes abiertos (incluidos en el total)" />
+        <Kpi label="Perfiles sueltos" value={data ? number.format(data.totals.looseProfiles) : '—'} hint={chipless === 'true' ? 'Lo cargado sin chip cuenta como suelto' : chipless === 'false' ? 'De paquetes abiertos (incluidos en el total)' : 'De paquetes abiertos y sin chip (incluidos en el total)'} />
         <Kpi label="Referencia + acabado" value={data ? number.format(data.total) : '—'} hint="Combinaciones con stock" />
       </div>
 
@@ -70,6 +73,7 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
         onClear={() => {
           setCatalog(EMPTY_CATALOG)
           setLocation(EMPTY_LOCATION)
+          setChipless('')
           setPage(1)
         }}
       >
@@ -88,6 +92,13 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
           value={location}
           onChange={(value) => {
             setLocation(value)
+            setPage(1)
+          }}
+        />
+        <ChipFilter
+          value={chipless}
+          onChange={(value) => {
+            setChipless(value)
             setPage(1)
           }}
         />
@@ -113,6 +124,7 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
                   <th>Acabado</th>
                   <th className="num">Perfiles</th>
                   <th className="num">Paquetes</th>
+                  <th className="num">Sin chip</th>
                   <th>
                     <span className="sr-only">Acciones</span>
                   </th>
@@ -141,6 +153,9 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
                           {group.bundles}
                           {group.looseProfiles > 0 ? <span className="cell-sub">+ {number.format(group.looseProfiles)} sueltos</span> : null}
                         </td>
+                        <td className="num" data-label="Sin chip">
+                          {group.chiplessProfiles > 0 ? number.format(group.chiplessProfiles) : '—'}
+                        </td>
                         <td className="no-label" data-label="Acciones">
                           <div className="actions">
                             <button type="button" className="text-button" aria-expanded={expanded} onClick={() => toggle(key)}>
@@ -153,6 +168,7 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
                                 navigate({
                                   name: 'bundles',
                                   catalog: { referenceId: group.reference.id, finishId: group.finish.id },
+                                  ...(chipless ? { chipless } : {}),
                                 })
                               }
                             >
@@ -180,6 +196,9 @@ export function SummaryView({ navigate }: { navigate: Navigate }) {
                               <td className="num" data-label="Paquetes">
                                 {row.bundles}
                                 {row.looseProfiles > 0 ? <span className="cell-sub">+ {number.format(row.looseProfiles)} sueltos</span> : null}
+                              </td>
+                              <td className="num" data-label="Sin chip">
+                                {row.chiplessProfiles > 0 ? number.format(row.chiplessProfiles) : '—'}
                               </td>
                               <td className="no-label" aria-hidden="true" />
                             </tr>

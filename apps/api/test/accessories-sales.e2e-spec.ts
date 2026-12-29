@@ -271,6 +271,28 @@ describe('Accessory sales (e2e)', () => {
     expect((await prisma.bundle.findUniqueOrThrow({ where: { id: ids.profile } })).quantity).toBe(7);
   });
 
+  it.each(['RESTOCK', 'ADJUSTED'] as const)('a mixed order whose accessories were delivered and came back is cancelled by the administrator (%s)', async (accessories) => {
+    const customer = (await prisma.customer.create({ data: { name: `Mixta ${accessories} ${S}`, createdById: U.SALES } })).id;
+    const { orderId } = await order('SALES', customer, [profileLine(3), accessoryLine(2)]);
+    const o = (await http().post(`/sales-orders/${orderId}/confirm`).set(as('SALES')).send({ inventoryLocationId: fx.ids.location1, accessoryLocationId: ids.acc }).expect(200)).body.order as OrderBody;
+    const d = (await http().post(`/sales-orders/${orderId}/dispatches`).set(as('SALES')).send({ operationKey: randomUUID(), assigneeId: U.ACCESSORIES, dueAt: due(), lines: [{ salesOrderLineId: o.lines[1].id, quantity: 2 }] }).expect(201)).body as DispatchBody;
+    await confirmDispatch('ACCESSORIES', d.id, ids.basketEpc);
+    const basket = async () => (await prisma.bundle.findUniqueOrThrow({ where: { id: ids.basket } })).quantity;
+    const left = await basket();
+    const cancel = (who: string, body: Record<string, unknown> = {}) => http().post(`/sales-orders/${orderId}/cancel`).set(as(who)).send({ reason: 'Desiste', ...body });
+
+    expect((await cancel('SALES').expect(409)).body.message).toMatch(/accesorios.*administrador/i);
+    expect((await cancel('OWNER').expect(409)).body.message).toMatch(/accesorios/i);
+    await cancel('SALES', { deliveredAccessories: accessories }).expect(403);
+    await cancel('OWNER', { deliveredAccessories: 'OTRO' }).expect(400);
+    if (accessories === 'ADJUSTED') await http().post(`/inventory/bundles/${ids.basket}/adjustments`).set(as('OWNER')).send({ operationKey: randomUUID(), type: 'ADJUSTMENT_IN', quantity: 2, reason: 'Volvieron' }).expect(201);
+    await Promise.all([cancel('OWNER', { deliveredAccessories: accessories }).expect(200), cancel('OWNER', { deliveredAccessories: accessories }).expect(200)]);
+    expect((await http().get(`/sales-orders/${orderId}`).set(as('SALES')).expect(200)).body.status).toBe('CANCELLED');
+    expect(await basket()).toBe(left + 2);
+    expect(await prisma.stockReservation.count({ where: { salesOrderLine: { salesOrderId: orderId }, status: 'ACTIVE' } })).toBe(0);
+    expect(await prisma.inventoryMovement.count({ where: { bundleId: ids.basket, operationKey: { startsWith: `order-cancel:${orderId}:` } } })).toBe(accessories === 'RESTOCK' ? 1 : 0);
+  });
+
   it('accessory returns are not enabled yet', async () => {
     const delivered = await prisma.salesOrder.findFirstOrThrow({ where: { createdById: U.SALES, status: 'COMPLETED' }, include: { lines: true } });
     const accessory = delivered.lines.find((line) => line.referenceId === ids.accRef)!;

@@ -257,6 +257,19 @@ export class ReturnsService {
     return byLine;
   }
 
+  // What left of a bundle in an order, in all its lines, and what came back.
+  private async leftInOrder(tx: Tx, salesOrderId: string, bundleId: string) {
+    const picked = await tx.dispatchPick.aggregate({
+      where: { bundleId, dispatch: { status: 'CONFIRMED' }, dispatchLine: { salesOrderLine: { salesOrderId } } },
+      _sum: { quantity: true },
+    });
+    const returned = await tx.inventoryMovement.aggregate({
+      where: { bundleId, type: 'RETURN', salesReturnLine: { salesOrderLine: { salesOrderId } } },
+      _sum: { quantity: true },
+    });
+    return { picked: picked._sum.quantity ?? 0, returned: returned._sum.quantity ?? 0 };
+  }
+
   // Loose profiles without inventory each order line delivered and that did
   // not come back yet: received good profiles that did not go into a bundle
   // (RETURN) came back as such. Only whole profiles with inventory.
@@ -778,19 +791,31 @@ export class ReturnsService {
       for (const epc of dto.sealedEpcs ?? []) {
         if (seen.has(epc)) throw new BadRequestException(`El chip ${epc} está repetido`);
         seen.add(epc);
-        const line = lines.find((l) => [...(sources.get(l.salesOrderLineId)?.values() ?? [])].some((s) => s.epc === epc));
-        const source = line ? [...sources.get(line.salesOrderLineId)!.values()].find((s) => s.epc === epc)! : null;
-        if (!line || !source) throw new BadRequestException(`El paquete ${epc} no salió en esta orden desde ${location.name}`);
-        if (line.salesOrderLine.lengthMeters !== null || !line.salesOrderLine.stockTracked) {
+        // One bundle may have covered several lines: it comes back for all.
+        const covered = lines.flatMap((line) => {
+          const source = [...(sources.get(line.salesOrderLineId)?.values() ?? [])].find((s) => s.epc === epc);
+          return source ? [{ line, source }] : [];
+        });
+        if (covered.length === 0) throw new BadRequestException(`El paquete ${epc} no salió en esta orden desde ${location.name}`);
+        if (covered.some(({ line }) => line.salesOrderLine.lengthMeters !== null || !line.salesOrderLine.stockTracked)) {
           throw new BadRequestException('Las piezas cortadas y los retales no vuelven al inventario. Recíbelos sin leer un chip');
         }
-        if (!source.here) throw new BadRequestException(`El paquete ${epc} ya no figura en ${location.name}: recíbelo como perfiles sueltos`);
-        if (!source.closed || source.returned > 0) {
+        if (covered.some(({ source }) => !source.here)) throw new BadRequestException(`El paquete ${epc} ya no figura en ${location.name}: recíbelo como perfiles sueltos`);
+        const left = await this.leftInOrder(tx, order.id, covered[0].source.bundleId);
+        if (covered.some(({ source }) => !source.closed || source.returned > 0) || left.returned > 0) {
           throw new BadRequestException(`El paquete ${epc} salió abierto o ya volvió una parte: recibe sus perfiles como sueltos, sin leer el chip`);
         }
-        plan.push({ lineId: line.id, bundleId: source.bundleId, quantity: source.picked, closed: true });
-        sealed.set(line.id, (sealed.get(line.id) ?? 0) + source.picked);
-        source.returned = source.picked; // nothing loose goes into it
+        const coming = covered.reduce((total, { source }) => total + source.picked, 0);
+        if (coming !== left.picked) {
+          throw new BadRequestException(
+            `El paquete ${epc} salió con ${profiles(left.picked)} para varios renglones y esta devolución trae ${coming}: no vuelve completo. Recibe sus perfiles como sueltos, sin leer el chip`,
+          );
+        }
+        for (const { line, source } of covered) {
+          plan.push({ lineId: line.id, bundleId: source.bundleId, quantity: source.picked, closed: true });
+          sealed.set(line.id, (sealed.get(line.id) ?? 0) + source.picked);
+          source.returned = source.picked; // nothing loose goes into it
+        }
       }
       for (const line of lines) {
         const good = counts.get(line.id)!.good;

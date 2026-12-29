@@ -700,6 +700,47 @@ describe('Sales returns (e2e)', () => {
     }
   });
 
+  it('a closed bundle that covered several lines comes back closed; only part of it, as loose', async () => {
+    const customerId = await newCustomer('Paquete compartido');
+    const finish = (await prisma.finish.create({ data: { code: `DVH-${S}` } })).id;
+    const price = await http().post('/purchases').set(as('ADMIN')).send({ supplierId: ids.supplier, documentNumber: `DVH-${S}`, documentDate: '2026-11-03', lines: [{ referenceId: ids.ref, finishId: finish, origin: 'NATIONAL', quantity: 10, grossAmount: '80000', discountPercent: '0', taxRatePercent: '0' }] }).expect(201);
+    const priced = (await http().post(`/purchases/${price.body.id}/confirm`).set(as('ADMIN')).expect(200)).body as { lines: { id: string }[] };
+    await http().post('/sale-prices').set(as('ADMIN')).send({ purchaseId: price.body.id, purchaseLineId: priced.lines[0].id, markupPercent: '25', enabled: true }).expect(201);
+    const before = finishes.F4;
+    finishes.F4 = finish;
+    try {
+      const sharedOrder = async (epc: string) => {
+        const line = (quantity: number) => ({ referenceId: ids.ref, finishId: finish, quantity, discountPercent: '0', taxRatePercent: '19' });
+        const quote = (await http().post('/quotes').set(as('ADMIN')).send({ customerId, lines: [line(3), line(4), line(3)] }).expect(201)).body as { id: string };
+        const o = (await http().post(`/quotes/${quote.id}/convert`).set(as('ADMIN')).send({ operationKey: randomUUID(), paymentMethod: 'CASH' }).expect(200)).body as OrderBody;
+        await http().post(`/sales-orders/${o.id}/confirm`).set(as('ADMIN')).send({ inventoryLocationId: ids.loc }).expect(200);
+        const d = (await http().post(`/sales-orders/${o.id}/dispatches`).set(as('ADMIN')).send({ operationKey: randomUUID(), assigneeId: U.WAREHOUSE, dueAt: inHours(5), lines: o.lines.map((l, i) => ({ salesOrderLineId: l.id, quantity: [3, 4, 3][i] })) }).expect(201)).body as { id: string };
+        await http().post(`/dispatches/${d.id}/scan`).set(as('WAREHOUSE')).send({ epc }).expect(200);
+        await http().post(`/dispatches/${d.id}/confirm`).set(as('WAREHOUSE')).send({ operationKey: randomUUID() }).expect(200);
+        return o;
+      };
+      const ask = async (o: OrderBody, which: number[]) =>
+        (await requestReturn(o, 0, { lines: which.map((i) => ({ salesOrderLineId: o.lines[i].id, quantity: [3, 4, 3][i] })) }, 'ADMIN').expect(201)).body as ReturnBody;
+      const take = (r: ReturnBody, epcs: string[]) =>
+        http().post(`/sales-returns/${r.id}/receive`).set(as('WAREHOUSE')).send({ operationKey: randomUUID(), lines: r.lines.map((l) => ({ lineId: l.id, good: l.quantity, damaged: 0 })), sealedEpcs: epcs });
+
+      const b = await bundle('F4', 10);
+      const whole = await ask(await sharedOrder(b.epc), [0, 1, 2]);
+      await take(whole, [b.epc]).expect(200);
+      expect(await prisma.bundle.findUniqueOrThrow({ where: { id: b.id } })).toMatchObject({ quantity: 10, openedAt: null });
+
+      // Sold again: two of its three lines are not the whole bundle.
+      const part = await ask(await sharedOrder(b.epc), [0, 1]);
+      expect((await take(part, [b.epc]).expect(400)).body.message).toMatch(/salió con 10 perfiles.*trae 7/);
+      await take(part, []).expect(200);
+      const opened = await prisma.bundle.findUniqueOrThrow({ where: { id: b.id } });
+      expect(opened.quantity).toBe(7);
+      expect(opened.openedAt).not.toBeNull();
+    } finally {
+      finishes.F4 = before;
+    }
+  });
+
   it('a mixed order gives back its profiles although its accessories left from another place', async () => {
     const customerId = await newCustomer('Orden mixta');
     await bundle('F4', 4);

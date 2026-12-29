@@ -183,6 +183,8 @@ export interface SummaryLocation {
   // Closed bundles; loose profiles (opened bundles) apart.
   bundles: number
   looseProfiles: number
+  // Of the profiles, those without a chip yet.
+  chiplessProfiles: number
 }
 
 export interface SummaryGroup {
@@ -193,6 +195,7 @@ export interface SummaryGroup {
   profiles: number
   bundles: number
   looseProfiles: number
+  chiplessProfiles: number
   locations: SummaryLocation[]
 }
 

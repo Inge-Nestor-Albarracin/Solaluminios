@@ -28,6 +28,8 @@ export interface LocationRow {
   bundles: number;
   // Loose profiles (from opened bundles).
   looseProfiles: number;
+  // Of the profiles, those without a chip yet (always loose).
+  chiplessProfiles: number;
 }
 
 // Read-only inventory queries. Stock is always computed from the current
@@ -105,7 +107,7 @@ export class InventoryQueriesService {
 
     const groupBy = (opened: boolean) =>
       this.prisma.bundle.groupBy({
-        by: ['referenceId', 'finishId', 'inventoryLocationId', 'rackId'],
+        by: ['referenceId', 'finishId', 'inventoryLocationId', 'rackId', 'chipless'],
         where: { ...this.commonWhere(query), quantity: { gt: 0 }, openedAt: opened ? { not: null } : null },
         _sum: { quantity: true },
         _count: { _all: true },
@@ -167,6 +169,7 @@ export class InventoryQueriesService {
         profiles: number;
         bundles: number;
         looseProfiles: number;
+        chiplessProfiles: number;
         locations: LocationRow[];
       }
     >();
@@ -181,6 +184,7 @@ export class InventoryQueriesService {
           profiles: 0,
           bundles: 0,
           looseProfiles: 0,
+          chiplessProfiles: 0,
           locations: [],
         };
         groups.set(key, group);
@@ -188,16 +192,19 @@ export class InventoryQueriesService {
       const profiles = row._sum.quantity ?? 0;
       const bundles = row.loose ? 0 : row._count._all;
       const looseProfiles = row.loose ? profiles : 0;
+      const chiplessProfiles = row.chipless ? profiles : 0;
       const rack = row.rackId ? rackMap.get(row.rackId) : undefined;
       group.profiles += profiles;
       group.bundles += bundles;
       group.looseProfiles += looseProfiles;
-      // Closed and loose of the same place share one row.
+      group.chiplessProfiles += chiplessProfiles;
+      // Closed, loose and without chip of the same place share one row.
       const place = group.locations.find((l) => l.inventoryLocation.id === row.inventoryLocationId && (l.rack?.id ?? null) === row.rackId);
       if (place) {
         place.profiles += profiles;
         place.bundles += bundles;
         place.looseProfiles += looseProfiles;
+        place.chiplessProfiles += chiplessProfiles;
       } else {
         group.locations.push({
           inventoryLocation: locationMap.get(row.inventoryLocationId)!,
@@ -206,6 +213,7 @@ export class InventoryQueriesService {
           profiles,
           bundles,
           looseProfiles,
+          chiplessProfiles,
         });
       }
     }
@@ -271,6 +279,7 @@ export class InventoryQueriesService {
       // Accessory baskets have their own screens (Accesorios), not Paquetes
       // nor Resumen of the profiles.
       basket: false,
+      chipless: query.chipless,
       referenceId: query.referenceId,
       finishId: query.finishId,
       inventoryLocationId: query.inventoryLocationId,

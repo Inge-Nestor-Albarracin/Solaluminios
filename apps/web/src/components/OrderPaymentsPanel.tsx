@@ -1,4 +1,4 @@
-import { checkParts, newPart, payloadParts } from '../lib/paymentParts'
+import { checkParts, newPart, payloadParts, wholeParts, type Part } from '../lib/paymentParts'
 import { PaymentMethodSelect } from './PaymentMethodSelect'
 import { PaymentParts } from './PaymentParts'
 import { useRef, useState } from 'react'
@@ -65,6 +65,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
   const summary = order.paymentSummary
   const payments = order.payments ?? []
   const [adding, setAdding] = useState<Draft | null>(null)
+  const [splitting, setSplitting] = useState(false)
   const [editing, setEditing] = useState<{ id: string; draft: Draft } | null>(null)
   const entities = useLoad<TransferEntity[]>(canRecord && summary ? '/transfer-entities' : null)
   if (!summary) return null
@@ -86,6 +87,9 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
   const returnedCents = asCents(summary.returned ?? '0')
   const settledCents = asCents(summary.settled ?? '0')
   const creditCents = asCents(order.customerCredit ?? '0')
+  // A contado payment: its split between methods may be corrected.
+  const atSale = payments.filter((p) => p.atSale)
+  const canSplit = canRecord && !cancelled && atSale.length > 0
 
   return (
     <section className="card order-payments">
@@ -97,10 +101,23 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
             className="button"
             onClick={() => {
               setEditing(null)
+              setSplitting(false)
               setAdding({ amount: '', paidOn: today(), medium: 'CASH', entity: '', note: '' })
             }}
           >
             Agregar abono
+          </button>
+        ) : null}
+        {canSplit && !splitting ? (
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              setEditing(null)
+              setSplitting(true)
+            }}
+          >
+            Corregir reparto
           </button>
         ) : null}
       </div>
@@ -118,7 +135,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
       ) : null}
 
       {contado && !summary.recorded ? null : (
-        <div className="kpis">
+        <div className="kpis kpis-money">
           <Kpi label="Total de la orden" value={formatMoney(summary.total)} hint={returnedCents > 0 ? `Devuelto ${formatMoney(returnedCents / 100)}` : undefined} />
           {returnedCents > 0 ? <Kpi label="Total neto" value={formatMoney(summary.net)} hint="Después de devoluciones" /> : null}
           <Kpi
@@ -155,6 +172,20 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
           onCancel={() => setAdding(null)}
           onSaved={() => {
             setAdding(null)
+            onChanged()
+          }}
+        />
+      ) : null}
+
+      {splitting ? (
+        <SplitForm
+          order={order}
+          atSale={atSale}
+          entities={entities.data ?? (entities.error ? [] : null)}
+          credit={creditCents + atSale.reduce((t, p) => t + (p.medium === 'CREDIT_BALANCE' ? asCents(p.amount) : 0), 0)}
+          onCancel={() => setSplitting(false)}
+          onSaved={() => {
+            setSplitting(false)
             onChanged()
           }}
         />
@@ -227,6 +258,7 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
                           className="text-button"
                           onClick={() => {
                             setAdding(null)
+                            setSplitting(false)
                             setEditing({
                               id: payment.id,
                               draft: {
@@ -253,6 +285,55 @@ export function OrderPaymentsPanel({ order, canRecord, onChanged }: { order: Sal
         <p className="cell-sub">Todavía no hay abonos registrados.</p>
       ) : null}
     </section>
+  )
+}
+
+// How a contado payment was split between methods: every part at once, always
+// adding up to what was paid at the sale.
+function SplitForm({ order, atSale, entities, credit, onCancel, onSaved }: {
+  order: SalesOrder
+  atSale: OrderPayment[]
+  entities: TransferEntity[] | null
+  credit: number
+  onCancel: () => void
+  onSaved: () => void
+}) {
+  const { request } = useSession()
+  const total = atSale.reduce((t, p) => t + asCents(p.amount), 0)
+  const [parts, setParts] = useState<Part[]>(() =>
+    atSale.map((p) => ({ medium: p.medium, amount: p.amount.replace('.', ','), ...(p.transferEntity ? { transferEntityId: p.transferEntity.id } : {}) })),
+  )
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const whole = wholeParts(parts, total, true)
+  const { problem } = checkParts(whole, total, true, credit)
+  const save = async () => {
+    if (busy || problem) return
+    setBusy(true)
+    setError(null)
+    try {
+      // The same split sent again changes nothing: a retry is safe.
+      await request(`/sales-orders/${encodeURIComponent(order.id)}/payments/split`, { method: 'POST', body: { parts: payloadParts(whole) } })
+      onSaved()
+    } catch (err) {
+      setError(describeError(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="payment-form" role="group" aria-label="Corregir reparto">
+      <p>
+        <strong>Corregir reparto del pago total</strong>
+      </p>
+      <p className="field-hint">Escribe cómo pagó de verdad el cliente. Debe sumar {formatMoney(total / 100)}; queda registrado quién lo cambió.</p>
+      <PaymentParts parts={parts} due={total} exact credit={credit} entities={entities} busy={busy} onChange={(next) => { setError(null); setParts(next) }} />
+      {error ? <Notice kind="error">{error}</Notice> : null}
+      <div className="actions">
+        <button type="button" className="button" disabled={busy || problem !== null} onClick={() => void save()}>{busy ? 'Guardando…' : 'Guardar reparto'}</button>
+        <button type="button" className="text-button" disabled={busy} onClick={onCancel}>Cancelar</button>
+        {problem && !busy ? <span className="cell-sub save-blocker">Para guardar: {problem}</span> : null}
+      </div>
+    </div>
   )
 }
 
@@ -379,7 +460,7 @@ function PaymentForm({
         </Field>
         {payment && <>
         <Field label="Valor correcto de este pago" hint={lockAmount
-          ? 'El valor de un pago total no se cambia: suma el total de la orden.'
+          ? 'El valor de un pago total no se cambia: suma el total de la orden. Si se repartió mal entre métodos, usa «Corregir reparto».'
           : `Reemplaza el valor anterior (no se suma como otro pago). Máximo: ${formatMoney(room / 100)}.`}>
           <input inputMode="decimal" autoFocus={!lockAmount} value={draft.amount} disabled={busy || lockAmount} onChange={(e) => change({ amount: e.target.value })} />
         </Field>

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -10,10 +11,12 @@ import {
   Req,
   Res,
   UnauthorizedException,
+  UseInterceptors,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { Roles } from '../auth/auth.metadata.js';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
+import { HideProvenanceInterceptor, seesProvenance } from '../auth/provenance.js';
 import {
   BundleAdjustmentDto,
   BundleExitBatchDto,
@@ -43,6 +46,7 @@ import { SerialBatchService } from './serial-batch.service.js';
 import { SerialBatchDto } from './dto/serial-batch.dto.js';
 import { BundleAnnulService } from './bundle-annul.service.js';
 
+@UseInterceptors(HideProvenanceInterceptor)
 @Controller('inventory')
 export class InventoryController {
   constructor(
@@ -105,7 +109,10 @@ export class InventoryController {
   }
 
   @Get('bundles')
-  listBundles(@Query() query: ListBundlesQueryDto) {
+  listBundles(@Query() query: ListBundlesQueryDto, @Req() request: AuthenticatedRequest) {
+    if ((query.origin || query.supplierId) && !seesProvenance(request.user)) {
+      throw new ForbiddenException('Solo el administrador filtra por origen o proveedor');
+    }
     return this.queries.listBundles(query);
   }
 

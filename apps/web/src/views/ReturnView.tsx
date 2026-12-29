@@ -175,7 +175,7 @@ export function ReturnView({ id, navigate, onChanged }: { id: string; navigate: 
         </div>
         {money ? (
           data.status === 'RECEIVED' && data.amount ? (
-            <div className="kpis">
+            <div className="kpis kpis-money">
               <Kpi label="Valor devuelto (con IVA)" value={formatMoney(data.amount)} hint={`Base sin IVA ${formatMoney(data.baseAmount ?? '0')}`} />
               <Kpi
                 label={data.settlement === 'CREDIT' ? 'Saldo a favor del cliente' : 'Reintegro al cliente'}
@@ -473,13 +473,13 @@ function ReceiveForm({ item, onSaved }: { item: SalesReturn; onSaved: () => void
           {sealed.length > 0 ? (
             <ul className="doc-list">
               {sealed.map((epc) => {
-                const source = closedSources.find((s) => s.epc === epc)!
+                const own = closedSources.filter((s) => s.epc === epc)
                 return (
                   <li key={epc} className="doc-row">
                     <span className="doc-main">
                       <strong className="mono">{epc}</strong>
                       <small>
-                        Renglón {source.lineNo} · {profiles(source.picked)}, vuelve cerrado
+                        {own.length === 1 ? 'Renglón' : 'Renglones'} {own.map((s) => s.lineNo).join(', ')} · {profiles(own.reduce((t, s) => t + s.picked, 0))}, vuelve cerrado
                       </small>
                     </span>
                     <button type="button" className="text-button" disabled={busy} onClick={() => { touch(); setSealed(sealed.filter((s) => s !== epc)) }}>

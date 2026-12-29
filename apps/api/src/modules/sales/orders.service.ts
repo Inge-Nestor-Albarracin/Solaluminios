@@ -1,16 +1,17 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { MaterialOrigin, PaymentStatus, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { RetryableException } from '../../infrastructure/http/retryable.js';
 import { audit, isLockTimeout, setLockTimeout, type Tx } from '../../shared/db.js';
 import { Decimal, ZERO, dec } from '../../shared/money.js';
 import type { SafeUser } from '../auth/auth.types.js';
+import { hideProvenance } from '../auth/provenance.js';
 import { cancelOpenDispatches } from '../dispatch/dispatch-cancel.js';
 import { DEFAULT_PAGE_SIZE } from '../inventory/dto/inventory-query.dto.js';
 import { accessoryReferenceIds } from '../catalog/catalog-kind.js';
 import { saleAccessoryWarehouse } from '../accessories/accessory-warehouse.js';
 import { enqueue } from '../notifications/outbox.js';
-import type { ConfirmOrderDto, OrderListQueryDto } from './dto/sales.dto.js';
+import type { CancelOrderDto, ConfirmOrderDto, OrderListQueryDto } from './dto/sales.dto.js';
 import { mainProfileLocation, profileScope } from '../locations/branch-scope.js';
 import { ReservationsService, type Allocation } from './reservations.service.js';
 import { UntrackedDeliveryService } from './untracked-delivery.service.js';
@@ -140,7 +141,7 @@ export class OrdersService {
   }
 
   async getOrder(id: string, user: SafeUser) {
-    return forViewer(await this.withPayments(await this.loadOrder(id, user), user), user);
+    return hideProvenance(forViewer(await this.withPayments(await this.loadOrder(id, user), user), user), user);
   }
 
   // Payments of the order, with total paid and balance computed here (never
@@ -369,7 +370,7 @@ export class OrdersService {
         },
         { maxWait: 10000, timeout: 30000 },
       );
-      return { ...outcome, order: await this.getOrder(id, user) };
+      return { ...hideProvenance(outcome, user), order: await this.getOrder(id, user) };
     } catch (error) {
       if (isLockTimeout(error)) throw new RetryableException('Hay paquetes ocupados por otra operación; reintenta la confirmación en unos segundos.');
       throw error;
@@ -401,7 +402,13 @@ export class OrdersService {
 
   // Releases pending reservations and open dispatches. Not while the
   // customer keeps delivered material (it must be returned first).
-  async cancelOrder(id: string, reason: string, user: SafeUser) {
+  // Accessories have no return yet: if they came back, the administrator
+  // cancels saying whether they go back to their baskets now or an
+  // adjustment already did it.
+  async cancelOrder(id: string, { reason, deliveredAccessories }: CancelOrderDto, user: SafeUser) {
+    if (deliveredAccessories && user.role !== 'ADMIN') {
+      throw new ForbiddenException('Solo un administrador cancela una orden con accesorios ya entregados');
+    }
     await this.prisma.$transaction(async (tx) => {
       const order = await this.lockOrder(tx, id, user);
       if (order.status === 'CANCELLED') return;
@@ -413,24 +420,39 @@ export class OrdersService {
       const lines = await tx.salesOrderLine.findMany({
         where: { salesOrderId: id },
         select: {
-          lineNo: true, quantity: true, stockTracked: true, deliveredAt: true,
-          dispatchLines: { where: { dispatch: { status: 'CONFIRMED' } }, select: { dispatchedQuantity: true } },
+          lineNo: true, quantity: true, stockTracked: true, deliveredAt: true, referenceId: true,
+          dispatchLines: {
+            where: { dispatch: { status: 'CONFIRMED' } },
+            select: { dispatchedQuantity: true, picks: { select: { bundleId: true, quantity: true } } },
+          },
           returnLines: { where: { salesReturn: { status: 'RECEIVED' } }, select: { goodQuantity: true, damagedQuantity: true } },
         },
         orderBy: { lineNo: 'asc' },
       });
-      const kept = lines.filter((line) => {
+      const accessories = await accessoryReferenceIds(tx, lines.map((line) => line.referenceId));
+      const withCustomer = lines.filter((line) => {
         const delivered = line.stockTracked
           ? line.dispatchLines.reduce((sum, d) => sum + d.dispatchedQuantity, 0)
           : line.deliveredAt ? line.quantity : 0;
         const returned = line.returnLines.reduce((sum, r) => sum + (r.goodQuantity ?? 0) + (r.damagedQuantity ?? 0), 0);
         return delivered > returned;
       });
+      const kept = withCustomer.filter((line) => !accessories.has(line.referenceId));
+      const keptAccessories = withCustomer.filter((line) => accessories.has(line.referenceId));
+      const linesText = (some: { lineNo: number }[]) => (some.length === 1 ? `el renglón ${some[0].lineNo}` : `los renglones ${some.map((line) => line.lineNo).join(', ')}`);
       if (kept.length > 0) {
-        const which = kept.length === 1 ? `el renglón ${kept[0].lineNo}` : `los renglones ${kept.map((line) => line.lineNo).join(', ')}`;
+        const which = linesText(kept);
         throw new ConflictException(
           `Bodega ya entregó ${which}: la orden no se cancela mientras el cliente tenga ese material. Si lo devuelve, registra primero la devolución`,
         );
+      }
+      if (keptAccessories.length > 0 && !deliveredAccessories) {
+        throw new ConflictException(
+          `Ya se entregaron los accesorios de ${linesText(keptAccessories)}: la orden no se cancela mientras el cliente los tenga. Si los devolvió, un administrador la cancela indicando que volvieron`,
+        );
+      }
+      if (deliveredAccessories === 'RESTOCK') {
+        await this.restockAccessories(tx, order, keptAccessories.flatMap((line) => line.dispatchLines.flatMap((d) => d.picks)), user);
       }
       const open = await tx.dispatch.findMany({ where: { salesOrderId: id, status: 'OPEN' }, select: { id: true } });
       await cancelOpenDispatches(tx, { dispatchIds: open.map((d) => d.id), reason, userId: user.id, keepReservations: false });
@@ -440,10 +462,37 @@ export class OrdersService {
       });
       await tx.salesOrder.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } });
       await this.untracked.cancelTask(tx, id);
-      await audit(tx, { entity: 'SalesOrder', entityId: id, action: 'CANCELLED', userId: user.id, reason });
+      await audit(tx, { entity: 'SalesOrder', entityId: id, action: 'CANCELLED', userId: user.id, reason, ...(keptAccessories.length > 0 ? { data: { deliveredAccessories, lines: keptAccessories.map((line) => line.lineNo) } } : {}) });
       if (order.requiresBilling) await billingAfterCancel(tx, order, reason, user);
     });
     return this.getOrder(id, user);
+  }
+
+  // Accessories of a cancelled order back into the baskets they left.
+  private async restockAccessories(tx: Tx, order: { id: string; number: string }, picks: { bundleId: string; quantity: number }[], user: SafeUser) {
+    const back = new Map<string, number>();
+    for (const pick of picks) back.set(pick.bundleId, (back.get(pick.bundleId) ?? 0) + pick.quantity);
+    await this.reservations.lockBundles(tx, [...back.keys()]);
+    const now = new Date();
+    for (const [bundleId, quantity] of back) {
+      const bundle = await tx.bundle.findUniqueOrThrow({ where: { id: bundleId } });
+      await tx.bundle.update({ where: { id: bundleId }, data: { quantity: bundle.quantity + quantity } });
+      await tx.inventoryMovement.create({
+        data: {
+          bundleId,
+          type: 'ADJUSTMENT_IN',
+          quantity,
+          quantityBefore: bundle.quantity,
+          quantityAfter: bundle.quantity + quantity,
+          destinationLocationId: bundle.inventoryLocationId,
+          destinationRackId: bundle.rackId,
+          reason: `Orden ${order.number} cancelada: el cliente devolvió los accesorios`,
+          occurredAt: now,
+          performedById: user.id,
+          operationKey: `order-cancel:${order.id}:${bundleId}`,
+        },
+      });
+    }
   }
 
   // The seller (own orders) or ADMIN marks whether the order needs an

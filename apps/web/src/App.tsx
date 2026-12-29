@@ -419,7 +419,7 @@ function Workspace() {
         {view.name === 'bulk' ? <BulkReadView navigate={navigate} chips={bulkChips} setChips={setBulkChips} /> : null}
         {view.name === 'find' ? <FindChipView key={view.epc ?? ''} navigate={navigate} initialEpc={view.epc} /> : null}
         {view.name === 'bundles' ? (
-          <BundlesView key={remountKey} navigate={navigate} initialCatalog={view.catalog} />
+          <BundlesView key={remountKey} navigate={navigate} initialCatalog={view.catalog} initialChipless={view.chipless} />
         ) : null}
         {view.name === 'summary' ? <SummaryView navigate={navigate} /> : null}
         {view.name === 'packingLists' && operator ? <PackingListsView navigate={navigate} /> : null}

@@ -1,5 +1,6 @@
 import type { Bundle, Page } from '../api/types'
 import { CatalogSelectors } from '../components/CatalogSelectors'
+import { ChipFilter, type ChipFilterValue } from '../components/ChipFilter'
 import { LocationSelectors } from '../components/LocationSelectors'
 import { Empty, Field, FilterPanel, Loading, Notice, PageHeader, Pagination } from '../components/ui'
 import { ORIGIN_LABEL, type Supplier } from '../lib/commerce'
@@ -15,14 +16,17 @@ const PAGE_SIZE = 25
 export function BundlesView({
   navigate,
   initialCatalog,
+  initialChipless = '',
 }: {
   navigate: Navigate
   initialCatalog?: Partial<CatalogValue>
+  initialChipless?: ChipFilterValue
 }) {
   const isAdmin = useSession().user?.role === 'ADMIN'
   const [catalog, setCatalog] = useKept<CatalogValue>('bundles.catalog', { ...EMPTY_CATALOG, ...initialCatalog })
   const [location, setLocation] = useKept<LocationValue>('bundles.location', EMPTY_LOCATION)
   const [available, setAvailable] = useKept('bundles.available', '')
+  const [chipless, setChipless] = useKept<ChipFilterValue>('bundles.chipless', initialChipless)
   // Provenance: CHINA / NATIONAL / UNKNOWN (not classified yet) and supplier.
   const [origin, setOrigin] = useKept('bundles.origin', '')
   const [supplierId, setSupplierId] = useKept('bundles.supplier', '')
@@ -39,6 +43,7 @@ export function BundlesView({
     inventoryLocationId: location.inventoryLocationId,
     aisleId: location.aisleId,
     available,
+    chipless,
     origin,
     supplierId,
     page,
@@ -50,6 +55,7 @@ export function BundlesView({
     Object.values(catalog).filter(Boolean).length +
     Object.values(location).filter(Boolean).length +
     (available ? 1 : 0) +
+    (chipless ? 1 : 0) +
     (origin ? 1 : 0) +
     (supplierId ? 1 : 0)
 
@@ -63,6 +69,7 @@ export function BundlesView({
     setCatalog(EMPTY_CATALOG)
     setLocation(EMPTY_LOCATION)
     setAvailable('')
+    setChipless('')
     setOrigin('')
     setSupplierId('')
     setPage(1)
@@ -88,6 +95,7 @@ export function BundlesView({
             <option value="false">Agotados</option>
           </select>
         </Field>
+        <ChipFilter value={chipless} onChange={filter(setChipless)} />
         {/* Origin and supplier: only the administrator (user, 23/12/2026). */}
         {isAdmin ? <>
         <Field label="Procedencia">

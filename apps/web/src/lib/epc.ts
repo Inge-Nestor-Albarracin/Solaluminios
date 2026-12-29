@@ -9,7 +9,8 @@ export interface DecodedEpc {
   serial: {
     referenceCode: string
     colorCode: string
-    originCode: string
+    // Null for who may not see the origin (sales).
+    originCode: string | null
     quantity: number
     // Arrival of the container (month, fortnight, year), not a print date.
     arrival: { month: number; half: 1 | 2; year: number }
@@ -36,11 +37,11 @@ export function describeChip(decoded: DecodedEpc): string {
   return [
     decoded.reference?.code ?? `ref. ${serial.referenceCode}`,
     decoded.finish ? (decoded.finish.description ?? decoded.finish.code) : `color ${serial.colorCode}`,
-    decoded.origin ? ORIGIN_TEXT[decoded.origin] : `origen ${serial.originCode}`,
+    decoded.origin ? ORIGIN_TEXT[decoded.origin] : serial.originCode ? `origen ${serial.originCode}` : null,
     `${serial.quantity} ${serial.quantity === 1 ? 'perfil' : 'perfiles'} por paquete`,
     chipArrival(serial.arrival),
     `n.º ${serial.consecutive}`,
-  ].join(' · ')
+  ].filter(Boolean).join(' · ')
 }
 
 // The chip names its material fully (every code is in the tables).

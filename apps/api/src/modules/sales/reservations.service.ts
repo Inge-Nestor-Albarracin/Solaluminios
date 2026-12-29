@@ -27,7 +27,8 @@ interface StockTotals {
 
 // Stock of one provenance (origin + supplier), in total and per location.
 export interface AvailabilityGroup extends StockTotals {
-  origin: MaterialOrigin | 'UNKNOWN';
+  // Null: known, but not for who asks (only the administrator sees it).
+  origin: MaterialOrigin | 'UNKNOWN' | null;
   supplier: { id: string; code: string; name: string } | null;
   // Each location with its branch: a profile order takes stock from the
   // whole branch (docs/bitacora.md#ordenes-y-reservas).
@@ -188,7 +189,12 @@ export class ReservationsService {
   // as China or National. Each group is also broken down by location (with
   // its branch): a profile order reserves in ONE branch, so a seller must see
   // where the profiles are (e.g. 18 in another branch are not available).
-  async availability(referenceId: string, finishId: string, inventoryLocationId?: string) {
+  // Without `provenance` (everyone but the administrator) the classified
+  // stock comes as one group, filtered by what the line requires.
+  async availability(
+    { referenceId, finishId, inventoryLocationId, origin: required, supplierId }: { referenceId: string; finishId: string; inventoryLocationId?: string; origin?: MaterialOrigin; supplierId?: string },
+    provenance: boolean,
+  ) {
     const bundles = await this.prisma.bundle.findMany({
       where: { referenceId, finishId, quantity: { gt: 0 }, ...(inventoryLocationId ? { inventoryLocationId } : {}) },
       select: {
@@ -201,8 +207,9 @@ export class ReservationsService {
     const reserved = await this.reservedByBundle(this.prisma, bundles.map((bundle) => bundle.id));
     const groups = new Map<string, AvailabilityGroup>();
     for (const bundle of bundles) {
-      const origin = bundle.lot?.origin ?? 'UNKNOWN';
-      const supplier = bundle.lot?.supplier ?? null;
+      if (bundle.lot && ((required && bundle.lot.origin !== required) || (supplierId && bundle.lot.supplier?.id !== supplierId))) continue;
+      const origin = !bundle.lot ? 'UNKNOWN' : provenance ? bundle.lot.origin : null;
+      const supplier = provenance ? (bundle.lot?.supplier ?? null) : null;
       const key = `${origin}|${supplier?.id ?? ''}`;
       const group = groups.get(key) ?? { origin, supplier, bundles: 0, physical: 0, reserved: 0, available: 0, locations: [] };
       const held = reserved.get(bundle.id) ?? 0;
@@ -220,6 +227,6 @@ export class ReservationsService {
       groups.set(key, group);
     }
     for (const group of groups.values()) group.locations.sort((a, b) => b.available - a.available || a.name.localeCompare(b.name));
-    return [...groups.values()].sort((a, b) => a.origin.localeCompare(b.origin) || (a.supplier?.name ?? '').localeCompare(b.supplier?.name ?? ''));
+    return [...groups.values()].sort((a, b) => (a.origin ?? '').localeCompare(b.origin ?? '') || (a.supplier?.name ?? '').localeCompare(b.supplier?.name ?? ''));
   }
 }
